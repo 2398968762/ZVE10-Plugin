@@ -29,8 +29,8 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 > [!NOTE]
 > This plugin is under active development. Released features have been verified on real camera hardware; other entries in the menu are placeholders for upcoming updates.
 
-- 🎨 **Film Color Filters & 2D Color Pad**: 78 card-free built-in presets (Default 56 / Fuji 12 / ARRI 10), 9-axis real-time tuning, and SD card hot-import; visit the [ZVE10-Looks Online Hub](https://nolan2628.github.io/ZVE10-Looks/) to preview looks in-browser, bundle custom `.zplook` packs, or share your own recipes; long-press `Fn` for a live 2D Color/Tone & WB Shift pad baked directly into SOOC shots.
-- 🎞️ **4.9K Oversampling, Full-FOV Binning & 3:2 Open Gate**: Unlocks 4.9K oversampling (1080p 8-bit/10-bit 4:2:2 & 4K 8-bit 4:2:0), **Full-FOV Binning 1080p** (12-bit `3×3` hardware binning with reduced rolling shutter and full `1.00×` APS-C FOV in `24p/25p/30p`, supporting `8-bit 4:2:0` and `8/10-bit 4:2:2`; in-camera playback supports `8-bit 4:2:0` only, `4:2:2` requires PC playback) plus 5.1K/4.1K 3:2 Open Gate and full-FOV 2K modes in RAM without touching flash.
+- 🎨 **Film Color Filters & 2D Color Pad**: 56 card-free built-in v2 presets (Sony 12 / Fuji 11 / Ricoh GR 7 / Lumix G9M2 7 / Pentax 5 / Leica M8 / ARRI 10 / Hasselblad X2D & HNCS 3), **swipe-right edge LUT drawer**, 9-axis real-time tuning (with Drag-to-Peek, single-axis tap zeroing & instant reset), multi-CCT `24-Coef` optimization, and SD/flash `.zplook` hot-import; visit [ZVE10-Looks Online Hub](https://nolan2628.github.io/ZVE10-Looks/) to preview looks in-browser or bundle packs; long-press `Fn` for a live 2D Color/Tone & WB Shift pad baked directly into SOOC shots.
+- 🎞️ **4.9K Oversampling & Full-FOV Binning**: Unlocks 4.9K oversampling (1080p 8-bit/10-bit 4:2:2 & 4K 8-bit 4:2:0) and **Full-FOV Binning 1080p** (12-bit `3×3` hardware binning with reduced rolling shutter and full `1.00×` APS-C FOV in `24p/25p/30p`, supporting `8-bit 4:2:0` and `8/10-bit 4:2:2`; in-camera playback supports `8-bit 4:2:0` only, `4:2:2` requires PC playback) in RAM without touching flash.
 - 👆 **Full Stock Menu, Fn & Playback Touch**: Adds native touch navigation to the Gen 1 ZV-E10, including menu paging, popup lists, and playback swipe, double-tap zoom, and drag panning.
 - 🖥️ **LCD-Only Display Calibration**: Tunes rear-LCD color (temperature, tint, curves, presets, and one-tap compare) without altering recorded JPG/RAW stills or video files.
 - 🔊 **Custom Shutter Sounds & Zoom Lever Remap**: Per-frame burst shutter sounds via built-in or SD card `.WAV` files, plus 11 custom shortcuts mapped independently to the W/T zoom lever.
@@ -55,7 +55,8 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 ## 📖 User Guide
 
 ### 1. Opening & Navigating the Menu
-- **Toggle Menu**: Press the **C1 button** on top of your camera to show or hide the plugin menu.
+- **Toggle Main Menu**: Press the **C1 button** on top of your camera to show or hide the plugin main menu.
+- **Swipe-Right Filter Drawer**: In live shooting view, swipe right from the left edge of the LCD to open the ultra-lightweight **Filter Drawer** without interrupting S1/S2 shutter shooting (tap the live-view area or swipe left to close; can also be mapped to the zoom lever).
 - **Avoid Accidental Presses**: Inside **Settings & Safety**, switch the C1 button mode to **Long-Press (≥500ms)** so a quick press keeps your original camera shortcut while a long press opens the plugin.
 - **Controls**:
   - **Touch**: Tap buttons or swipe the left sidebar; touch coordinates automatically adapt when the screen is flipped 180° forward.
@@ -78,12 +79,13 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 > [!TIP]
 > **🌐 [Online Look Hub / Get More `.zplook` Looks](https://nolan2628.github.io/ZVE10-Looks/)**: Preview looks across 4 reference scenes or on your own ZV-E10 photos right in your browser (4-channel hardware response simulation), check up to 64 looks to export a custom `.zplook` bundle, or submit your own creations via Issue/PR!
 
-1. Export a `.zplook` bundle from the [Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)—or train and pack your own `ZPLOOK01` bundle using [tools/train_zve10_look.py](tools/train_zve10_look.py) and [tools/pack_zplook.py](tools/pack_zplook.py)—then copy it onto your SD card under any of these folders (the first path is recommended):
+1. Export a `.zplook` bundle from the [Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)—or train and pack your own `ZPLOOK01` (v1 / v2) bundle using [tools/train_zve10_look.py](tools/train_zve10_look.py) and [tools/pack_zplook.py](tools/pack_zplook.py)—then copy it onto your SD card under any of these folders (the first path is recommended):
    ```text
    /ZVP/
    /PRIVATE/SONY/PRO/LUT/
    ```
-2. Open the **Filter (滤镜)** tab in the plugin menu and tap the **SD Import icon** on the far right of the top bar to scan, validate, and hot-load custom `.zplook` bundles, or switch between **内置默认 (56 looks)**, **内置富士12 (12 looks)**, and **内置阿莱10 (10 looks)** at the bottom of the list anytime.
+   (Bundles pushed to on-camera flash `/setting/zvp/bundles/` such as archived `v1.zplook` / `v2.zplook` are also scanned automatically for instant A/B switching without removing the SD card.)
+2. **Swipe right from the left edge** of the shooting view to open the Filter Drawer, tap the top-bar category selector, and open the **SD icon** to scan, validate, and hot-load custom `.zplook` bundles or switch back to **Built-in Def (`内置默认`, 56 looks)**.
 
 ### 4. Sampling Recording (4.9K Oversampling & Full-FOV Binning 1080p)
 Open the **Sample (`采样`)** tab in the plugin menu to switch readout and encoding pipelines in RAM for different shooting scenarios:
@@ -110,21 +112,23 @@ Four ready-to-use test and calibration images are included directly under [`tool
 
 ## 📋 Feature Roadmap
 
-The main menu currently contains **10 entries**, with **Super Burst (`超级连拍`)** planned next alongside existing film color, sound, framing, calibration, zoom lever, oversampling, Open Gate, and touch features:
+The plugin provides an **edge-swipe Filter Drawer** alongside the **C1 main menu modules** below, with **Super Burst (`超级连拍`)** and **[New UI](https://github.com/nolan2628/ZVE10-Astra-Public)** on the roadmap:
 
-| # | Menu Entry | Status | Description |
+| # | Module | Status | Description |
 | :---: | :--- | :---: | :--- |
-| 1 | **Filter (`滤镜`)** | ✅ Ready | In-memory color pipeline: 56-look Default + 12-look Fuji + 10-look ARRI built-ins, 9-axis tuning, Palette/WB pad, SD `.zplook` hot-import ([Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)) |
-| 2 | **Shutter Sound (`快门音`)** | ✅ Ready | 2 built-in presets, SD WAV, per-frame burst trigger, and shooting mini widget |
-| 3 | **Aspect Ratio (`比例`)** | ✅ Ready | 12 framing ratio masks, adjustable opacity, and rule-of-thirds guides |
-| 4 | **Sample (`采样`)** | ✅ Ready | **4.9K Oversampling** (1080p `8/10-bit 422 100/150/200M`, 4K `8-bit 420 150M`) & **Full-FOV Binning 1080p** (Mode 10 `3×3` hardware binning, low rolling shutter 1.00× full width `24p/30p`: `8-bit 420 100-200M`, `8/10-bit 422 50-200M`), RAM-only (**8-bit 4:2:0 plays back in camera; 4:2:2 requires PC playback**) |
-| 5 | **Open Gate (`片门`)** | ✅ Ready | 3:2 Open Gate modes: `5.1K / 4.1K True 3:2` and full-FOV `1.00×` 2K `24p` / `25/30p` (RAM-only patch) |
-| 6 | **Color Cal (`校色`)** | ✅ Ready | 11-bit LCD-only display calibration (per-brightness tone curves, native brightness control, 8 axes, 5 presets, one-tap compare, `.data` source patching) |
-| 7 | **Zoom Lever (`拨杆`)** | ✅ Ready | 11 custom actions mapped independently to W/T zoom lever ends (stock playback zoom preserved) |
-| 8 | **2K cRAW (`cRAW`)** | 🧪 Experimental | Experimental 2K in-memory cRAW test controls and telemetry |
-| 9 | **USB Rec (`外录`)** | 🚧 Planned | Reserved menu slot; coming in a future update |
-| 10 | **Settings (`设置`)** | ✅ Ready | 5GHz Wi-Fi toggle (China Auto), C1 trigger mode, 180° flip adaptation, Native Menu/Fn touch toggle, and full safe reset |
+| — | **Filter Drawer** | ✅ Ready | **Left-edge swipe drawer (shutter passthrough)**: 56-look v2 built-in pack (scene-linear mapping + `24-Coef` multi-WB optimization), 9-axis tuning (Drag-to-Peek), Palette/WB pad, and SD/flash `.zplook` hot-switching ([Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)) |
+| 1 | **Shutter Sound (`快门音`)** | ✅ Ready | 2 built-in presets, SD WAV, per-frame burst trigger, and shooting mini widget |
+| 2 | **Aspect Ratio (`比例`)** | ✅ Ready | 12 framing ratio masks, adjustable opacity, and rule-of-thirds guides |
+| 3 | **Sample (`采样`)** | ✅ Ready | **4.9K Oversampling** (1080p `8/10-bit 422 100/150/200M`, 4K `8-bit 420 150M`) & **Full-FOV Binning 1080p** (Mode 10 `3×3` hardware binning, low rolling shutter 1.00× full width `24p/30p`: `8-bit 420 100-200M`, `8/10-bit 422 50-200M`), RAM-only (**8-bit 4:2:0 plays back in camera; 4:2:2 requires PC playback**) |
+| 4 | **Color Cal (`校色`)** | ✅ Ready | 11-bit LCD-only display calibration (per-brightness tone curves, native brightness control, 8 axes, 5 presets, one-tap compare, `.data` source patching) |
+| 5 | **Zoom Lever (`拨杆`)** | ✅ Ready | Custom actions mapped independently to W/T zoom lever ends (including Filter Drawer toggle; stock playback zoom preserved) |
+| 6 | **2K cRAW (`cRAW`)** | 🧪 Experimental | Experimental 2K in-memory cRAW test controls and telemetry |
+| 7 | **USB Rec (`外录`)** | 🚧 Planned | Reserved menu slot; coming in a future update |
+| 8 | **Safety Shutter (`安全快门`)** | ✅ Ready | Automatic minimum shutter speed floor scaled by real-time equivalent focal length |
+| 9 | **Focus Bracket (`对焦包围`)** | ✅ Ready | Automated multi-step focus-bracketing capture sequence with lens telemetry |
+| 10 | **Settings (`设置`)** | ✅ Ready | 5GHz Wi-Fi toggle (China Auto), C1 trigger mode, edge-swipe drawer toggle, 180° flip adaptation, Native Menu/Fn touch toggle, and full safe reset |
 | — | **Super Burst (`超级连拍`)** | 🚧 Planned | High-speed continuous burst feature; in planning & development (roadmap item) |
+| — | **[New UI](https://github.com/nolan2628/ZVE10-Astra-Public)** | 🚧 In Development | Integrating New UI with Creator App support |
 
 ---
 
@@ -248,34 +252,37 @@ uv run python tools/probe_zve10_runtime.py --clean
 ZVE10-Plugin/
 ├── .agents/skills/          # AI Agent automated install & troubleshooting skill
 ├── assets/
-│   ├── lut/                 # Built-in .zplook filter bundles (ZPLOOK01)
+│   ├── lut/                 # Built-in 56-look default .zplook bundle (ZPLOOK01 v2)
 │   └── sounds/              # Sample WAV shutter sounds & placement guide
 ├── cmake/                   # Cross-build toolchain & version scripts
 ├── docs/
 │   ├── assets/              # Static image assets
 │   ├── zve10_calibrated_response.json  # Calibrated camera color response model
+│   ├── zve10_wb_telemetry.json         # Multi-CCT 24-Coef on-camera hardware telemetry
 │   └── zve10_color_pipeline_map.md     # av-cam.bin color pipeline RE map
 ├── include/                 # Core headers
 ├── liro/                    # 2K cRAW & color pipeline in-memory hook assembly & linker scripts
 ├── prebuilt/                # Prebuilt camera libraries (libzve10plugin.so / libzve10plugin-en.so)
-├── src/                     # Plugin sources & generated UI fonts
+├── src/                     # Core logic, HAL (`hal/`), UI modules (`ui/`) & generated fonts
 ├── tests/                   # Host unit tests
 ├── third_party/
 │   ├── camtool/             # Sony-ZVE-10-Camtool USB debugger (Git Submodule)
 │   ├── lvgl/                # LVGL v9.2.2 graphics library (Git Submodule)
 │   └── pmca/                # Sony-PMCA-RE USB auth dependency (Git Submodule)
-├── tools/                   # Filter training/packing, font generator, ABI checker, deploy & target tools
+├── tools/                   # Filter training/packing, WB capture, font generator, ABI checker, deploy & target tools
 │   ├── calibration_target_1920x1080.png  # 96-patch color calibration target (1920x1080)
 │   ├── DSC09999.JPG                      # Camera-playable DCF/EXIF target JPEG (6000x3376)
 │   ├── lens_chart_3840x2160_16x9.png     # 16:9 4K lens sharpness & distortion test chart
 │   └── lens_chart_4500x3000_3x2.png      # 3:2 full-frame lens sharpness & distortion test chart
 ├── AGENTS.md                # AI Agent routing & safety guardrails
+├── DESIGN.md                # On-camera UI/UX design system (640×480 / RGBA4444)
 ├── CMakeLists.txt
 ├── LICENSE
 ├── THIRD_PARTY_LICENSES.md  # Third-party license notices
 ├── lv_conf.h
 ├── README.md
-└── README.en.md
+├── README.en.md
+└── README.vi.md
 ```
 
 </details>
@@ -311,7 +318,7 @@ This project builds on the research and open-source contributions of:
 | [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | Sony audio encoding, sample WAV sounds, and film color pipeline & filter implementation reference |
 | [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | `MIT` | ZV-E10 on-screen overlay rendering and input foundation |
 | [dino2048/ZV-E10-5GHz-WiFi-Unlock](https://github.com/dino2048/ZV-E10-5GHz-WiFi-Unlock) | `MIT` | Gen 1 ZV-E10 native 5GHz Wi-Fi & channel unlock reference |
-| [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | ZV-E10 native MENU & Fn touch integration (`MTF2`), oversampling / 10-bit 4:2:2 & bitrate boost (`HdComp0` / `Cine422` / `BitrateBoost` -> `zvp_hires.h/.c`), and 3:2 Open Gate (`OpenGate32` -> `zvp_opengate.h/.c`) RE and patch reference |
+| [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | ZV-E10 native MENU & Fn touch integration (`MTF2`), oversampling / 10-bit 4:2:2 & bitrate boost (`HdComp0` / `Cine422` / `BitrateBoost` -> `zvp_hires.h/.c`), and Mode 10 Full-FOV Binning (`OpenGate32` -> `zvp_opengate.h/.c`) RE and patch reference |
 | [nolan2628/Sony-ZVE-10-Camtool](https://github.com/nolan2628/Sony-ZVE-10-Camtool) | `See repo` | ZV-E10 USB service-mode debugger, file staging, and reboot toolkit (`third_party/camtool` submodule) |
 | [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) | `MIT` | Sony USB MSC/Senser authentication & transport library (`third_party/pmca` submodule) |
 | [lvgl/lvgl](https://github.com/lvgl/lvgl) | `MIT` | Lightweight embedded UI library powering the overlay menu |

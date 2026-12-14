@@ -82,10 +82,6 @@ int main(void)
     memset(&lops, 0, sizeof(lops));
     lops.default_bundle_data = g_zvp_zplook_default_blob;
     lops.default_bundle_len = G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE;
-    lops.fuji12_bundle_data = g_zvp_zplook_fuji12_blob;
-    lops.fuji12_bundle_len = G_ZVP_ZPLOOK_FUJI12_BLOB_SIZE;
-    lops.arri10_bundle_data = g_zvp_zplook_arri10_blob;
-    lops.arri10_bundle_len = G_ZVP_ZPLOOK_ARRI10_BLOB_SIZE;
     zvp_lut_init(&lut, &lops);
     assert(strcmp(lut.look_names[0], ZVP_TR("", "Filter OFF (Stock)", "Tắt lọc (màu gốc)")) == 0);
     assert(!has_cjk_utf8(lut.last_msg));
@@ -95,16 +91,18 @@ int main(void)
     zvp_lut_sd_item_t sd_items[8];
     uint32_t sd_cnt = 0u;
     zvp_lut_scan_sd_bundles(&lut, sd_items, 8u, &sd_cnt);
-    assert(sd_cnt >= 3u);
+    assert(sd_cnt >= 1u);
     for (uint32_t i = 0u; i < sd_cnt; ++i) {
         assert(!has_cjk_utf8(sd_items[i].name));
     }
 
     /* 6. cRAW & HiRes */
+#if ZVP_FEAT_CRAW
     zvp_craw_ctx_t craw;
     zvp_craw_init(&craw, NULL);
     assert(strcmp(craw.status_msg, ZVP_TR("", "OFF (Safe Bypass)", "Tắt (chế độ an toàn)")) == 0);
     assert(!has_cjk_utf8(craw.status_msg));
+#endif
 
     zvp_hires_ctx_t hires;
     zvp_hires_init(&hires, NULL);
@@ -113,11 +111,12 @@ int main(void)
     zvp_opengate_ctx_t opengate;
     zvp_opengate_init(&opengate, NULL);
     assert(!has_cjk_utf8(opengate.status_msg));
-    assert(zvp_opengate_set_mode(&opengate, ZVP_OPENGATE_MODE_51K_32) < 0);
+    assert(zvp_opengate_set_mode(&opengate, ZVP_OPENGATE_MODE_BINNING_24P) < 0);
     assert(!has_cjk_utf8(opengate.status_msg));
 
     assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_WB, ZVP_LABEL_VI), "Cân bằng trắng") == 0);
     assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_STOCK, ZVP_LABEL_EN), "Stock (Zoom)") == 0);
+    assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_LUT_DRAWER, ZVP_LABEL_VI), "Ngăn lọc màu") == 0);
 
     /* 7. Palette & UI i18n check */
     zvp_palette_ctx_t pal;
@@ -127,6 +126,9 @@ int main(void)
     assert(!has_cjk_utf8(ZVP_TR("调色盘", "Style", "Tông")));
     assert(!has_cjk_utf8(ZVP_TR("白平衡", "WB", "WB")));
     assert(!has_cjk_utf8(ZVP_TR("原厂", "Stock", "Gốc")));
+    assert(!has_cjk_utf8(ZVP_TR("收藏", "Fav", "Lưu")));
+    assert(!has_cjk_utf8(ZVP_TR("已藏", "Saved", "Đã lưu")));
+    assert(!has_cjk_utf8(ZVP_TR("重置", "Reset", "Đặt")));
 
     printf("[PASS] locale smoke tests passed\n");
     return 0;

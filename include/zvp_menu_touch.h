@@ -104,6 +104,8 @@ void zvp_menu_touch_set_enabled(bool enabled);
 bool zvp_menu_touch_is_enabled(void);
 void zvp_menu_touch_uninstall(void);
 void zvp_menu_touch_get_stats(zvp_menu_touch_stats_t *out_stats);
+void zvp_menu_touch_cache_bases(uintptr_t (*find_module_base)(const char *soname));
+bool zvp_menu_touch_is_fn_open_fast(void);
 
 #ifdef __cplusplus
 }

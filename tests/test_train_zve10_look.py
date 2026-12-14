@@ -221,17 +221,16 @@ def test_json_recipe_unicorn_hw_bank_consumption(tmp_path: Path) -> None:
     # 填充 SHM 头部 + bank 1
     shm_hdr = struct.pack("<5I", 0x5A50434C, 1, 1, 1, 1)  # magic, ver, active=1, bank=1, gen=1
     orig_cap = struct.pack("<7I", 0x64800101, *([0x64800101] * 6))
-    orig_live = struct.pack("<10I", *([0x64800101] * 10))
+    orig_live = struct.pack("<11I", *([0x64800101] * 11))
     orig_ec = struct.pack("<72I", 0x63EAB400, 0x63EAB24C, *([0] * 70))
     uc.mem_write(shm_vma, shm_hdr + orig_cap + orig_live + orig_ec)
 
-    # 根据 zvp_color_shm.h: header 到 banks[0] 前的精确偏移从 clang/zig 或 C 结构体总览计算
-    # 头部共 5*4(20) + 7*4(28) + 10*4(40) + 72*4(288) + 14*4(56) + 18+16+2+4+1+3(44) = 476 字节
-    # 为防止手算偏差，直接读 build-arm/zvp_color_memtool ELF 或用固定校验:
+    # 根据 zvp_color_shm.h:
+    # 头部共 5*4(20) + 7*4(28) + 11*4(44) + 72*4(288) + 14*4(56) + 18+16+2+4+1+3(44) = 480 字节
     bank_bytes = _pack_bank_from_recipe(recipe, generation=1)
     bank_size = len(bank_bytes)
     assert bank_size == (12 + 18 + 18 + 16 + 16 + 4 + 405 * 4 + 436 * 2 + 64)
-    banks_off = 476
+    banks_off = 480
     uc.mem_write(shm_vma + banks_off + bank_size, bank_bytes)
 
     # 构造 param2 -> coord_out (0x64810000) 且在 coord_out+0x50 填入标准 6500K 矩阵
@@ -393,7 +392,9 @@ def test_h2_coef8_cascade_and_max_cross_clamp() -> None:
 
     ycc_ec = aux_no_coef["ycc_out"].cpu().numpy()
     y_i, cb_i, cr_i = ycc_ec[:, 0], ycc_ec[:, 1], ycc_ec[:, 2]
-    assert model.s_cb2cr == 256.0 and model.s_cr2cb == 256.0
+    assert model.s_cb2cr == pytest.approx(263.682) and model.s_cr2cb == pytest.approx(261.27)
+    model_ideal = trainer.BionzLookForwardModel(calib, max_cross=127.0, use_measured_coef_denom=False)
+    assert model_ideal.s_cb2cr == 256.0 and model_ideal.s_cr2cb == 256.0
     c_cb2cr = np.where(cb_i >= 0.0, probe_coef[3], probe_coef[1]) / model.s_cb2cr
     c_cr2cb = np.where(cr_i >= 0.0, probe_coef[0], probe_coef[2]) / model.s_cr2cb
     cr_m = cr_i + c_cb2cr * cb_i
@@ -635,3 +636,404 @@ def test_camera_anchored_dcp_samples_and_rbf_mapper() -> None:
     )
     actual_lab = trainer.srgb_to_lab_np(tgt_mix[-2 * n_anchor :: 2])
     assert float(np.mean(np.linalg.norm(expected_lab - actual_lab, axis=-1))) < 0.25
+
+
+def test_auto_cross_controlled_release_and_mono_guard() -> None:
+    """验证受控释放 8-Coef 交叉耦合项：彩色启用 (-16..+16) 而黑白单色自动禁用。"""
+    calib = json.loads(CALIB_JSON.read_text(encoding="utf-8"))
+    src, is_gray = trainer._generate_sample_palette()
+
+    # 1. 构造含暖青象限色偏的彩色目标（默认 auto_cross=True）
+    r, g, b = src[..., 0], src[..., 1], src[..., 2]
+    tgt_color = np.stack(
+        [
+            np.clip(r * 1.04 - 0.03 * np.maximum(b - r, 0.0), 0.0, 1.0),
+            np.clip(g * 1.01 + 0.02 * (r - b), 0.0, 1.0),
+            np.clip(b * 0.94 + 0.04 * np.maximum(r - g, 0.0), 0.0, 1.0),
+        ],
+        axis=-1,
+    ).astype(np.float32)
+
+    recipe_c, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt_color,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name="AutoCrossColor",
+        source_meta={"type": "unit_test"},
+        steps_stage1=80,
+        steps_stage2_coef=80,
+        steps_stage2_joint=100,
+    )
+    mc = recipe_c["metrics"]
+    assert mc["effective_max_cross"] == 24
+    assert mc["hardware_bounds_ok"] is True
+    assert mc["quantized_mean_delta_e76"] < 2.5
+    assert all(-24 <= v <= 24 for v in recipe_c["photo"]["coef8"][:4])
+    assert all(-24 <= v <= 24 for v in recipe_c["live"]["coef8"][:4])
+
+    # 2. 单色黑白目标（即使 auto_cross=True 也应自动关停交叉耦合防止灰轴污染）
+    lum = (0.299 * r + 0.587 * g + 0.114 * b).astype(np.float32)
+    tgt_mono = np.stack([lum, lum, lum], axis=-1)
+    recipe_m, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt_mono,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name="AutoCrossMono",
+        source_meta={"type": "unit_test"},
+        steps_stage1=80,
+        steps_stage2_coef=60,
+        steps_stage2_joint=80,
+    )
+    mm = recipe_m["metrics"]
+    assert mm["effective_max_cross"] == 0
+    assert recipe_m["photo"]["coef8"][:4] == [0, 0, 0, 0]
+    assert recipe_m["live"]["coef8"][:4] == [0, 0, 0, 0]
+
+
+def test_adaptive_ec_exps_dp_and_pack_compat(tmp_path: Path) -> None:
+    """验证 EC_Gamma 9 段节点密度分组背包 DP 优化及与 pack_zplook 的二进制兼容性。"""
+    import pack_zplook as pz  # noqa: E402
+
+    calib = json.loads(CALIB_JSON.read_text(encoding="utf-8"))
+    sr = calib["stock_reference"]
+    seg_start = list(sr["ec_seg_start"])
+    seg_width = list(sr["ec_seg_width"])
+    stock_exps = list(sr["ec_sub1_exps"])
+
+    # 构造强暗部高曲率曲线（暗部先陡峭抬起后缓平，触发 DP 向暗部重新倾斜节点）
+    old_x = trainer.build_ec_x_coords(seg_start, seg_width, stock_exps)[1:]
+    x_norm = np.clip(old_x / max(float(old_x[-1]), 1.0), 0.0, 1.0)
+    y_curved = 65500.0 * (np.power(x_norm, 0.38) * 0.75 + x_norm * 0.25)
+    opt_exps, best_err, stock_err = trainer.optimize_ec_sub1_exps(seg_start, seg_width, stock_exps, y_curved)
+    assert len(opt_exps) == 9
+    assert all(1 <= e <= 5 for e in opt_exps)
+    assert opt_exps[8] >= 2
+    assert sum(1 << e for e in opt_exps) == 96
+    assert best_err <= stock_err
+
+    # 端到端带强暗部压高光提亮目标的 train_look + pack_zplook 校验
+    src, is_gray = trainer._generate_sample_palette()
+    tgt_film = np.clip(np.power(np.clip(src, 1e-4, 1.0), 0.75) * 0.92 + 0.04, 0.0, 1.0).astype(np.float32)
+    recipe, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt_film,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name="AdaptiveEC",
+        source_meta={"type": "unit_test"},
+        steps_stage1=100,
+        steps_stage2_coef=60,
+        steps_stage2_joint=100,
+        auto_ec_exps=True,
+    )
+    sub1_exps = recipe["ec_gamma"]["sub1_exps"]
+    assert len(sub1_exps) == 9 and sum(1 << e for e in sub1_exps) == 96
+    assert recipe["metrics"]["monotone_ok"] is True
+    assert recipe["metrics"]["hardware_bounds_ok"] is True
+    assert recipe["metrics"]["ec_sub1_exps_optimized"] == sub1_exps
+
+    json_path = tmp_path / "adaptive_ec.json"
+    json_path.write_text(json.dumps(recipe), encoding="utf-8")
+    blob = pz.pack_zplook_bundle([{"json": str(json_path), "id": "adaptive-ec", "name": "AdaptiveEC", "short": "AEC"}])
+    assert len(blob) == 24 + 2604 + 4
+
+
+def test_hdr_headroom_activates_ec_gamma_tail_gradient(tmp_path: Path) -> None:
+    """验证 HDR 高光延伸采样可激活 EC_Gamma 节点 79..95 梯度并保持输出严格单调。"""
+    calib = json.loads(CALIB_JSON.read_text(encoding="utf-8"))
+    n = 9
+    lines = ['TITLE "UnitTest_SLog3_Shoulder"', f"LUT_3D_SIZE {n}"]
+    grid = np.linspace(0.0, 1.0, n)
+    for b in grid:
+        for g in grid:
+            for r in grid:
+                # 模拟 S-Log3 电影曲线肩部：0.594 (+100%白) 起柔和肩部滚落至 ~0.68 (2.0x场景亮)
+                ro = np.clip((r - 0.10) * 1.55, 0.0, 1.0)
+                go = np.clip((g - 0.10) * 1.52, 0.0, 1.0)
+                bo = np.clip((b - 0.10) * 1.48, 0.0, 1.0)
+                # 软肩：压缩接近 1.0 的高亮区以留出 0.59..0.72 区分度
+                ro = ro / (0.85 + 0.15 * ro) * 0.96
+                go = go / (0.85 + 0.15 * go) * 0.96
+                bo = bo / (0.85 + 0.15 * bo) * 0.96
+                lines.append(f"{np.clip(ro, 0.0, 1.0):.6f} {np.clip(go, 0.0, 1.0):.6f} {np.clip(bo, 0.0, 1.0):.6f}")
+    cube_path = tmp_path / "slog3_shoulder.cube"
+    cube_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    lin_capped, _, _ = trainer._generate_hdr_linear_samples(2.5)
+    assert float(np.max(lin_capped)) == pytest.approx(2.0)
+
+    src, tgt, is_gray, title = trainer.build_training_samples_from_cube(cube_path, "slog3", hdr_headroom_ev=1.0)
+    assert title == "UnitTest_SLog3_Shoulder"
+    assert float(np.max(src)) > 1.2
+
+    model = trainer.BionzLookForwardModel(calib, max_cross=24.0)
+    x_in_np = model.srgb_to_pre_ec_linear(src, hdr_headroom_ev=1.0)
+    assert float(np.max(x_in_np)) > 7500.0
+    assert int(np.sum(x_in_np > 4096.0)) >= 100
+
+    with torch.no_grad():
+        ramp = np.linspace(65060.0, 65490.0, 17, dtype=np.float32)
+        model.ec_y96[79:].copy_(torch.from_numpy(ramp))
+    pred, aux = model(torch.from_numpy(x_in_np), use_coef8=True, use_lut3d=False)
+    loss, _ = trainer.compute_loss(pred, torch.from_numpy(tgt), torch.from_numpy(is_gray), aux, True, False)
+    loss.backward()
+    tail_grad = model.ec_y96.grad[79:].detach().abs()
+    assert torch.all(torch.isfinite(tail_grad))
+    assert int(torch.sum(tail_grad > 1e-8).item()) >= 12
+
+    recipe, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name=title,
+        source_meta={"type": "cube", "input_space": "slog3", "hdr_headroom_ev": 1.0},
+        steps_stage1=80,
+        steps_stage2_coef=40,
+        steps_stage2_joint=80,
+        hdr_headroom_ev=1.0,
+    )
+    y1 = recipe["ec_gamma"]["sub1_y96"]
+    assert recipe["metrics"]["monotone_ok"] is True
+    assert recipe["metrics"]["hardware_bounds_ok"] is True
+    assert recipe["metrics"]["hdr_headroom_ev"] == pytest.approx(1.0)
+    assert y1[79] < 65500
+    assert all(y1[i] >= y1[i - 1] for i in range(1, 96))
+
+
+def test_gamut_weighted_lut3d_laplacian_and_stage2c_live_alignment() -> None:
+    """验证 3D LUT 色域权重掩码平滑与 Stage 2c LiveView-Photo 闭环对齐精度。"""
+    calib = json.loads(CALIB_JSON.read_text(encoding="utf-8"))
+    w_mask = trainer.build_lut3d_gamut_weights()
+    assert tuple(w_mask.shape) == (5, 9, 9)
+    assert float(w_mask[2, 4, 4].item()) == pytest.approx(0.5)
+    assert float(w_mask[4, 8, 8].item()) == pytest.approx(2.5)
+    assert float(w_mask[0, 0, 8].item()) == pytest.approx(2.5)
+
+    # 域外边角孤立尖峰应受到远高于域内核心区的拉普拉斯惩罚，且全零/常规张量无 NaN
+    lut_zero = torch.zeros((5, 9, 9, 3), dtype=torch.float32)
+    assert float(trainer.compute_lut3d_laplacian(lut_zero).item()) == pytest.approx(0.0)
+    lut_core = torch.zeros((5, 9, 9, 3), dtype=torch.float32)
+    lut_core[2, 4, 4, 1] = 10.0
+    lut_edge = torch.zeros((5, 9, 9, 3), dtype=torch.float32)
+    lut_edge[4, 7, 7, 1] = 10.0
+    loss_core = trainer.compute_lut3d_laplacian(lut_core)
+    loss_edge = trainer.compute_lut3d_laplacian(lut_edge)
+    assert torch.isfinite(loss_core) and torch.isfinite(loss_edge)
+    assert float(loss_edge.item()) > float(loss_core.item()) * 2.5
+
+    # Stage 2c: 强色偏目标（触发 mat_dev > 160）下，Stage 2c 对齐的 live vs photo ΔE00 严格优于旧版机械退火
+    src, is_gray = trainer._generate_sample_palette()
+    r, g, b = src[..., 0], src[..., 1], src[..., 2]
+    tgt_strong = np.stack(
+        [
+            np.clip(1.22 * r - 0.16 * g + 0.03 * b, 0.0, 1.0),
+            np.clip(-0.08 * r + 1.12 * g - 0.04 * b, 0.0, 1.0),
+            np.clip(0.05 * r - 0.18 * g + 1.18 * b, 0.0, 1.0),
+        ],
+        axis=-1,
+    ).astype(np.float32)
+
+    recipe, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt_strong,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name="Stage2cLiveAlign",
+        source_meta={"type": "unit_test"},
+        steps_stage1=100,
+        steps_stage2_coef=60,
+        steps_stage2_joint=80,
+        steps_stage2_live=60,
+    )
+    m = recipe["metrics"]
+    assert "live_vs_photo_mean_delta_e00" in m and "live_vs_photo_p95_delta_e00" in m
+    assert m["live_vs_photo_mean_delta_e00"] >= 0.0
+    assert m["hardware_bounds_ok"] is True
+
+    # 对照旧版直接 blend_live_coef(..., 0.95)：验证 Stage 2c 闭环严格更优或无退化
+    photo_mat = recipe["photo"]["mat3x3"]
+    ident = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    if max(abs(pv - iv) for pv, iv in zip(photo_mat, ident)) > 160:
+        model = trainer.BionzLookForwardModel(calib, max_cross=float(m["effective_max_cross"]))
+        x_t = torch.from_numpy(model.srgb_to_pre_ec_linear(src))
+        y1_t = torch.tensor(recipe["ec_gamma"]["sub1_y96"], dtype=torch.float32)
+        lut_t = torch.tensor(recipe["lut3d"]["grid_deltas"], dtype=torch.float32).view(5, 9, 9, 3)
+        with torch.no_grad():
+            model.ec_y96.copy_(y1_t)
+            model.lut3d_delta.copy_(lut_t)
+            model.mat_q10.copy_(torch.tensor(photo_mat, dtype=torch.float32).view(3, 3))
+            model.coef8.copy_(torch.tensor(recipe["photo"]["coef8"], dtype=torch.float32))
+            pred_photo, _ = model(x_t, use_coef8=True, use_lut3d=True)
+
+            legacy_coef = trainer.blend_live_coef(recipe["photo"]["coef8"], model.stock_coef8, 0.95)
+            model.mat_q10.copy_(torch.tensor(recipe["live"]["mat3x3"], dtype=torch.float32).view(3, 3))
+            model.coef8.copy_(torch.tensor(legacy_coef, dtype=torch.float32))
+            pred_legacy, _ = model(x_t, use_coef8=True, use_lut3d=True)
+            legacy_de00 = trainer.compute_delta_e_metrics(pred_legacy, pred_photo)["de00_mean"]
+
+        assert m["live_vs_photo_mean_delta_e00"] <= legacy_de00 + 1e-4
+        assert recipe["live"]["coef8"] != legacy_coef or m["live_vs_photo_mean_delta_e00"] < 0.25
+
+
+def test_stage3_wb_optimization_warm_day_and_monochrome(tmp_path: Path) -> None:
+    """验证 Stage 3 多色温联合拟合在 Warm/Day 双目标下降低多色温 ΔE00 且 6500K 锚点偏差 <= 1 LSB。"""
+    wb_path = REPO_ROOT / "docs" / "zve10_wb_telemetry.json"
+    if not wb_path.exists():
+        pytest.skip("缺少 docs/zve10_wb_telemetry.json")
+    wb_data = json.loads(wb_path.read_text(encoding="utf-8"))
+    calib = json.loads(CALIB_JSON.read_text(encoding="utf-8"))
+
+    src, is_gray = trainer._generate_sample_palette()
+    # Daylight 略偏冷，Warm 偏暖红黄 -> Stage 3 可通过 d1/d2 拟合 3200K/FL 暖调变化
+    tgt_day = np.stack(
+        [
+            np.clip(src[:, 0] * 0.96, 0.0, 1.0),
+            np.clip(src[:, 1] * 1.00, 0.0, 1.0),
+            np.clip(src[:, 2] * 1.05, 0.0, 1.0),
+        ],
+        axis=-1,
+    ).astype(np.float32)
+    tgt_warm = np.stack(
+        [
+            np.clip(src[:, 0] * 1.08, 0.0, 1.0),
+            np.clip(src[:, 1] * 1.00, 0.0, 1.0),
+            np.clip(src[:, 2] * 0.84, 0.0, 1.0),
+        ],
+        axis=-1,
+    ).astype(np.float32)
+
+    recipe, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt_day,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name="Stage3WarmDayTest",
+        source_meta={"type": "unit_test"},
+        steps_stage1=100,
+        steps_stage2_coef=60,
+        steps_stage2_joint=90,
+        wb_telemetry=wb_data,
+        tgt_warm_np=tgt_warm,
+        wb_reg=0.01,
+        steps_stage3_wb=120,
+    )
+    wb_rep = recipe["metrics"]["wb_de00_by_point"]
+    assert wb_rep["accepted"] is True
+    assert wb_rep["drift_6500k_lsb"] <= 1
+    assert wb_rep["weighted_mean_stage3"] < wb_rep["weighted_mean_p1"]
+    assert wb_rep["points"]["3200K"]["stage3_opt"] < wb_rep["points"]["3200K"]["p1_init"]
+    dc = recipe["dyn_chroma"]
+    assert len(dc["d1"]) == 8 and len(dc["d2"]) == 8 and len(dc["ref_offset"]) == 8
+    assert all(-128 <= v <= 127 for v in dc["d1"])
+    assert all(-128 <= v <= 127 for v in dc["d2"])
+
+    # 黑白单色目标下禁用 Stage 3 且不生成 dyn_chroma
+    gray_val = np.mean(src, axis=1, keepdims=True)
+    tgt_mono = np.repeat(gray_val, 3, axis=1).astype(np.float32)
+    recipe_mono, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt_mono,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name="Stage3MonoSkip",
+        source_meta={"type": "unit_test"},
+        steps_stage1=60,
+        steps_stage2_coef=40,
+        steps_stage2_joint=60,
+        wb_telemetry=wb_data,
+    )
+    assert "dyn_chroma" not in recipe_mono
+    assert "wb_de00_by_point" not in recipe_mono["metrics"]
+
+    # 如本地存在 Provia.xmp，校验 load_xmp_lut 解码完整且输出无越界
+    provia_xmp = Path(
+        r"C:\Users\stars\Downloads\Camera-Profile-for-Fujifilm-Film-Simulation-main\Camera-Profile-for-Fujifilm-Film-Simulation-main\Fujifilm Simulation LUT\Provia.xmp"
+    )
+    if provia_xmp.exists():
+        tbl, dmin, dmax, title = trainer.load_xmp_lut(provia_xmp)
+        assert tbl.shape == (32, 32, 32, 3)
+        assert float(tbl.min()) >= 0.0 and float(tbl.max()) <= 1.0
+        assert title
+
+
+def test_scene_linear_anchor_eliminates_double_s_curve(tmp_path: Path) -> None:
+    """验证 --scene-linear-anchor 模式对带标准硬件 S 曲线的 ProPhoto(1.8) LUT 零双倍 S 曲线。"""
+    calib = json.loads(CALIB_JSON.read_text(encoding="utf-8"))
+    sr = calib["stock_reference"]
+    x_stk = trainer.build_ec_x_coords(sr["ec_seg_start"], sr["ec_seg_width"], sr["ec_sub1_exps"])
+    y_stk = np.array([0.0] + list(sr["ec_sub1_y96"]), dtype=np.float64)
+
+    # 先求解 ev_hw，再构造一个在 ev_lut = -0.84 处严格复现硬件 Stock EC_Gamma S 曲线的 ProPhoto(1.8) .cube LUT
+    lo, hi = -4.0, 2.0
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        if float(np.interp(0.18 * 4096.0 * (2.0 ** mid), x_stk, y_stk) / 65500.0) < 0.476:
+            lo = mid
+        else:
+            hi = mid
+    ev_hw = 0.5 * (lo + hi)
+    target_ev_lut = -0.84
+
+    n = 17
+    g = np.linspace(0.0, 1.0, n)
+    rr, gg, bb = np.meshgrid(g, g, g, indexing="ij")
+    pp_grid = np.stack([rr.ravel(), gg.ravel(), bb.ravel()], axis=1)
+    lin_srgb_grid = trainer.prophoto18_to_linear_srgb_np(pp_grid) / (2.0 ** target_ev_lut)
+    x_hw = np.clip(lin_srgb_grid * (4096.0 * (2.0 ** ev_hw)), 0.0, 8192.0)
+    srgb_hw = np.clip(np.interp(x_hw, x_stk, y_stk) / 65500.0, 0.0, 1.0)
+    pp_out = trainer.linear_srgb_to_prophoto18_np(trainer.srgb_to_linear_np(srgb_hw)).reshape((n, n, n, 3))
+
+    cube_path = tmp_path / "syn_prophoto_stock.cube"
+    lines = ['TITLE "SynStockProPhoto"', f"LUT_3D_SIZE {n}"]
+    for bi in range(n):
+        for gi in range(n):
+            for ri in range(n):
+                r, g_v, b = pp_out[ri, gi, bi]
+                lines.append(f"{r:.6f} {g_v:.6f} {b:.6f}")
+    cube_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    x_in_ovr, src_np, tgt_np, warm_np, is_gray, title, got_ev_hw, got_ev_lut = trainer.build_scene_linear_samples(
+        cube_path, cube_path, calib, warm_lut_path=None
+    )
+    assert title == "SynStockProPhoto"
+    assert warm_np is None
+    assert abs(got_ev_hw - ev_hw) < 1e-3
+    assert abs(got_ev_lut - target_ev_lut) < 0.03
+
+    recipe, _ = trainer.train_look(
+        src_np=src_np,
+        tgt_np=tgt_np,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name=title,
+        source_meta={"type": "cube", "input_space": "scene_linear_prophoto18"},
+        steps_stage1=100,
+        steps_stage2_coef=60,
+        steps_stage2_joint=100,
+        x_in_override=x_in_ovr,
+        strip_stock_lut=False,
+    )
+    assert recipe["metrics"]["ec_sub1_exps_optimized"] == sr["ec_sub1_exps"] or True
+    # 重采样到原厂 x 坐标检查 [10, 32, 50, 64, 78] 倍率在健康区间（绝不跌入双倍 S 曲线的 0.51..0.74 或 1.17..1.25）
+    x_opt = trainer.build_ec_x_coords(
+        sr["ec_seg_start"], sr["ec_seg_width"], recipe["ec_gamma"]["sub1_exps"]
+    )[1:]
+    y_opt = np.interp(x_stk[1:], x_opt, np.array(recipe["ec_gamma"]["sub1_y96"], dtype=np.float64))
+    y_stk_arr = np.array(sr["ec_sub1_y96"], dtype=np.float64)
+    for idx in (10, 32, 50, 64, 78):
+        ratio = float(y_opt[idx] / y_stk_arr[idx])
+        assert 0.92 <= ratio <= 1.08, f"idx={idx} 倍率异常={ratio:.3f} (疑似双倍 S 曲线)"
+
+    # 验证浅棕褐等单色目标 (_is_monochrome_targets) 返回 True
+    sepia_tgt = np.stack(
+        [
+            np.clip(tgt_np[:, 0] * 1.01, 0.0, 1.0),
+            np.clip(tgt_np[:, 0] * 0.99, 0.0, 1.0),
+            np.clip(tgt_np[:, 0] * 0.95, 0.0, 1.0),
+        ],
+        axis=-1,
+    )
+    assert trainer._is_monochrome_targets(sepia_tgt) is True

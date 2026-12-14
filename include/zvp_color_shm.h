@@ -106,7 +106,7 @@ typedef struct zvp_color_bank {
     uint8_t lut_blend_y;    /* 默认 0x20 (32 = 100%) */
     uint8_t lut_blend_c;    /* 默认 0x20 (32 = 100%) */
     uint8_t lut_mode_flag;  /* 默认 1 */
-    uint8_t reserved0;
+    uint8_t lut_bypass_hi;  /* +0x10 硬件 LUT_BYPASS_HI 控制字 */
 
     uint32_t lut3d_hw[405]; /* 已按 0x63ED54FE 预置换 */
 

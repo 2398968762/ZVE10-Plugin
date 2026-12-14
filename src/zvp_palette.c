@@ -161,27 +161,6 @@ void zvp_palette_fill_stock_packet(zvp_lut_slot_packet_t *out_pkt)
     zvp_lut_fill_stock_packet(out_pkt);
 }
 
-static void mul_matrix_3x3(const double left_m[3][3], int16_t io_mat[9])
-{
-    double base_m[3][3];
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++) {
-            base_m[r][c] = (double)io_mat[r * 3 + c] / 1024.0;
-        }
-    }
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++) {
-            double acc = left_m[r][0] * base_m[0][c] +
-                         left_m[r][1] * base_m[1][c] +
-                         left_m[r][2] * base_m[2][c];
-            int32_t q = pal_round_i32(acc * 1024.0);
-            if (q < -4096) q = -4096;
-            if (q > 4096) q = 4096;
-            io_mat[r * 3 + c] = (int16_t)q;
-        }
-    }
-}
-
 static void apply_tone_to_ec96(uint32_t y96[96], double gamma_exp, double contrast_boost)
 {
     uint32_t prev_g = 0u;
@@ -189,7 +168,13 @@ static void apply_tone_to_ec96(uint32_t y96[96], double gamma_exp, double contra
         double u = pal_clamp((double)y96[i] / 65500.0, 0.0, 1.0);
         double v = zvp_cal_pow(u, gamma_exp);
         double s_curve = v * v * (3.0 - 2.0 * v);
-        v = pal_clamp(v + (s_curve - v) * contrast_boost * 1.4, 0.0, 1.0);
+        if (contrast_boost >= 0.0) {
+            v = pal_clamp(v + (s_curve - v) * contrast_boost * 1.4, 0.0, 1.0);
+        } else {
+            /* 负对比度叠加 4v(1-v) 端区保护包络：锚定黑/白点不漂移起雾 */
+            double env = 4.0 * v * (1.0 - v);
+            v = pal_clamp(v + (s_curve - v) * env * contrast_boost * 1.4, 0.0, 1.0);
+        }
 
         int32_t q = pal_round_i32(v * 65500.0);
         if (q < 0) q = 0;
@@ -248,9 +233,9 @@ void zvp_palette_compose_packet(const zvp_palette_ctx_t *ctx,
         { wB * (inv_s * lr),       wB * (inv_s * lg),       wB * (inv_s * lb + sat) }
     };
 
-    /* 2) 左乘 photo 与 live 基底 3x3 矩阵（Q10: 1024 = 1.0） */
-    mul_matrix_3x3(pal_m, out_pkt->photo_matrix);
-    mul_matrix_3x3(pal_m, out_pkt->live_matrix);
+    /* 2) 通过 T_mat 共轭映射至硬件原生 CC_3x3Matrix 空间后再左乘 photo 与 live 基底矩阵 */
+    zvp_lut_conjugate_srgb_left_mul_q10(pal_m, out_pkt->photo_matrix);
+    zvp_lut_conjugate_srgb_left_mul_q10(pal_m, out_pkt->live_matrix);
     out_pkt->ch_mask |= ZVP_COLOR_CH_MATRIX;
 
     /* 3) 叠加“调色盘” Y 轴 Tone（明暗与对比）到 16-bit sub0/sub1 ec_gamma 上 */

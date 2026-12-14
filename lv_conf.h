@@ -23,8 +23,8 @@
 #define LV_STDARG_INCLUDE       <stdarg.h>
 
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
-    /* 控制在 256 KB 以内，兼顾 640x480 叠加层流畅渲染与 128 MB 系统内存余量 */
-    #define LV_MEM_SIZE (256 * 1024U)
+    /* 768 KB 内置 LVGL 堆：为全部 11 页、弹窗与实时渲染保留充足余量，避免任何页面构建 OOM */
+    #define LV_MEM_SIZE (768 * 1024U)
     #define LV_MEM_POOL_EXPAND_SIZE 0
     #define LV_MEM_ADR 0
 #endif

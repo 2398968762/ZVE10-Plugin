@@ -9,6 +9,7 @@
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(zvp_lut_adjust_t) == 6, "zvp_lut_adjust_t must be 6 bytes");
+_Static_assert(sizeof(zvp_lut_ext_adjust_t) == 4, "zvp_lut_ext_adjust_t must be 4 bytes");
 _Static_assert(sizeof(zvp_lut_cfg_look_t) == 38, "zvp_lut_cfg_look_t must be 38 bytes");
 _Static_assert(offsetof(zvp_lut_cfg_disk_v2_t, sharpness) == 40u + ZVP_LUT_VISIBLE_LOOKS * 38u, "v2 cfg sharpness offset mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_v2_t, crc32) == 40u + ZVP_LUT_VISIBLE_LOOKS * 39u, "v2 cfg crc32 offset mismatch");
@@ -18,12 +19,16 @@ _Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, grain) == 40u + ZVP_LUT_VISIBLE_L
 _Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, soft) == 40u + ZVP_LUT_VISIBLE_LOOKS * 40u, "v3 cfg soft offset mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, crc32) == 40u + ZVP_LUT_VISIBLE_LOOKS * 41u, "v3 cfg crc32 offset mismatch");
 _Static_assert(sizeof(zvp_lut_cfg_disk_v3_t) == 44u + ZVP_LUT_VISIBLE_LOOKS * 41u, "v3 cfg size mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v4_t, favorite_ids) == 40u + ZVP_LUT_VISIBLE_LOOKS * 41u, "v4 cfg favorite_ids offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v4_t, crc32) == 44u + ZVP_LUT_VISIBLE_LOOKS * (41u + ZVP_LUT_ID_BYTES), "v4 cfg crc32 offset mismatch");
+_Static_assert(sizeof(zvp_lut_cfg_disk_v4_t) == 48u + ZVP_LUT_VISIBLE_LOOKS * (41u + ZVP_LUT_ID_BYTES), "zvp_lut_cfg_disk_v4_t size mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_t, sharpness) == 40u + ZVP_LUT_VISIBLE_LOOKS * 38u, "cfg sharpness offset mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_t, grain) == 40u + ZVP_LUT_VISIBLE_LOOKS * 39u, "cfg grain offset mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_t, soft) == 40u + ZVP_LUT_VISIBLE_LOOKS * 40u, "cfg soft offset mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_t, favorite_ids) == 40u + ZVP_LUT_VISIBLE_LOOKS * 41u, "cfg favorite_ids offset mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_t, crc32) == 44u + ZVP_LUT_VISIBLE_LOOKS * (41u + ZVP_LUT_ID_BYTES), "cfg crc32 offset mismatch");
-_Static_assert(sizeof(zvp_lut_cfg_disk_t) == 48u + ZVP_LUT_VISIBLE_LOOKS * (41u + ZVP_LUT_ID_BYTES), "zvp_lut_cfg_disk_t size mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_t, ext_looks) == 44u + ZVP_LUT_VISIBLE_LOOKS * (41u + ZVP_LUT_ID_BYTES), "cfg ext_looks offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_t, crc32) == 44u + ZVP_LUT_VISIBLE_LOOKS * (45u + ZVP_LUT_ID_BYTES), "cfg crc32 offset mismatch");
+_Static_assert(sizeof(zvp_lut_cfg_disk_t) == 48u + ZVP_LUT_VISIBLE_LOOKS * (45u + ZVP_LUT_ID_BYTES), "zvp_lut_cfg_disk_t size mismatch");
 #endif
 
 /* ZV-E10 原厂 Standard 6500K 8-Coef 实机标定基准（供 strength10 插值归零） */
@@ -44,6 +49,9 @@ static const int16_t k_st_chroma_d2[8] = {
 };
 static const int16_t k_st_dyn_ref_6500k[8] = {
     -59, -5, -76, 2, 129, 99, 121, 124,
+};
+static const int16_t k_st_corr_6500k[8] = {
+    -32, -32, -32, -32, 128, 128, 128, 128,
 };
 
 static char ascii_lower(char c)
@@ -155,9 +163,21 @@ static double clamp_d(double v, double lo, double hi)
     return v;
 }
 
+static double fabs_d(double v)
+{
+    return (v < 0.0) ? -v : v;
+}
+
 static int32_t round_i32(double v)
 {
     return (v >= 0.0) ? (int32_t)(v + 0.5) : (int32_t)(v - 0.5);
+}
+
+static int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
+{
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
 }
 
 static bool id_equal(const char *a, const char *b)
@@ -261,6 +281,24 @@ bool zvp_lut_adjust_valid(zvp_lut_adjust_t a)
            a.strength10 <= ZVP_LUT_STRENGTH_MAX;
 }
 
+bool zvp_lut_ext_adjust_valid(const zvp_lut_ext_adjust_t *ext)
+{
+    if (!ext) {
+        return false;
+    }
+    return ext->wb_ba >= ZVP_LUT_EXT_MIN && ext->wb_ba <= ZVP_LUT_EXT_MAX &&
+           ext->wb_gm >= ZVP_LUT_EXT_MIN && ext->wb_gm <= ZVP_LUT_EXT_MAX &&
+           ext->split_sh >= ZVP_LUT_EXT_MIN && ext->split_sh <= ZVP_LUT_EXT_MAX &&
+           ext->split_hi >= ZVP_LUT_EXT_MIN && ext->split_hi <= ZVP_LUT_EXT_MAX;
+}
+
+void zvp_lut_ext_adjust_zero(zvp_lut_ext_adjust_t *ext)
+{
+    if (ext) {
+        memset(ext, 0, sizeof(*ext));
+    }
+}
+
 bool zvp_lut_sharpness_valid(int value)
 {
     return value >= ZVP_LUT_SHARPNESS_MIN && value <= ZVP_LUT_SHARPNESS_MAX;
@@ -323,7 +361,17 @@ void zvp_lut_fill_stock_packet(zvp_lut_slot_packet_t *out_pkt)
     }
 }
 
-static void decode_slot_packet(const uint8_t *e, uint32_t slot, zvp_lut_slot_packet_t *pkt)
+static bool bundle_version_entry_valid(uint32_t ver, uint32_t entry_sz)
+{
+    return (ver == 1u && entry_sz == ZVP_LUT_BUNDLE_ENTRY) ||
+           (ver == 2u && entry_sz == ZVP_LUT_BUNDLE_ENTRY_V2);
+}
+
+static void decode_slot_packet(const uint8_t *e,
+                               uint32_t ver,
+                               uint32_t entry_sz,
+                               uint32_t slot,
+                               zvp_lut_slot_packet_t *pkt)
 {
     memset(pkt, 0, sizeof(*pkt));
     pkt->slot_idx = slot;
@@ -351,9 +399,44 @@ static void decode_slot_packet(const uint8_t *e, uint32_t slot, zvp_lut_slot_pac
     memcpy(pkt->ec_sub0_exps, e + 2580, 9u);
     memcpy(pkt->ec_sub1_exps, e + 2589, 9u);
     fill_default_dyn_chroma_params(pkt);
-    if ((pkt->ch_mask & ZVP_COLOR_CH_COEF8) != 0u &&
-        !zvp_lut_look_is_monochrome((const char *)e, pkt->photo_matrix)) {
-        pkt->flags |= ZVP_COLOR_FLAG_DYN_CHROMA;
+    bool is_mono = zvp_lut_look_is_monochrome((const char *)e, pkt->photo_matrix);
+    if (is_mono) {
+        /* 黑白/单色风格下实时取景与拍照共享同一矩阵与色度系数，防止混入单位矩阵导致取景画面残留彩色 */
+        memcpy(pkt->live_matrix, pkt->photo_matrix, sizeof(pkt->live_matrix));
+        memcpy(pkt->live_coef, pkt->photo_coef, sizeof(pkt->live_coef));
+    }
+    if ((pkt->ch_mask & ZVP_COLOR_CH_COEF8) != 0u && !is_mono) {
+        uint32_t ext_flags = (ver >= 2u && entry_sz >= ZVP_LUT_BUNDLE_ENTRY_V2) ? rd_le32(e + 2600u) : 0u;
+        if ((ext_flags & ZVP_LUT_ENTRY_EXT_DYN_CHROMA) != 0u) {
+            for (uint32_t i = 0u; i < 8u; i++) {
+                pkt->dyn_d1[i] = rd_le16s(e + 2604u + i * 2u);
+                pkt->dyn_d2[i] = rd_le16s(e + 2620u + i * 2u);
+                pkt->dyn_ref_offset[i] = rd_le16s(e + 2636u + i * 2u);
+            }
+            pkt->flags |= ZVP_COLOR_FLAG_DYN_CHROMA;
+        } else {
+            double sum_pkt_cross = 0.0;
+            double sum_st_cross  = 0.0;
+            double r_diag_sum    = 0.0;
+            double ratio_diag[4];
+            for (uint32_t i = 0u; i < 4u; i++) {
+                sum_pkt_cross += fabs_d((double)pkt->photo_coef[i]);
+                sum_st_cross  += fabs_d((double)k_stock_coef8_6500k[i]);
+                ratio_diag[i] = clamp_d((double)pkt->photo_coef[4u + i] / (double)k_stock_coef8_6500k[4u + i], 0.25, 1.85);
+                r_diag_sum += ratio_diag[i];
+            }
+            double r_diag_mean = r_diag_sum * 0.25;
+            double r_cross_raw = (sum_st_cross > 1e-6) ? (sum_pkt_cross / sum_st_cross) : 1.0;
+            double r_cross = clamp_d(0.5 * (r_cross_raw + r_diag_mean), 0.35, 1.25);
+            for (uint32_t i = 0u; i < 8u; i++) {
+                double s_i = (i < 4u) ? r_cross : ratio_diag[i - 4u];
+                pkt->dyn_d1[i] = (int16_t)round_i32((double)k_st_chroma_d1[i] * s_i);
+                pkt->dyn_d2[i] = (int16_t)round_i32((double)k_st_chroma_d2[i] * s_i);
+                /* 同步重锚 6500K 硬件基准：仅缩放 d1/d2 温漂斜率，保持 corr_6500k 常量基准不变以维持 <=1 LSB 零漂移 */
+                pkt->dyn_ref_offset[i] = (int16_t)(k_st_corr_6500k[i] + dyn_asr8((int32_t)pkt->dyn_d1[i] * 337));
+            }
+            pkt->flags |= ZVP_COLOR_FLAG_DYN_CHROMA;
+        }
     } else {
         pkt->flags &= ~ZVP_COLOR_FLAG_DYN_CHROMA;
     }
@@ -382,9 +465,8 @@ int zvp_lut_validate_bundle(const uint8_t *bytes, size_t size, uint32_t *out_cou
     uint32_t ver = rd_le32(bytes + 8);
     uint32_t count = rd_le32(bytes + 12);
     uint32_t entry_sz = rd_le32(bytes + 16);
-    if (ver != 1u || count == 0u || count > ZVP_LUT_VISIBLE_LOOKS ||
-        entry_sz != ZVP_LUT_BUNDLE_ENTRY ||
-        size != (size_t)ZVP_LUT_BUNDLE_HEADER + (size_t)count * ZVP_LUT_BUNDLE_ENTRY + 4u) {
+    if (!bundle_version_entry_valid(ver, entry_sz) || count == 0u || count > ZVP_LUT_VISIBLE_LOOKS ||
+        size != (size_t)ZVP_LUT_BUNDLE_HEADER + (size_t)count * (size_t)entry_sz + 4u) {
         return -EINVAL;
     }
     uint32_t digest = rd_le32(bytes + size - 4u);
@@ -393,9 +475,15 @@ int zvp_lut_validate_bundle(const uint8_t *bytes, size_t size, uint32_t *out_cou
     }
 
     for (uint32_t i = 0u; i < count; i++) {
-        const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + i * ZVP_LUT_BUNDLE_ENTRY;
-        if (zvp_lut_crc32(e, ZVP_LUT_BUNDLE_ENTRY - 4u) != rd_le32(e + ZVP_LUT_BUNDLE_ENTRY - 4u)) {
+        const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + (size_t)i * (size_t)entry_sz;
+        if (zvp_lut_crc32(e, entry_sz - 4u) != rd_le32(e + entry_sz - 4u)) {
             return -EINVAL;
+        }
+        if (ver >= 2u) {
+            uint32_t ext_flags = rd_le32(e + 2600u);
+            if ((ext_flags & ~ZVP_LUT_ENTRY_EXT_DYN_CHROMA) != 0u) {
+                return -EINVAL;
+            }
         }
         if (validate_utf8_cstr(e, ZVP_LUT_ID_BYTES, NULL, 0u) != 0 ||
             validate_utf8_cstr(e + 32, ZVP_LUT_NAME_BYTES, NULL, 0u) != 0 ||
@@ -406,7 +494,7 @@ int zvp_lut_validate_bundle(const uint8_t *bytes, size_t size, uint32_t *out_cou
             return -EINVAL;
         }
         for (uint32_t j = 0u; j < i; j++) {
-            const uint8_t *ej = bytes + ZVP_LUT_BUNDLE_HEADER + j * ZVP_LUT_BUNDLE_ENTRY;
+            const uint8_t *ej = bytes + ZVP_LUT_BUNDLE_HEADER + (size_t)j * (size_t)entry_sz;
             if (id_equal((const char *)ej, (const char *)e)) {
                 return -EINVAL;
             }
@@ -424,7 +512,7 @@ int zvp_lut_validate_bundle(const uint8_t *bytes, size_t size, uint32_t *out_cou
         }
 
         zvp_lut_slot_packet_t pkt;
-        decode_slot_packet(e, i, &pkt);
+        decode_slot_packet(e, ver, entry_sz, i, &pkt);
         if (pkt.ch_mask == 0u ||
             validate_ec_exps(pkt.ec_sub0_exps) != 0 ||
             validate_ec_exps(pkt.ec_sub1_exps) != 0) {
@@ -437,7 +525,7 @@ int zvp_lut_validate_bundle(const uint8_t *bytes, size_t size, uint32_t *out_cou
             }
         }
         for (uint32_t j = 0u; j < 8u; j++) {
-            int lo = (j < 4u) ? -127 : 0;
+            int lo = (j < 4u) ? -255 : 0;
             if (pkt.photo_coef[j] < lo || pkt.photo_coef[j] > 255 ||
                 pkt.live_coef[j] < lo || pkt.live_coef[j] > 255) {
                 return -EINVAL;
@@ -481,18 +569,22 @@ static int parse_bundle_into_ctx(zvp_lut_ctx_t *ctx, const uint8_t *bytes, size_
     memset(ctx->look_short_names, 0, sizeof(ctx->look_short_names));
     memset(ctx->default_adjust, 0, sizeof(ctx->default_adjust));
     memset(ctx->adjust, 0, sizeof(ctx->adjust));
+    memset(ctx->ext_adjust, 0, sizeof(ctx->ext_adjust));
     memset(ctx->grain, 0, sizeof(ctx->grain));
     memset(ctx->soft, 0, sizeof(ctx->soft));
     for (uint32_t i = 0u; i < ZVP_LUT_NUM_SLOTS; i++) {
-        ctx->sharpness[i] = ZVP_LUT_SHARPNESS_NATIVE;
+        ctx->sharpness[i] = (i == 0u) ? ZVP_LUT_SHARPNESS_NATIVE : 0;
         ctx->default_adjust[i].strength10 = 10u;
         ctx->adjust[i].strength10 = 10u;
     }
     snprintf(ctx->look_names[0], sizeof(ctx->look_names[0]), "%s", ZVP_TR("关闭滤镜 (原厂)", "Filter OFF (Stock)", "Tắt lọc (màu gốc)"));
     snprintf(ctx->look_short_names[0], sizeof(ctx->look_short_names[0]), "%s", "OFF");
 
+    uint32_t ver = rd_le32(bytes + 8);
+    uint32_t entry_sz = rd_le32(bytes + 16);
+
     for (uint32_t i = 1u; i <= count; i++) {
-        const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + (i - 1u) * ZVP_LUT_BUNDLE_ENTRY;
+        const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + (size_t)(i - 1u) * (size_t)entry_sz;
         memcpy(ctx->look_ids[i], e, ZVP_LUT_ID_BYTES);
         (void)validate_utf8_cstr(e + 32, ZVP_LUT_NAME_BYTES, ctx->look_names[i], sizeof(ctx->look_names[i]));
         (void)validate_utf8_cstr(e + 96, ZVP_LUT_SHORT_BYTES, ctx->look_short_names[i], sizeof(ctx->look_short_names[i]));
@@ -513,6 +605,8 @@ static int parse_bundle_into_ctx(zvp_lut_ctx_t *ctx, const uint8_t *bytes, size_
     }
     ctx->bundle_digest = digest;
     ctx->bundle_size = (uint32_t)size;
+    ctx->bundle_version = ver;
+    ctx->bundle_entry_size = entry_sz;
     ctx->num_slots = count + 1u;
     ctx->active_embed_kind = detect_embed_kind(ctx, bytes, size);
     ctx->bundle_ready = true;
@@ -522,6 +616,15 @@ static int parse_bundle_into_ctx(zvp_lut_ctx_t *ctx, const uint8_t *bytes, size_
 static bool cfg_valid(const zvp_lut_cfg_disk_t *cfg)
 {
     if (!cfg || cfg->magic != ZVP_LUT_CFG_MAGIC || cfg->version != ZVP_LUT_CFG_VERSION ||
+        cfg->favorite_count > ZVP_LUT_VISIBLE_LOOKS) {
+        return false;
+    }
+    return zvp_lut_crc32(cfg, sizeof(*cfg) - sizeof(cfg->crc32)) == cfg->crc32;
+}
+
+static bool cfg_valid_v4(const zvp_lut_cfg_disk_v4_t *cfg)
+{
+    if (!cfg || cfg->magic != ZVP_LUT_CFG_MAGIC || cfg->version != ZVP_LUT_CFG_VERSION_V4 ||
         cfg->favorite_count > ZVP_LUT_VISIBLE_LOOKS) {
         return false;
     }
@@ -559,6 +662,23 @@ static bool read_cfg_from_disk(const zvp_lut_ctx_t *ctx, zvp_lut_cfg_disk_t *out
         if (got == sizeof(*buf) && cfg_valid(buf)) {
             *out_cfg = *buf;
             ok = true;
+        } else if (got == sizeof(zvp_lut_cfg_disk_v4_t)) {
+            zvp_lut_cfg_disk_v4_t v4;
+            memcpy(&v4, buf, sizeof(v4));
+            if (cfg_valid_v4(&v4)) {
+                memset(out_cfg, 0, sizeof(*out_cfg));
+                out_cfg->magic = ZVP_LUT_CFG_MAGIC;
+                out_cfg->version = ZVP_LUT_CFG_VERSION;
+                memcpy(out_cfg->selected_id, v4.selected_id, sizeof(out_cfg->selected_id));
+                memcpy(out_cfg->looks, v4.looks, sizeof(out_cfg->looks));
+                memcpy(out_cfg->sharpness, v4.sharpness, sizeof(out_cfg->sharpness));
+                memcpy(out_cfg->grain, v4.grain, sizeof(out_cfg->grain));
+                memcpy(out_cfg->soft, v4.soft, sizeof(out_cfg->soft));
+                memcpy(out_cfg->favorite_ids, v4.favorite_ids, sizeof(out_cfg->favorite_ids));
+                out_cfg->favorite_count = v4.favorite_count;
+                memcpy(out_cfg->fav_reserved, v4.fav_reserved, sizeof(out_cfg->fav_reserved));
+                ok = true;
+            }
         } else if (got == sizeof(zvp_lut_cfg_disk_v3_t)) {
             zvp_lut_cfg_disk_v3_t v3;
             memcpy(&v3, buf, sizeof(v3));
@@ -650,7 +770,9 @@ static void load_cfg_from_disk(zvp_lut_ctx_t *ctx)
             const zvp_lut_cfg_look_t *entry = &cfg->looks[j];
             if (id_equal(id, entry->id) && zvp_lut_adjust_valid(entry->adjust)) {
                 ctx->adjust[i] = entry->adjust;
-                if (zvp_lut_sharpness_valid(cfg->sharpness[j])) {
+                if (cfg->sharpness[j] == ZVP_LUT_SHARPNESS_NATIVE) {
+                    ctx->sharpness[i] = 0;
+                } else if (zvp_lut_sharpness_valid(cfg->sharpness[j])) {
                     ctx->sharpness[i] = cfg->sharpness[j];
                 }
                 if (zvp_lut_grain_valid(cfg->grain[j])) {
@@ -658,6 +780,9 @@ static void load_cfg_from_disk(zvp_lut_ctx_t *ctx)
                 }
                 if (zvp_lut_soft_valid(cfg->soft[j])) {
                     ctx->soft[i] = cfg->soft[j];
+                }
+                if (zvp_lut_ext_adjust_valid(&cfg->ext_looks[j])) {
+                    ctx->ext_adjust[i] = cfg->ext_looks[j];
                 }
                 break;
             }
@@ -693,6 +818,7 @@ static int save_cfg_to_disk(zvp_lut_ctx_t *ctx)
         cfg->sharpness[j] = ctx->sharpness[slot];
         cfg->grain[j] = ctx->grain[slot];
         cfg->soft[j] = ctx->soft[slot];
+        cfg->ext_looks[j] = ctx->ext_adjust[slot];
     }
     uint8_t fcnt = (ctx->favorite_count <= ZVP_LUT_VISIBLE_LOOKS) ? ctx->favorite_count : (uint8_t)ZVP_LUT_VISIBLE_LOOKS;
     cfg->favorite_count = fcnt;
@@ -716,48 +842,401 @@ static int8_t sign_ext7(uint32_t bits7)
     return (v & 0x40u) ? (int8_t)(v | 0xFFFFFF80u) : (int8_t)v;
 }
 
-static void apply_sat_to_matrix(double sat_mul, int16_t io_mat[9])
+static uint32_t pack_lut3d_word(int32_t dy, int32_t dcb, int32_t dcr)
 {
-    const double lr = 0.299;
-    const double lg = 0.587;
-    const double lb = 0.114;
-    double inv_s = 1.0 - sat_mul;
-    double sm[3][3] = {
-        { inv_s * lr + sat_mul, inv_s * lg,           inv_s * lb           },
-        { inv_s * lr,           inv_s * lg + sat_mul, inv_s * lb           },
-        { inv_s * lr,           inv_s * lg,           inv_s * lb + sat_mul }
-    };
-    double bm[3][3];
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++) {
-            bm[r][c] = (double)io_mat[r * 3 + c] / 1024.0;
-        }
+    return (((uint32_t)clamp_i32(dy, -64, 63)  & 0x7Fu) << 16) |
+           (((uint32_t)clamp_i32(dcb, -64, 63) & 0x7Fu) << 8) |
+           ((uint32_t)clamp_i32(dcr, -64, 63)  & 0x7Fu);
+}
+
+static double fmax_d(double a, double b)
+{
+    return (a > b) ? a : b;
+}
+
+static double exp_neg_d(double u)
+{
+    if (u <= 0.0) {
+        return 1.0;
     }
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++) {
-            double acc = sm[r][0] * bm[0][c] + sm[r][1] * bm[1][c] + sm[r][2] * bm[2][c];
-            int32_t q = round_i32(acc * 1024.0);
-            if (q < -4096) q = -4096;
-            if (q > 4096) q = 4096;
-            io_mat[r * 3 + c] = (int16_t)q;
+    if (u >= 32.0) {
+        return 0.0;
+    }
+    static const double k_ln2 = 0.69314718055994530942;
+    int32_t k = (int32_t)(u / k_ln2 + 0.5);
+    double r = u - (double)k * k_ln2;
+    double er = 1.0 - r * (1.0 - r * (0.5 - r * (1.0 / 6.0 - r * (1.0 / 24.0 - r * (1.0 / 120.0 - r * (1.0 / 720.0 - r / 5040.0))))));
+    for (int32_t i = 0; i < k; i++) {
+        er *= 0.5;
+    }
+    return er;
+}
+
+static double tanh_d(double x)
+{
+    if (x >= 16.0) {
+        return 1.0;
+    }
+    if (x <= -16.0) {
+        return -1.0;
+    }
+    double ax = fabs_d(x);
+    double e2 = exp_neg_d(2.0 * ax);
+    double t = (1.0 - e2) / (1.0 + e2);
+    return (x < 0.0) ? -t : t;
+}
+
+static void apply_sat_to_coef8(zvp_lut_slot_packet_t *pkt, double sat_mul, bool allow_lut_blend_scale)
+{
+    if (!pkt) {
+        return;
+    }
+    if ((pkt->ch_mask & ZVP_COLOR_CH_COEF8) == 0u) {
+        memcpy(pkt->photo_coef, k_stock_coef8_6500k, sizeof(pkt->photo_coef));
+        memcpy(pkt->live_coef, k_stock_coef8_6500k, sizeof(pkt->live_coef));
+        pkt->ch_mask |= ZVP_COLOR_CH_COEF8;
+    }
+    for (uint32_t i = 0u; i < 4u; i++) {
+        int32_t pc = clamp_i32(round_i32((double)pkt->photo_coef[i] * sat_mul), -255, 255);
+        int32_t lc = clamp_i32(round_i32((double)pkt->live_coef[i] * sat_mul), -255, 255);
+        pkt->photo_coef[i] = (int16_t)pc;
+        pkt->live_coef[i]  = (int16_t)lc;
+    }
+    for (uint32_t i = 4u; i < 8u; i++) {
+        int32_t pc = clamp_i32(round_i32((double)pkt->photo_coef[i] * sat_mul), 0, 255);
+        int32_t lc = clamp_i32(round_i32((double)pkt->live_coef[i] * sat_mul), 0, 255);
+        pkt->photo_coef[i] = (int16_t)pc;
+        pkt->live_coef[i]  = (int16_t)lc;
+    }
+    if ((pkt->flags & ZVP_COLOR_FLAG_DYN_CHROMA) != 0u) {
+        uint16_t base_q10 = (pkt->dyn_sat_mul_q10 > 0u) ? pkt->dyn_sat_mul_q10 : 1024u;
+        pkt->dyn_sat_mul_q10 = (uint16_t)clamp_i32(round_i32((double)base_q10 * sat_mul), 0, 2048);
+    }
+    if (sat_mul < 1.0 && (pkt->ch_mask & ZVP_COLOR_CH_LUT3D) != 0u) {
+        if (allow_lut_blend_scale) {
+            uint8_t cur_bc = (pkt->lut_blend_c > 0u) ? pkt->lut_blend_c : 32u;
+            pkt->lut_blend_c = (uint8_t)clamp_i32(round_i32((double)cur_bc * sat_mul), 1, 32);
+        } else {
+            /* 分离色调启用时保持 lut_blend_c=32，仅把饱和度缩放烘焙进已有网格色度 */
+            for (uint32_t i = 0u; i < ZVP_COLOR_LUT3D_ENTRIES; i++) {
+                uint32_t w = pkt->grid1620[i];
+                int32_t dy  = (int32_t)sign_ext7(w >> 16);
+                int32_t dcb = round_i32((double)sign_ext7(w >> 8) * sat_mul);
+                int32_t dcr = round_i32((double)sign_ext7(w) * sat_mul);
+                pkt->grid1620[i] = pack_lut3d_word(dy, dcb, dcr);
+            }
         }
     }
 }
 
-static void apply_tone_curve_adj(uint32_t y96[96], zvp_lut_adjust_t adj)
+/* ZV-E10 实机标定线性色彩空间矩阵共轭变换 T 与精确逆矩阵 T^{-1} */
+static const double k_zvp_t_mat[3][3] = {
+    {  0.91668, -0.08234,  0.07012 },
+    { -0.01555,  1.00000, -0.05639 },
+    {  0.25670, -0.30008,  0.95488 },
+};
+
+static const double k_zvp_t_mat_inv[3][3] = {
+    {  1.1138267652805212,     0.068380126465185487, -0.07775383027196961  },
+    {  0.00044302223404534246, 1.01806798706395,      0.060089004976002093 },
+    { -0.29929037003133113,    0.3015548164110014,    1.0870380747779964   },
+};
+
+static void mul_mat3x3_f64(const double a[3][3], const double b[3][3], double out[3][3])
+{
+    double tmp[3][3];
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) {
+            tmp[r][c] = a[r][0] * b[0][c] + a[r][1] * b[1][c] + a[r][2] * b[2][c];
+        }
+    }
+    memcpy(out, tmp, sizeof(tmp));
+}
+
+void zvp_lut_srgb_to_hw_matrix3x3(const double srgb_m[3][3], double out_hw_m[3][3])
+{
+    if (!srgb_m || !out_hw_m) {
+        return;
+    }
+    double mt[3][3];
+    mul_mat3x3_f64(srgb_m, k_zvp_t_mat, mt);
+    mul_mat3x3_f64(k_zvp_t_mat_inv, mt, out_hw_m);
+}
+
+void zvp_lut_hw_to_srgb_matrix3x3(const double hw_m[3][3], double out_srgb_m[3][3])
+{
+    if (!hw_m || !out_srgb_m) {
+        return;
+    }
+    double mti[3][3];
+    mul_mat3x3_f64(hw_m, k_zvp_t_mat_inv, mti);
+    mul_mat3x3_f64(k_zvp_t_mat, mti, out_srgb_m);
+}
+
+void zvp_lut_conjugate_srgb_left_mul_q10(const double srgb_m[3][3], int16_t io_mat[9])
+{
+    if (!srgb_m || !io_mat) {
+        return;
+    }
+    double hw_m[3][3];
+    double base_m[3][3];
+    double res_m[3][3];
+    zvp_lut_srgb_to_hw_matrix3x3(srgb_m, hw_m);
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) {
+            base_m[r][c] = (double)io_mat[r * 3 + c] / 1024.0;
+        }
+    }
+    mul_mat3x3_f64(hw_m, base_m, res_m);
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) {
+            io_mat[r * 3 + c] = (int16_t)clamp_i32(round_i32(res_m[r][c] * 1024.0), -4096, 4096);
+        }
+    }
+}
+
+static void apply_wb_shift_to_matrix(double ba_val, double gm_val, int16_t io_mat[9])
+{
+    double ba = clamp_d(ba_val, (double)ZVP_LUT_EXT_MIN, (double)ZVP_LUT_EXT_MAX) * 0.022;
+    double gm = clamp_d(gm_val, (double)ZVP_LUT_EXT_MIN, (double)ZVP_LUT_EXT_MAX) * 0.018;
+    double gr = 1.0 + ba + gm * 0.45;
+    double gg = 1.0 - gm;
+    double gb = 1.0 - ba + gm * 0.45;
+    if (gr < 0.35) gr = 0.35;
+    if (gg < 0.35) gg = 0.35;
+    if (gb < 0.35) gb = 0.35;
+    double luma = 0.299 * gr + 0.587 * gg + 0.114 * gb;
+    if (luma > 0.01) {
+        gr /= luma;
+        gg /= luma;
+        gb /= luma;
+    }
+    const double srgb_m[3][3] = {
+        { gr,  0.0, 0.0 },
+        { 0.0, gg,  0.0 },
+        { 0.0, 0.0, gb  },
+    };
+    zvp_lut_conjugate_srgb_left_mul_q10(srgb_m, io_mat);
+}
+
+static int32_t desat_lut3d_axis(int16_t c_axis, int32_t cur_delta, double pull)
+{
+    static const double k_lut_c_scale = 0.75;
+    double c_eff = (double)c_axis + (double)cur_delta * k_lut_c_scale;
+    if (fabs_d(c_eff) <= 1e-6) {
+        return cur_delta;
+    }
+    double c_target = c_eff * (1.0 - pull);
+    /* 绝不反转色度符号，确保向灰轴回拉始终停在灰轴同一侧 */
+    if ((c_eff > 0.0 && c_target < 0.0) || (c_eff < 0.0 && c_target > 0.0)) {
+        c_target = 0.0;
+    }
+    int32_t next_delta = round_i32((c_target - (double)c_axis) / k_lut_c_scale);
+    double c_next = (double)c_axis + (double)next_delta * k_lut_c_scale;
+    if ((c_eff > 0.0 && c_next < 0.0) || (c_eff < 0.0 && c_next > 0.0)) {
+        next_delta = (c_axis == 0) ? 0 : round_i32(-(double)c_axis / k_lut_c_scale);
+        if ((c_eff > 0.0 && (double)c_axis + (double)next_delta * k_lut_c_scale < 0.0) ||
+            (c_eff < 0.0 && (double)c_axis + (double)next_delta * k_lut_c_scale > 0.0)) {
+            next_delta += (c_eff > 0.0) ? 1 : -1;
+        }
+    }
+    return clamp_i32(next_delta, -64, 63);
+}
+
+static void apply_highlight_desat_to_lut3d(zvp_lut_slot_packet_t *pkt, int8_t highlights)
+{
+    if (!pkt || highlights >= 0) {
+        return;
+    }
+    double max_pull = 0.12 * (clamp_d(-(double)highlights, 0.0, 9.0) / 9.0);
+    if (max_pull <= 1e-6) {
+        return;
+    }
+    if ((pkt->ch_mask & ZVP_COLOR_CH_LUT3D) == 0u) {
+        memset(pkt->grid1620, 0, sizeof(pkt->grid1620));
+        pkt->ch_mask |= ZVP_COLOR_CH_LUT3D;
+        if (pkt->lut_blend_y == 0u) pkt->lut_blend_y = 32u;
+        if (pkt->lut_blend_c == 0u) pkt->lut_blend_c = 32u;
+        pkt->lut_mode_flag = 1u;
+    }
+    for (uint32_t iy = 3u; iy <= 4u; iy++) {
+        double y_w = (iy == 4u) ? 1.0 : 0.50;
+        for (uint32_t icb = 0u; icb < 9u; icb++) {
+            for (uint32_t icr = 0u; icr < 9u; icr++) {
+                int32_t dcb_axis = (int32_t)icb - 4;
+                int32_t dcr_axis = (int32_t)icr - 4;
+                int32_t r2 = dcb_axis * dcb_axis + dcr_axis * dcr_axis;
+                double sat_w = clamp_d(((double)r2 - 2.0) / 16.0, 0.0, 1.0);
+                if (sat_w <= 0.0) {
+                    continue;
+                }
+                uint16_t hw_idx = g_zvp_stock_lut3d_perm[iy * 81u + icb * 9u + icr];
+                if (hw_idx >= ZVP_COLOR_LUT3D_ENTRIES) {
+                    continue;
+                }
+                double pull = max_pull * y_w * sat_w;
+                uint32_t w = pkt->grid1620[hw_idx];
+                int32_t dy  = (int32_t)sign_ext7(w >> 16);
+                int32_t dcb = desat_lut3d_axis(g_zvp_stock_lut3d_c_axis[icb], (int32_t)sign_ext7(w >> 8), pull);
+                int32_t dcr = desat_lut3d_axis(g_zvp_stock_lut3d_c_axis[icr], (int32_t)sign_ext7(w), pull);
+                pkt->grid1620[hw_idx] = pack_lut3d_word(dy, dcb, dcr);
+            }
+        }
+    }
+}
+
+static void apply_split_toning_to_lut3d(zvp_lut_slot_packet_t *pkt, int8_t split_sh, int8_t split_hi, uint8_t fade)
+{
+    if (!pkt || (split_sh == 0 && split_hi == 0)) {
+        return;
+    }
+    /* 纯白层 (Y=256) 严格保护为 0，纯黑层 (Y=0) 默认 0.08 并仅随 fade 抬黑位线性放开至 0.30 */
+    double w_sh0 = 0.08 + (0.30 - 0.08) * (clamp_d((double)fade, 0.0, 9.0) / 9.0);
+    const double k_w_sh[5] = { w_sh0, 1.00, 0.20, 0.00, 0.00 };
+    static const double k_w_hi[5] = { 0.00, 0.00, 0.20, 1.00, 0.00 };
+    double sh_v = clamp_d((double)split_sh, (double)ZVP_LUT_EXT_MIN, (double)ZVP_LUT_EXT_MAX);
+    double hi_v = clamp_d((double)split_hi, (double)ZVP_LUT_EXT_MIN, (double)ZVP_LUT_EXT_MAX);
+    double sh_dcb = -sh_v * 2.2;
+    double sh_dcr =  sh_v * 2.4;
+    double hi_dcb = -hi_v * 2.4;
+    double hi_dcr =  hi_v * 2.0;
+
+    if ((pkt->ch_mask & ZVP_COLOR_CH_LUT3D) == 0u) {
+        memset(pkt->grid1620, 0, sizeof(pkt->grid1620));
+        pkt->ch_mask |= ZVP_COLOR_CH_LUT3D;
+        if (pkt->lut_blend_y == 0u) pkt->lut_blend_y = 32u;
+        pkt->lut_mode_flag = 1u;
+    }
+    if (pkt->lut_blend_c == 0u) {
+        pkt->lut_blend_c = 32u;
+    }
+
+    for (uint32_t iy = 0u; iy < 5u; iy++) {
+        for (uint32_t icb = 0u; icb < 9u; icb++) {
+            for (uint32_t icr = 0u; icr < 9u; icr++) {
+                uint32_t idx = iy * 81u + icb * 9u + icr;
+                uint16_t hw_idx = g_zvp_stock_lut3d_perm[idx];
+                if (hw_idx >= ZVP_COLOR_LUT3D_ENTRIES) {
+                    continue;
+                }
+                int32_t dcb_axis = (int32_t)icb - 4;
+                int32_t dcr_axis = (int32_t)icr - 4;
+                double c_env = 1.0 - 0.35 * ((double)(dcb_axis * dcb_axis + dcr_axis * dcr_axis) / 32.0);
+                int32_t add_cb = round_i32((k_w_sh[iy] * sh_dcb + k_w_hi[iy] * hi_dcb) * c_env);
+                int32_t add_cr = round_i32((k_w_sh[iy] * sh_dcr + k_w_hi[iy] * hi_dcr) * c_env);
+
+                uint32_t w = pkt->grid1620[hw_idx];
+                int32_t dy  = (int32_t)sign_ext7(w >> 16);
+                int32_t dcb = (int32_t)sign_ext7(w >> 8) + add_cb;
+                int32_t dcr = (int32_t)sign_ext7(w) + add_cr;
+                pkt->grid1620[hw_idx] = pack_lut3d_word(dy, dcb, dcr);
+            }
+        }
+    }
+}
+
+static double eval_ec_curve_at_x(const double x_phys[96], const double y_vals[96], double x)
+{
+    if (x <= 0.0) {
+        return 0.0;
+    }
+    if (x <= x_phys[0]) {
+        return (x_phys[0] > 0.0) ? (y_vals[0] * (x / x_phys[0])) : y_vals[0];
+    }
+    if (x >= x_phys[95]) {
+        return y_vals[95];
+    }
+    for (uint32_t i = 0u; i < 95u; i++) {
+        if (x <= x_phys[i + 1u]) {
+            double dx = x_phys[i + 1u] - x_phys[i];
+            if (dx <= 1e-9) {
+                return y_vals[i + 1u];
+            }
+            double t = (x - x_phys[i]) / dx;
+            return y_vals[i] + (y_vals[i + 1u] - y_vals[i]) * t;
+        }
+    }
+    return y_vals[95];
+}
+
+static void apply_tone_curve_adj(uint32_t y96[96], const uint8_t exps[9], zvp_lut_adjust_t adj)
 {
     double c_w = (double)adj.contrast * 0.055;
     double h_w = (double)adj.highlights * 0.055;
     double d_w = (double)adj.shadows * 0.065;
     double fade_lift = (double)adj.fade * 0.015;
+    double x_phys[96];
+    double y_orig[96];
+    double y_work[96];
     uint32_t prev_g = 0u;
 
+    if (exps && validate_ec_exps(exps) == 0) {
+        uint32_t idx = 0u;
+        for (uint32_t s = 0u; s < 9u; s++) {
+            uint32_t n = 1u << exps[s];
+            double step = (double)g_zvp_stock_ec_seg_width[s] / (double)n;
+            for (uint32_t j = 0u; j < n; j++) {
+                x_phys[idx++] = (double)g_zvp_stock_ec_seg_start[s] + step * (double)(j + 1u);
+            }
+        }
+    } else {
+        for (uint32_t i = 0u; i < 96u; i++) {
+            x_phys[i] = ((double)(i + 1u) / 96.0) * 8192.0;
+        }
+    }
+
     for (uint32_t i = 0u; i < 96u; i++) {
-        double u = clamp_d((double)y96[i] / 65500.0, 0.0, 1.0);
+        y_orig[i] = clamp_d((double)y96[i] / 65500.0, 0.0, 1.0);
+        y_work[i] = y_orig[i];
+    }
+
+    /* 压高光时解锁 x ∈ (4096, 8192] 隐藏余量：基于物理输入坐标 x_i 实施 Filmic Shoulder 软滚落 */
+    if (adj.highlights < 0) {
+        double h_amt = clamp_d(-(double)adj.highlights / 9.0, 0.0, 1.0);
+        uint32_t k_sat = 95u;
+        double y_top = (double)y96[95];
+        for (uint32_t i = 0u; i < 95u; i++) {
+            if (y96[i] >= 65450u || (y_top > 32768.0 && y96[i] == y96[95])) {
+                k_sat = i;
+                break;
+            }
+        }
+        double x_sat = x_phys[k_sat];
+        if (x_sat < 8192.0 - 1.0) {
+            double x_knee = x_sat * 0.25;
+            double x_end = x_sat + (8192.0 - x_sat) * h_amt;
+            double span_in = x_sat - x_knee;
+            double span_out = x_end - x_knee;
+            if (span_in > 1.0 && span_out > span_in) {
+                for (uint32_t i = 0u; i < 96u; i++) {
+                    double xi = x_phys[i];
+                    if (xi > x_knee) {
+                        double s = (xi - x_knee) / span_out;
+                        if (s >= 1.0) {
+                            y_work[i] = y_orig[k_sat];
+                        } else {
+                            double alpha = span_out / span_in;
+                            double g = (alpha * s) / (1.0 + (alpha - 1.0) * s);
+                            double x_src = x_knee + span_in * g;
+                            y_work[i] = eval_ec_curve_at_x(x_phys, y_orig, x_src);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (uint32_t i = 0u; i < 96u; i++) {
+        double u = y_work[i];
         double v = u;
-        if (adj.contrast != 0) {
+        if (adj.contrast > 0) {
             double s_curve = v * v * (3.0 - 2.0 * v);
             v = clamp_d(v + (s_curve - v) * c_w * 1.4, 0.0, 1.0);
+        } else if (adj.contrast < 0) {
+            /* 负对比度叠加端区保护包络 4v(1-v)：黑/白位斜率锚定 1.0 防暗部起雾，中灰(0.5)斜率与正向连续对称 */
+            double s_curve = v * v * (3.0 - 2.0 * v);
+            double toe_shoulder_env = 4.0 * v * (1.0 - v);
+            v = clamp_d(v + (s_curve - v) * toe_shoulder_env * c_w * 1.4, 0.0, 1.0);
         }
         if (adj.highlights != 0) {
             v = clamp_d(v + (u * u) * (1.0 - u) * h_w, 0.0, 1.0);
@@ -779,9 +1258,10 @@ static void apply_tone_curve_adj(uint32_t y96[96], zvp_lut_adjust_t adj)
     }
 }
 
-void zvp_lut_apply_adjust_to_packet(const zvp_lut_slot_packet_t *src_pkt,
-                                    zvp_lut_adjust_t adj,
-                                    zvp_lut_slot_packet_t *out_pkt)
+void zvp_lut_apply_adjust_ext_to_packet(const zvp_lut_slot_packet_t *src_pkt,
+                                        zvp_lut_adjust_t adj,
+                                        const zvp_lut_ext_adjust_t *ext,
+                                        zvp_lut_slot_packet_t *out_pkt)
 {
     if (!out_pkt) {
         return;
@@ -796,16 +1276,15 @@ void zvp_lut_apply_adjust_to_packet(const zvp_lut_slot_packet_t *src_pkt,
         return;
     }
 
+    bool has_split = (ext && (ext->split_sh != 0 || ext->split_hi != 0));
+    bool is_mono = zvp_lut_look_is_monochrome(NULL, src_pkt->photo_matrix);
+    bool bake_lut3d = has_split || (!is_mono && adj.highlights < 0);
     double s = (double)adj.strength10 / 10.0;
     if (adj.strength10 != ZVP_LUT_STRENGTH_DEFAULT) {
         for (uint32_t i = 0u; i < 9u; i++) {
             int16_t id_m = g_zvp_stock_identity_mat3x3[i];
-            int32_t pm = round_i32((double)id_m + ((double)src_pkt->photo_matrix[i] - (double)id_m) * s);
-            int32_t lm = round_i32((double)id_m + ((double)src_pkt->live_matrix[i]  - (double)id_m) * s);
-            if (pm < -4096) pm = -4096;
-            if (pm > 4096) pm = 4096;
-            if (lm < -4096) lm = -4096;
-            if (lm > 4096) lm = 4096;
+            int32_t pm = clamp_i32(round_i32((double)id_m + ((double)src_pkt->photo_matrix[i] - (double)id_m) * s), -4096, 4096);
+            int32_t lm = clamp_i32(round_i32((double)id_m + ((double)src_pkt->live_matrix[i]  - (double)id_m) * s), -4096, 4096);
             out_pkt->photo_matrix[i] = (int16_t)pm;
             out_pkt->live_matrix[i]  = (int16_t)lm;
         }
@@ -813,34 +1292,63 @@ void zvp_lut_apply_adjust_to_packet(const zvp_lut_slot_packet_t *src_pkt,
             int16_t st_c = k_stock_coef8_6500k[i];
             int32_t pc = round_i32((double)st_c + ((double)src_pkt->photo_coef[i] - (double)st_c) * s);
             int32_t lc = round_i32((double)st_c + ((double)src_pkt->live_coef[i]  - (double)st_c) * s);
-            int32_t lo = (i < 4u) ? -127 : 0;
-            out_pkt->photo_coef[i] = (int16_t)((pc < lo) ? lo : ((pc > 255) ? 255 : pc));
-            out_pkt->live_coef[i]  = (int16_t)((lc < lo) ? lo : ((lc > 255) ? 255 : lc));
+            int32_t lo = (i < 4u) ? -255 : 0;
+            out_pkt->photo_coef[i] = (int16_t)clamp_i32(pc, lo, 255);
+            out_pkt->live_coef[i]  = (int16_t)clamp_i32(lc, lo, 255);
         }
-        for (uint32_t i = 0u; i < ZVP_COLOR_LUT3D_ENTRIES; i++) {
-            uint32_t w = src_pkt->grid1620[i];
-            int32_t dy  = round_i32((double)sign_ext7(w >> 16) * s);
-            int32_t dcb = round_i32((double)sign_ext7(w >> 8)  * s);
-            int32_t dcr = round_i32((double)sign_ext7(w)       * s);
-            if (dy < -64) dy = -64;
-            if (dy > 63) dy = 63;
-            if (dcb < -64) dcb = -64;
-            if (dcb > 63) dcb = 63;
-            if (dcr < -64) dcr = -64;
-            if (dcr > 63) dcr = 63;
-            out_pkt->grid1620[i] = (((uint32_t)dy & 0x7Fu) << 16) |
-                                   (((uint32_t)dcb & 0x7Fu) << 8) |
-                                   ((uint32_t)dcr & 0x7Fu);
+        if ((src_pkt->flags & ZVP_COLOR_FLAG_DYN_CHROMA) != 0u) {
+            uint16_t base_q10 = (src_pkt->dyn_sat_mul_q10 > 0u) ? src_pkt->dyn_sat_mul_q10 : 1024u;
+            out_pkt->dyn_sat_mul_q10 = (uint16_t)clamp_i32(round_i32((double)base_q10 * s), 0, 2048);
+        }
+        if (adj.strength10 < ZVP_LUT_STRENGTH_DEFAULT) {
+            if ((out_pkt->ch_mask & ZVP_COLOR_CH_LUT3D) != 0u) {
+                uint8_t base_by = (src_pkt->lut_blend_y > 0u) ? src_pkt->lut_blend_y : 32u;
+                uint8_t base_bc = (src_pkt->lut_blend_c > 0u) ? src_pkt->lut_blend_c : 32u;
+                if (bake_lut3d) {
+                    /* 分离色调或压高光去饱和开启时解耦 lut_blend 与基础强度，保持 32 满混并将基础网格按 s 烘焙缩放 */
+                    double sy = s * ((double)base_by / 32.0);
+                    double sc = s * ((double)base_bc / 32.0);
+                    for (uint32_t i = 0u; i < ZVP_COLOR_LUT3D_ENTRIES; i++) {
+                        uint32_t w = src_pkt->grid1620[i];
+                        int32_t dy  = round_i32((double)sign_ext7(w >> 16) * sy);
+                        int32_t dcb = round_i32((double)sign_ext7(w >> 8)  * sc);
+                        int32_t dcr = round_i32((double)sign_ext7(w)       * sc);
+                        out_pkt->grid1620[i] = pack_lut3d_word(dy, dcb, dcr);
+                    }
+                    out_pkt->lut_blend_y = 32u;
+                    out_pkt->lut_blend_c = 32u;
+                } else {
+                    /* <=100% 强度优先走硬件 lut_blend_y / lut_blend_c（必须 >=1，因 0 在 Hook 中视为满混 0x20） */
+                    out_pkt->lut_blend_y = (uint8_t)clamp_i32(round_i32((double)base_by * s), 1, 32);
+                    out_pkt->lut_blend_c = (uint8_t)clamp_i32(round_i32((double)base_bc * s), 1, 32);
+                }
+            }
+        } else {
+            /* >100% 强度采用矢量化软膝压缩，等比缩放 (dCb, dCr) 保色相角不拐折 */
+            for (uint32_t i = 0u; i < ZVP_COLOR_LUT3D_ENTRIES; i++) {
+                uint32_t w = src_pkt->grid1620[i];
+                double raw_y  = (double)sign_ext7(w >> 16) * s;
+                double raw_cb = (double)sign_ext7(w >> 8)  * s;
+                double raw_cr = (double)sign_ext7(w)       * s;
+                int32_t dy = round_i32(63.0 * tanh_d(raw_y / 63.0));
+                int32_t dcb = 0;
+                int32_t dcr = 0;
+                double r = fmax_d(fabs_d(raw_cb), fabs_d(raw_cr));
+                if (r > 1e-6) {
+                    double scale = (63.0 * tanh_d(r / 63.0)) / r;
+                    dcb = round_i32(raw_cb * scale);
+                    dcr = round_i32(raw_cr * scale);
+                }
+                out_pkt->grid1620[i] = pack_lut3d_word(dy, dcb, dcr);
+            }
         }
         for (uint32_t i = 0u; i < 96u; i++) {
-            int32_t y0 = round_i32((double)g_zvp_stock_ec_gamma_sub0[i] +
-                                   ((double)src_pkt->ec_sub0_y96[i] - (double)g_zvp_stock_ec_gamma_sub0[i]) * s);
-            int32_t y1 = round_i32((double)g_zvp_stock_ec_gamma_sub1[i] +
-                                   ((double)src_pkt->ec_sub1_y96[i] - (double)g_zvp_stock_ec_gamma_sub1[i]) * s);
-            if (y0 < 0) y0 = 0;
-            if (y0 > 65500) y0 = 65500;
-            if (y1 < 0) y1 = 0;
-            if (y1 > 65500) y1 = 65500;
+            int32_t y0 = clamp_i32(round_i32((double)g_zvp_stock_ec_gamma_sub0[i] +
+                                             ((double)src_pkt->ec_sub0_y96[i] - (double)g_zvp_stock_ec_gamma_sub0[i]) * s),
+                                   0, 65500);
+            int32_t y1 = clamp_i32(round_i32((double)g_zvp_stock_ec_gamma_sub1[i] +
+                                             ((double)src_pkt->ec_sub1_y96[i] - (double)g_zvp_stock_ec_gamma_sub1[i]) * s),
+                                   0, 65500);
             if (i > 0u && (uint32_t)y0 < out_pkt->ec_sub0_y96[i - 1u]) y0 = (int32_t)out_pkt->ec_sub0_y96[i - 1u];
             if (i > 0u && (uint32_t)y1 < out_pkt->ec_sub1_y96[i - 1u]) y1 = (int32_t)out_pkt->ec_sub1_y96[i - 1u];
             out_pkt->ec_sub0_y96[i] = (uint32_t)y0;
@@ -848,19 +1356,45 @@ void zvp_lut_apply_adjust_to_packet(const zvp_lut_slot_packet_t *src_pkt,
         }
     }
 
-    if (adj.saturation != 0) {
-        double sat_mul = 1.0 + (double)adj.saturation * 0.04;
-        if (sat_mul < 0.25) sat_mul = 0.25;
-        apply_sat_to_matrix(sat_mul, out_pkt->photo_matrix);
-        apply_sat_to_matrix(sat_mul, out_pkt->live_matrix);
+    if (adj.contrast != 0 || adj.highlights != 0 || adj.shadows != 0 || adj.fade > 0u) {
+        apply_tone_curve_adj(out_pkt->ec_sub0_y96, out_pkt->ec_sub0_exps, adj);
+        apply_tone_curve_adj(out_pkt->ec_sub1_y96, out_pkt->ec_sub1_exps, adj);
+        out_pkt->ch_mask |= ZVP_COLOR_CH_GAMMA96;
+    }
+
+    if (!is_mono && (adj.saturation != 0 || adj.contrast > 0)) {
+        double sat_mul = 1.0;
+        if (adj.saturation != 0) {
+            sat_mul = 1.0 + (double)adj.saturation * 0.07;
+            if (sat_mul < 0.25) sat_mul = 0.25;
+        }
+        if (adj.contrast > 0) {
+            sat_mul *= (1.0 - 0.014 * (double)adj.contrast);
+            if (sat_mul < 0.25) sat_mul = 0.25;
+        }
+        apply_sat_to_coef8(out_pkt, sat_mul, !bake_lut3d);
+    }
+
+    if (!is_mono && adj.highlights < 0) {
+        apply_highlight_desat_to_lut3d(out_pkt, adj.highlights);
+    }
+
+    if (ext && (ext->wb_ba != 0 || ext->wb_gm != 0)) {
+        apply_wb_shift_to_matrix((double)ext->wb_ba, (double)ext->wb_gm, out_pkt->photo_matrix);
+        apply_wb_shift_to_matrix((double)ext->wb_ba, (double)ext->wb_gm, out_pkt->live_matrix);
         out_pkt->ch_mask |= ZVP_COLOR_CH_MATRIX;
     }
 
-    if (adj.contrast != 0 || adj.highlights != 0 || adj.shadows != 0 || adj.fade > 0u) {
-        apply_tone_curve_adj(out_pkt->ec_sub0_y96, adj);
-        apply_tone_curve_adj(out_pkt->ec_sub1_y96, adj);
-        out_pkt->ch_mask |= ZVP_COLOR_CH_GAMMA96;
+    if (has_split) {
+        apply_split_toning_to_lut3d(out_pkt, ext->split_sh, ext->split_hi, adj.fade);
     }
+}
+
+void zvp_lut_apply_adjust_to_packet(const zvp_lut_slot_packet_t *src_pkt,
+                                    zvp_lut_adjust_t adj,
+                                    zvp_lut_slot_packet_t *out_pkt)
+{
+    zvp_lut_apply_adjust_ext_to_packet(src_pkt, adj, NULL, out_pkt);
 }
 
 /* ============================================================================
@@ -967,7 +1501,7 @@ static void packet_to_bank(const zvp_lut_slot_packet_t *pkt, uint32_t gen, zvp_c
     out_bank->lut_blend_y = pkt->lut_blend_y;
     out_bank->lut_blend_c = pkt->lut_blend_c;
     out_bank->lut_mode_flag = pkt->lut_mode_flag;
-    out_bank->reserved0 = pkt->lut_bypass_hi;
+    out_bank->lut_bypass_hi = pkt->lut_bypass_hi;
     memcpy(out_bank->lut3d_hw, pkt->grid1620, sizeof(out_bank->lut3d_hw));
 
     memcpy(out_bank->ec_rec_sub0.y, pkt->ec_sub0_y96, sizeof(out_bank->ec_rec_sub0.y));
@@ -1133,7 +1667,7 @@ static int apply_kernel_selection(zvp_lut_ctx_t *ctx, uint32_t sel)
         if (!zvp_lut_get_base_slot_packet(ctx, sel, &base_pkt)) {
             return -EINVAL;
         }
-        zvp_lut_apply_adjust_to_packet(&base_pkt, ctx->adjust[sel], &adj_pkt);
+        zvp_lut_apply_adjust_ext_to_packet(&base_pkt, ctx->adjust[sel], &ctx->ext_adjust[sel], &adj_pkt);
         rc = publish_packet_to_shm(ctx, &adj_pkt, true);
     }
 
@@ -1176,12 +1710,22 @@ void zvp_lut_init(zvp_lut_ctx_t *ctx, const zvp_lut_platform_ops_t *ops)
     snprintf(ctx->look_names[0], sizeof(ctx->look_names[0]), "%s", ZVP_TR("关闭滤镜 (原厂)", "Filter OFF (Stock)", "Tắt lọc (màu gốc)"));
     snprintf(ctx->look_short_names[0], sizeof(ctx->look_short_names[0]), "%s", "OFF");
     for (uint32_t i = 0u; i < ZVP_LUT_NUM_SLOTS; i++) {
-        ctx->sharpness[i] = ZVP_LUT_SHARPNESS_NATIVE;
+        ctx->sharpness[i] = (i == 0u) ? ZVP_LUT_SHARPNESS_NATIVE : 0;
         ctx->default_adjust[i].strength10 = 10u;
         ctx->adjust[i].strength10 = 10u;
     }
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("待机 · 按需挂载色彩引擎", "Standby · Lazy load color engine", "Chờ · Nạp bộ xử lý màu khi cần"));
     ctx->initialized = true;
+}
+
+static uint64_t fnv1a_64_bytes(const uint8_t *bytes, size_t size)
+{
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0u; i < size; i++) {
+        h ^= (uint64_t)bytes[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
 }
 
 int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
@@ -1192,17 +1736,37 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
 
     bool disk_ok = false;
     size_t got = 0u;
+    const void *refresh_data = ctx->ops.default_bundle_data;
+    size_t refresh_len = ctx->ops.default_bundle_len;
     if (ctx->ops.read_file &&
         ctx->ops.read_file(ZVP_LUT_BUNDLE_PATH, ctx->bundle_bytes, sizeof(ctx->bundle_bytes), &got) == 0) {
         if (parse_bundle_into_ctx(ctx, ctx->bundle_bytes, got) == 0) {
             bool stale_builtin = false;
-            for (uint32_t s = 1u; s < ctx->num_slots; s++) {
+            /* 若闪存保留的是上一版内置滤镜包，开机自动刷新为 S-Log3 闭环重训新版，避免用户自定义包误伤 */
+            uint64_t bundle_fnv = fnv1a_64_bytes(ctx->bundle_bytes, got);
+            if (got == 145852u && bundle_fnv == 0x13BCA01BC3974E57ULL) {
+                stale_builtin = true;
+            } else if (got == 31276u && bundle_fnv == 0xF6108F75A1C3DBD7ULL) {
+                stale_builtin = true;
+                if (ctx->ops.fuji12_bundle_data && ctx->ops.fuji12_bundle_len > 0u) {
+                    refresh_data = ctx->ops.fuji12_bundle_data;
+                    refresh_len = ctx->ops.fuji12_bundle_len;
+                }
+            } else if (got == 26068u && bundle_fnv == 0x9823F01D0E005247ULL) {
+                stale_builtin = true;
+                if (ctx->ops.arri10_bundle_data && ctx->ops.arri10_bundle_len > 0u) {
+                    refresh_data = ctx->ops.arri10_bundle_data;
+                    refresh_len = ctx->ops.arri10_bundle_len;
+                }
+            }
+            for (uint32_t s = 1u; !stale_builtin && s < ctx->num_slots; s++) {
                 if (strcmp(ctx->look_ids[s], "slog3-neutral") == 0) {
                     stale_builtin = true;
                     break;
                 }
             }
-            if (!stale_builtin && strcmp(ctx->look_ids[1], "zv1m2-st") == 0 &&
+            if (!stale_builtin &&
+                strcmp(ctx->look_ids[1], "zv1m2-st") == 0 &&
                 ((ctx->num_slots == 54u && strcmp(ctx->look_ids[53], "arri-visionteal") == 0) ||
                  (ctx->num_slots == 55u && strcmp(ctx->look_ids[54], "hasselblad-natural") == 0) ||
                  (ctx->num_slots == 56u && strcmp(ctx->look_ids[55], "hasselblad-x2d") == 0) ||
@@ -1218,13 +1782,13 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
     }
 
     if (!disk_ok) {
-        if (!ctx->ops.default_bundle_data || ctx->ops.default_bundle_len == 0u) {
+        if (!refresh_data || refresh_len == 0u) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s", ZVP_TR("未找到有效 ZPLOOK01 滤镜包", "No valid ZPLOOK01 bundle", "Thiếu gói ZPLOOK01 hợp lệ"));
             return -ENOENT;
         }
         int prc = parse_bundle_into_ctx(ctx,
-                                        (const uint8_t *)ctx->ops.default_bundle_data,
-                                        ctx->ops.default_bundle_len);
+                                        (const uint8_t *)refresh_data,
+                                        refresh_len);
         if (prc != 0) {
             snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("内嵌滤镜包校验失败 rc=%d", "Embedded bundle invalid rc=%d", "Gói cài sẵn lỗi (%d)"), prc);
             return prc;
@@ -1659,7 +2223,8 @@ int zvp_lut_reset_current_adjust(zvp_lut_ctx_t *ctx, bool persist_cfg)
     }
     uint32_t sel = ctx->active_sel;
     ctx->adjust[sel] = ctx->default_adjust[sel];
-    ctx->sharpness[sel] = ZVP_LUT_SHARPNESS_NATIVE;
+    zvp_lut_ext_adjust_zero(&ctx->ext_adjust[sel]);
+    ctx->sharpness[sel] = (sel == 0u) ? ZVP_LUT_SHARPNESS_NATIVE : 0;
     ctx->grain[sel] = 0u;
     ctx->soft[sel] = 0u;
     if (sel == 0u && !ctx->hook_installed) {
@@ -1676,12 +2241,16 @@ bool zvp_lut_slot_is_modified(const zvp_lut_ctx_t *ctx, uint32_t sel)
     }
     const zvp_lut_adjust_t *a = &ctx->adjust[sel];
     const zvp_lut_adjust_t *d = &ctx->default_adjust[sel];
+    const zvp_lut_ext_adjust_t *ex = &ctx->ext_adjust[sel];
     if (a->contrast != d->contrast || a->saturation != d->saturation ||
         a->highlights != d->highlights || a->shadows != d->shadows ||
         a->fade != d->fade || a->strength10 != d->strength10) {
         return true;
     }
-    return ctx->sharpness[sel] != ZVP_LUT_SHARPNESS_NATIVE ||
+    if (ex->wb_ba != 0 || ex->wb_gm != 0 || ex->split_sh != 0 || ex->split_hi != 0) {
+        return true;
+    }
+    return ctx->sharpness[sel] != 0 ||
            ctx->grain[sel] != 0u ||
            ctx->soft[sel] != 0u;
 }
@@ -1709,6 +2278,7 @@ int zvp_lut_begin_fine_tune(zvp_lut_ctx_t *ctx, uint32_t sel)
     ctx->fine_editing = true;
     ctx->fine_sel = sel;
     ctx->fine_saved_adjust = ctx->adjust[sel];
+    ctx->fine_saved_ext = ctx->ext_adjust[sel];
     ctx->fine_saved_sharpness = ctx->sharpness[sel];
     ctx->fine_saved_grain = ctx->grain[sel];
     ctx->fine_saved_soft = ctx->soft[sel];
@@ -1728,11 +2298,25 @@ static int commit_adjust_param(zvp_lut_ctx_t *ctx, uint32_t sel, zvp_lut_adjust_
     return rc;
 }
 
+static int commit_ext_adjust_param(zvp_lut_ctx_t *ctx, uint32_t sel, zvp_lut_ext_adjust_t next)
+{
+    ctx->ext_adjust[sel] = next;
+    int rc = zvp_lut_ensure_kernel_ready(ctx);
+    if (rc == 0) {
+        rc = apply_kernel_selection(ctx, sel);
+        if (rc == 0) {
+            refresh_preview_if_needed(ctx, sel);
+        }
+    }
+    return rc;
+}
+
 static int apply_sharpness_value(zvp_lut_ctx_t *ctx, uint32_t sel, int target)
 {
-    int8_t nv = (target < ZVP_LUT_SHARPNESS_MIN)
-                    ? (int8_t)ZVP_LUT_SHARPNESS_NATIVE
-                    : (int8_t)((target > ZVP_LUT_SHARPNESS_MAX) ? ZVP_LUT_SHARPNESS_MAX : target);
+    int clamped = target;
+    if (clamped < ZVP_LUT_SHARPNESS_MIN) clamped = ZVP_LUT_SHARPNESS_MIN;
+    if (clamped > ZVP_LUT_SHARPNESS_MAX) clamped = ZVP_LUT_SHARPNESS_MAX;
+    int8_t nv = (int8_t)clamped;
     if (ctx->sharpness[sel] == nv) {
         return 0;
     }
@@ -1778,14 +2362,19 @@ static void lut_param_meta(zvp_lut_param_t param, int *out_min, int *out_max, in
             *out_min = 0; *out_max = 9; *out_zero = 0; *out_bipolar = false;
             break;
         case ZVP_LUT_PARAM_SHARPNESS:
-            /* 最底档 (MIN - 1 = -6) 映射为“原生”，-5..+5 线性映射，零点在 0 */
-            *out_min = ZVP_LUT_SHARPNESS_MIN - 1; *out_max = ZVP_LUT_SHARPNESS_MAX; *out_zero = 0; *out_bipolar = true;
+            *out_min = ZVP_LUT_SHARPNESS_MIN; *out_max = ZVP_LUT_SHARPNESS_MAX; *out_zero = 0; *out_bipolar = true;
             break;
         case ZVP_LUT_PARAM_GRAIN:
             *out_min = ZVP_LUT_GRAIN_MIN; *out_max = ZVP_LUT_GRAIN_MAX; *out_zero = 0; *out_bipolar = false;
             break;
         case ZVP_LUT_PARAM_SOFT:
             *out_min = ZVP_LUT_SOFT_MIN; *out_max = ZVP_LUT_SOFT_MAX; *out_zero = 0; *out_bipolar = false;
+            break;
+        case ZVP_LUT_PARAM_WB_BA:
+        case ZVP_LUT_PARAM_WB_GM:
+        case ZVP_LUT_PARAM_SPLIT_SH:
+        case ZVP_LUT_PARAM_SPLIT_HI:
+            *out_min = ZVP_LUT_EXT_MIN; *out_max = ZVP_LUT_EXT_MAX; *out_zero = 0; *out_bipolar = true;
             break;
         default:
             *out_min = -9; *out_max = 9; *out_zero = 0; *out_bipolar = true;
@@ -1823,10 +2412,14 @@ int zvp_lut_get_param_bounds(const zvp_lut_ctx_t *ctx,
         case ZVP_LUT_PARAM_FADE:       cur = (int)adj->fade;       break;
         case ZVP_LUT_PARAM_SATURATION: cur = (int)adj->saturation; break;
         case ZVP_LUT_PARAM_SHARPNESS:
-            cur = (ctx->sharpness[sel] == ZVP_LUT_SHARPNESS_NATIVE) ? lo : (int)ctx->sharpness[sel];
+            cur = (ctx->sharpness[sel] == ZVP_LUT_SHARPNESS_NATIVE) ? 0 : (int)ctx->sharpness[sel];
             break;
         case ZVP_LUT_PARAM_GRAIN:      cur = (int)ctx->grain[sel]; break;
         case ZVP_LUT_PARAM_SOFT:       cur = (int)ctx->soft[sel];  break;
+        case ZVP_LUT_PARAM_WB_BA:      cur = (int)ctx->ext_adjust[sel].wb_ba; break;
+        case ZVP_LUT_PARAM_WB_GM:      cur = (int)ctx->ext_adjust[sel].wb_gm; break;
+        case ZVP_LUT_PARAM_SPLIT_SH:   cur = (int)ctx->ext_adjust[sel].split_sh; break;
+        case ZVP_LUT_PARAM_SPLIT_HI:   cur = (int)ctx->ext_adjust[sel].split_hi; break;
         default:
             return -EINVAL;
     }
@@ -1866,6 +2459,24 @@ int zvp_lut_set_param_value(zvp_lut_ctx_t *ctx, zvp_lut_param_t param, int targe
     }
     if (param == ZVP_LUT_PARAM_SOFT) {
         return apply_soft_value(ctx, sel, clamped);
+    }
+    if (param == ZVP_LUT_PARAM_WB_BA || param == ZVP_LUT_PARAM_WB_GM ||
+        param == ZVP_LUT_PARAM_SPLIT_SH || param == ZVP_LUT_PARAM_SPLIT_HI) {
+        zvp_lut_ext_adjust_t next_ext = ctx->ext_adjust[sel];
+        if (param == ZVP_LUT_PARAM_WB_BA) {
+            if ((int)next_ext.wb_ba == clamped) return 0;
+            next_ext.wb_ba = (int8_t)clamped;
+        } else if (param == ZVP_LUT_PARAM_WB_GM) {
+            if ((int)next_ext.wb_gm == clamped) return 0;
+            next_ext.wb_gm = (int8_t)clamped;
+        } else if (param == ZVP_LUT_PARAM_SPLIT_SH) {
+            if ((int)next_ext.split_sh == clamped) return 0;
+            next_ext.split_sh = (int8_t)clamped;
+        } else {
+            if ((int)next_ext.split_hi == clamped) return 0;
+            next_ext.split_hi = (int8_t)clamped;
+        }
+        return commit_ext_adjust_param(ctx, sel, next_ext);
     }
 
     zvp_lut_adjust_t next = ctx->adjust[sel];
@@ -1910,22 +2521,6 @@ int zvp_lut_adjust_param_step(zvp_lut_ctx_t *ctx, zvp_lut_param_t param, int del
         return -EINVAL;
     }
 
-    if (param == ZVP_LUT_PARAM_SHARPNESS) {
-        int8_t cur = ctx->sharpness[sel];
-        int32_t target;
-        if (cur == ZVP_LUT_SHARPNESS_NATIVE) {
-            int32_t ref = (ctx->native_sharpness != ZVP_LUT_SHARPNESS_NATIVE)
-                              ? (int32_t)ctx->native_sharpness
-                              : 0;
-            target = ref + delta;
-            if (target < ZVP_LUT_SHARPNESS_MIN) target = ZVP_LUT_SHARPNESS_MIN;
-            if (target > ZVP_LUT_SHARPNESS_MAX) target = ZVP_LUT_SHARPNESS_MAX;
-        } else {
-            target = (int32_t)cur + delta;
-        }
-        return apply_sharpness_value(ctx, sel, target);
-    }
-
     int cur = 0;
     if (zvp_lut_get_param_bounds(ctx, param, &cur, NULL, NULL, NULL, NULL) != 0) {
         return -EINVAL;
@@ -1943,7 +2538,8 @@ int zvp_lut_reset_fine_tune_draft(zvp_lut_ctx_t *ctx)
         return -EINVAL;
     }
     ctx->adjust[sel] = ctx->default_adjust[sel];
-    ctx->sharpness[sel] = ZVP_LUT_SHARPNESS_NATIVE;
+    zvp_lut_ext_adjust_zero(&ctx->ext_adjust[sel]);
+    ctx->sharpness[sel] = 0;
     ctx->grain[sel] = 0u;
     ctx->soft[sel] = 0u;
     return zvp_lut_select_slot(ctx, sel, false, true);
@@ -1979,6 +2575,7 @@ int zvp_lut_cancel_fine_tune(zvp_lut_ctx_t *ctx)
     uint32_t sel = ctx->fine_sel;
     if (sel > 0u && sel < ctx->num_slots) {
         ctx->adjust[sel] = ctx->fine_saved_adjust;
+        ctx->ext_adjust[sel] = ctx->fine_saved_ext;
         ctx->sharpness[sel] = ctx->fine_saved_sharpness;
         ctx->grain[sel] = ctx->fine_saved_grain;
         ctx->soft[sel] = ctx->fine_saved_soft;
@@ -2074,7 +2671,8 @@ int zvp_lut_full_reset(zvp_lut_ctx_t *ctx)
 
     for (uint32_t i = 0u; i < ZVP_LUT_NUM_SLOTS; i++) {
         ctx->adjust[i] = ctx->default_adjust[i];
-        ctx->sharpness[i] = ZVP_LUT_SHARPNESS_NATIVE;
+        zvp_lut_ext_adjust_zero(&ctx->ext_adjust[i]);
+        ctx->sharpness[i] = (i == 0u) ? ZVP_LUT_SHARPNESS_NATIVE : 0;
         ctx->grain[i] = 0u;
         ctx->soft[i] = 0u;
         ctx->favorite[i] = false;
@@ -2096,7 +2694,10 @@ int zvp_lut_full_reset(zvp_lut_ctx_t *ctx)
     return rc;
 }
 
-static void find_saved_adjust_for_id(const zvp_lut_ctx_t *ctx, const char *id, zvp_lut_adjust_t *io_adj)
+static void find_saved_adjust_for_id(const zvp_lut_ctx_t *ctx,
+                                     const char *id,
+                                     zvp_lut_adjust_t *io_adj,
+                                     zvp_lut_ext_adjust_t *io_ext)
 {
     if (!ctx || !id || !id[0] || !io_adj) {
         return;
@@ -2104,19 +2705,28 @@ static void find_saved_adjust_for_id(const zvp_lut_ctx_t *ctx, const char *id, z
     for (uint32_t i = 1u; i < ctx->num_slots; i++) {
         if (id_equal(id, ctx->look_ids[i]) && zvp_lut_adjust_valid(ctx->adjust[i])) {
             *io_adj = ctx->adjust[i];
+            if (io_ext && zvp_lut_ext_adjust_valid(&ctx->ext_adjust[i])) {
+                *io_ext = ctx->ext_adjust[i];
+            }
             return;
         }
     }
-    zvp_lut_cfg_disk_t cfg;
-    if (!read_cfg_from_disk(ctx, &cfg)) {
+    zvp_lut_cfg_disk_t *cfg = (zvp_lut_cfg_disk_t *)calloc(1u, sizeof(zvp_lut_cfg_disk_t));
+    if (!cfg) {
         return;
     }
-    for (uint32_t j = 0u; j < ZVP_LUT_VISIBLE_LOOKS; j++) {
-        if (id_equal(id, cfg.looks[j].id) && zvp_lut_adjust_valid(cfg.looks[j].adjust)) {
-            *io_adj = cfg.looks[j].adjust;
-            return;
+    if (read_cfg_from_disk(ctx, cfg)) {
+        for (uint32_t j = 0u; j < ZVP_LUT_VISIBLE_LOOKS; j++) {
+            if (id_equal(id, cfg->looks[j].id) && zvp_lut_adjust_valid(cfg->looks[j].adjust)) {
+                *io_adj = cfg->looks[j].adjust;
+                if (io_ext && zvp_lut_ext_adjust_valid(&cfg->ext_looks[j])) {
+                    *io_ext = cfg->ext_looks[j];
+                }
+                break;
+            }
         }
     }
+    free(cfg);
 }
 
 static void append_embedded_item(const zvp_lut_ctx_t *ctx,
@@ -2164,6 +2774,13 @@ int zvp_lut_scan_sd_bundles(zvp_lut_ctx_t *ctx,
         scan_rc = ctx->ops.scan_sd_bundles(out_items, cap_for_sd, &sd_cnt);
         if (sd_cnt > cap_for_sd) {
             sd_cnt = cap_for_sd;
+        }
+        if (ctx->bundle_ready && ctx->active_embed_kind == 0u) {
+            for (uint32_t i = 0u; i < sd_cnt; i++) {
+                if (!out_items[i].is_embedded && out_items[i].size == ctx->bundle_size) {
+                    out_items[i].is_current = true;
+                }
+            }
         }
     }
 
@@ -2223,12 +2840,13 @@ int zvp_lut_hot_import_bytes(zvp_lut_ctx_t *ctx,
         memcpy(prev_id, ctx->look_ids[ctx->active_sel], sizeof(prev_id));
     }
 
+    uint32_t entry_sz = rd_le32(bytes + 16);
     uint32_t next_sel = 1u;
     if (preferred_sel >= 0 && (uint32_t)preferred_sel <= new_count) {
         next_sel = (uint32_t)preferred_sel;
     } else if (prev_id[0] != '\0') {
         for (uint32_t i = 1u; i <= new_count; i++) {
-            const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + (i - 1u) * ZVP_LUT_BUNDLE_ENTRY;
+            const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + (size_t)(i - 1u) * (size_t)entry_sz;
             if (id_equal((const char *)e, prev_id)) {
                 next_sel = i;
                 break;
@@ -2237,18 +2855,20 @@ int zvp_lut_hot_import_bytes(zvp_lut_ctx_t *ctx,
     }
 
     zvp_lut_adjust_t saved_adj;
+    zvp_lut_ext_adjust_t saved_ext;
     memset(&saved_adj, 0, sizeof(saved_adj));
     saved_adj.strength10 = 10u;
+    zvp_lut_ext_adjust_zero(&saved_ext);
     bool has_saved = false;
     if (next_sel > 0u && next_sel <= new_count) {
-        const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + (next_sel - 1u) * ZVP_LUT_BUNDLE_ENTRY;
+        const uint8_t *e = bytes + ZVP_LUT_BUNDLE_HEADER + (size_t)(next_sel - 1u) * (size_t)entry_sz;
         saved_adj.contrast   = (int8_t)e[104];
         saved_adj.saturation = (int8_t)e[105];
         saved_adj.highlights = (int8_t)e[106];
         saved_adj.shadows    = (int8_t)e[107];
         saved_adj.fade       = e[108];
         saved_adj.strength10 = e[109];
-        find_saved_adjust_for_id(ctx, (const char *)e, &saved_adj);
+        find_saved_adjust_for_id(ctx, (const char *)e, &saved_adj, &saved_ext);
         has_saved = true;
     }
 
@@ -2263,6 +2883,7 @@ int zvp_lut_hot_import_bytes(zvp_lut_ctx_t *ctx,
     ctx->active_sel = next_sel;
     if (has_saved && next_sel > 0u && next_sel < ctx->num_slots) {
         ctx->adjust[next_sel] = saved_adj;
+        ctx->ext_adjust[next_sel] = saved_ext;
     }
 
     if (ctx->ops.atomic_write_file) {
@@ -2334,6 +2955,18 @@ const char *zvp_lut_short_display_name(const char *look_id, const char *raw_name
         const char *name;
         const char *short_name;
     } k_short_map[] = {
+        { "zve10m2-st",       "ST",            "ST"   },
+        { "zve10m2-vv",       "VV",            "VV"   },
+        { "zve10m2-vv2",      "VV2",           "VV2"  },
+        { "zve10m2-nt",       "NT",            "NT"   },
+        { "zve10m2-pt",       "PT",            "PT"   },
+        { "zve10m2-fl",       "FL",            "FL"   },
+        { "zve10m2-fl2",      "FL2",           "FL2"  },
+        { "zve10m2-fl3",      "FL3",           "FL3"  },
+        { "zve10m2-in",       "IN",            "IN"   },
+        { "zve10m2-sh",       "SH",            "SH"   },
+        { "zve10m2-bw",       "BW",            "BW"   },
+        { "zve10m2-se",       "SE",            "SE"   },
         { "zv1m2-st",         "M2_ST",         "ST2"  },
         { "zv1m2-vv",         "M2_VV",         "VV"   },
         { "zv1m2-vv2",        "M2_VV2",        "VV2"  },
@@ -2408,12 +3041,14 @@ bool zvp_lut_get_base_slot_packet(const zvp_lut_ctx_t *ctx,
         return false;
     }
     uint32_t entry_idx = sel - 1u;
-    size_t needed = ZVP_LUT_BUNDLE_HEADER + ((size_t)entry_idx + 1u) * ZVP_LUT_BUNDLE_ENTRY;
+    uint32_t ver = (ctx->bundle_version != 0u) ? ctx->bundle_version : 1u;
+    uint32_t entry_sz = (ctx->bundle_entry_size != 0u) ? ctx->bundle_entry_size : ZVP_LUT_BUNDLE_ENTRY;
+    size_t needed = ZVP_LUT_BUNDLE_HEADER + ((size_t)entry_idx + 1u) * (size_t)entry_sz;
     if (needed > ctx->bundle_size) {
         return false;
     }
-    const uint8_t *e = ctx->bundle_bytes + ZVP_LUT_BUNDLE_HEADER + (size_t)entry_idx * ZVP_LUT_BUNDLE_ENTRY;
-    decode_slot_packet(e, entry_idx, out_pkt);
+    const uint8_t *e = ctx->bundle_bytes + ZVP_LUT_BUNDLE_HEADER + (size_t)entry_idx * (size_t)entry_sz;
+    decode_slot_packet(e, ver, entry_sz, entry_idx, out_pkt);
     return true;
 }
 

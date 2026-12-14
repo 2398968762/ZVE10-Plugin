@@ -9,8 +9,28 @@ option(ZVP_BUILD_HOST_TESTS "构建主机端单元测试" OFF)
 option(ZVP_LANG_EN "构建英文版 UI 插件" OFF)
 option(ZVP_LANG_VI "Build the Vietnamese UI" OFF)
 option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD 钩子" OFF)
+option(ZVP_FEAT_CRAW "启用 2K cRAW 与 USB 外录模块" ON)
+option(ZVP_FEAT_FOCUS_BRACKET "启用对焦包围模块" ON)
+option(ZVP_FEAT_SAFETY_SHUTTER "启用自定义安全快门模块" ON)
 if(ZVP_LANG_EN AND ZVP_LANG_VI)
     message(FATAL_ERROR "Select only one UI language")
+endif()
+
+set(ZVP_FEAT_DEFS "")
+if(ZVP_FEAT_CRAW)
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_CRAW=1)
+else()
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_CRAW=0)
+endif()
+if(ZVP_FEAT_FOCUS_BRACKET)
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_FOCUS_BRACKET=1)
+else()
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_FOCUS_BRACKET=0)
+endif()
+if(ZVP_FEAT_SAFETY_SHUTTER)
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_SAFETY_SHUTTER=1)
+else()
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_SAFETY_SHUTTER=0)
 endif()
 
 # 与宿主单元测试共享的纯 C 逻辑源文件（无相机平台强耦合）
@@ -21,7 +41,6 @@ set(ZVP_LOGIC_SOURCES
     src/zvp_input_hook.c
     src/zvp_sound.c
     src/zvp_aspect.c
-    src/zvp_craw.c
     src/zvp_hires.c
     src/zvp_opengate.c
     src/zvp_lut.c
@@ -29,6 +48,19 @@ set(ZVP_LOGIC_SOURCES
     src/zvp_palette.c
     src/zvp_menu_touch.c
 )
+if(ZVP_FEAT_CRAW)
+    list(APPEND ZVP_LOGIC_SOURCES
+        src/zvp_craw.c
+        src/zvp_usb_rec.c
+        src/zvp_usb_host_probe.c
+    )
+endif()
+if(ZVP_FEAT_SAFETY_SHUTTER)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_safety_shutter.c)
+endif()
+if(ZVP_FEAT_FOCUS_BRACKET)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_focus_bracket.c)
+endif()
 
 # 相机端完整运行时注入库 libzve10plugin.so（仅在完整构建时编译 LVGL）
 if(NOT ZVP_BUILD_HOST_TESTS)
@@ -80,17 +112,48 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/zvp_font_${ZVP_FONT_LANG}18.c
     )
 
+    set(ZVP_UI_FEATURE_SOURCES "")
+    if(ZVP_FEAT_CRAW)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_craw.c)
+    endif()
+    if(ZVP_FEAT_SAFETY_SHUTTER)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_safety.c)
+    endif()
+    if(ZVP_FEAT_FOCUS_BRACKET)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_focus_bracket.c)
+    endif()
+
     add_library(zve10plugin SHARED
         ${ZVP_LOGIC_SOURCES}
         src/zvp_mtf_trampoline.S
+        src/zvp_hires_trampoline.S
         ${ZVP_FONT_SOURCES}
+        src/hal/hal_log.c
+        src/hal/hal_phys.c
+        src/hal/hal_fsys.c
+        src/hal/hal_sony_model.c
+        src/hal/hal_canvas.c
         src/zvp_native_bridge.c
         src/zvp_lvgl_port.c
-        src/zvp_ui.c
+        src/ui/zvp_ui_widgets.c
+        src/ui/zvp_ui_shell.c
+        src/ui/overlay_lut_drawer.c
+        src/ui/page_color_cal.c
+        src/ui/page_hires.c
+        src/ui/page_sound.c
+        src/ui/page_aspect.c
+        src/ui/page_zoom_lever.c
+        ${ZVP_UI_FEATURE_SOURCES}
+        src/ui/page_settings.c
+        src/ui/overlay_palette.c
+        src/ui/overlay_mini_shutter.c
         src/zvp_fopen_hook.c
         src/zvp_capture_probe.c
+        src/zvp_modules.c
         src/zvp_entry.c
     )
+
+    target_compile_definitions(zve10plugin PRIVATE ${ZVP_FEAT_DEFS})
 
     if(ZVP_LANG_VI)
         target_compile_definitions(zve10plugin PRIVATE ZVP_LANG_VI=1)
@@ -150,7 +213,7 @@ if(ZVP_BUILD_HOST_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}
     )
-    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1)
+    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(test_zvp_logic PRIVATE m)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)
@@ -165,7 +228,7 @@ if(ZVP_BUILD_HOST_TESTS)
             ${CMAKE_CURRENT_SOURCE_DIR}/include
             ${CMAKE_CURRENT_SOURCE_DIR}
         )
-        target_compile_definitions(test_zvp_${lang}_smoke PRIVATE ZVP_HOST_TEST=1 ZVP_LANG_${lang_upper}=1)
+        target_compile_definitions(test_zvp_${lang}_smoke PRIVATE ZVP_HOST_TEST=1 ZVP_LANG_${lang_upper}=1 ${ZVP_FEAT_DEFS})
         target_compile_options(test_zvp_${lang}_smoke PRIVATE -Wall -Wextra -Werror)
         target_link_libraries(test_zvp_${lang}_smoke PRIVATE m)
         add_test(NAME zvp_${lang}_smoke_tests COMMAND test_zvp_${lang}_smoke)

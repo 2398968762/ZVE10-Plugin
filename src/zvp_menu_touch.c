@@ -1666,6 +1666,26 @@ void zvp_menu_touch_get_stats(zvp_menu_touch_stats_t *out_stats)
     out_stats->caution_base = (uintptr_t)s_mtf.caution_base;
 }
 
+void zvp_menu_touch_cache_bases(uintptr_t (*find_module_base)(const char *soname))
+{
+    if (!find_module_base) {
+        return;
+    }
+    if (!s_mtf.view2_base) {
+        s_mtf.view2_base = (uint32_t)find_module_base("viewUnified2.so");
+    }
+}
+
+bool zvp_menu_touch_is_fn_open_fast(void)
+{
+    uint32_t v2 = s_mtf.view2_base;
+    if (!v2) {
+        return false;
+    }
+    int (*get_fn_active)(void) = (int (*)(void))(uintptr_t)(v2 + MTF_OFF_FN_EXISTENCE);
+    return get_fn_active ? (get_fn_active() != 0) : false;
+}
+
 #else
 
 static bool s_host_mtf_enabled = true;
@@ -1696,6 +1716,16 @@ void zvp_menu_touch_get_stats(zvp_menu_touch_stats_t *out_stats)
     if (!out_stats) return;
     memset(out_stats, 0, sizeof(*out_stats));
     out_stats->enabled = s_host_mtf_enabled;
+}
+
+void zvp_menu_touch_cache_bases(uintptr_t (*find_module_base)(const char *soname))
+{
+    (void)find_module_base;
+}
+
+bool zvp_menu_touch_is_fn_open_fast(void)
+{
+    return false;
 }
 
 #endif

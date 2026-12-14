@@ -123,6 +123,7 @@ OFF_BANK_LIVE_COEF = 64
 OFF_BANK_LUT_BY = 80
 OFF_BANK_LUT_BC = 81
 OFF_BANK_LUT_MF = 82
+OFF_BANK_LUT_BYPASS_HI = 83
 OFF_BANK_LUT3D = 84
 OFF_BANK_EC0 = 1704
 OFF_BANK_EC1 = 2140
@@ -789,4 +790,38 @@ def test_dual_coord_out_switch_rearms_wr_flag_and_mat_cache(fw_and_blob):
     call_arm_fn(uc, fn_b17, (p1, p2))
     assert uc.mem_read(coord_a + 0x18, 1)[0] == 1
     assert list(struct.unpack("<9h", uc.mem_read(coord_a + 0x50, 18))) == exp_a
+    assert ro_violations == []
+
+
+def test_lut_bypass_hi_passthrough(fw_and_blob):
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    stock_mat = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    stock_coef = [11, 22, 33, 44, 55, 66, 77, 88]
+    stub_cap = write_stock_slot_stub(uc, STUB_CODE_VA, stock_mat, stock_coef, 0x63F01234)
+    stub_live = write_stock_slot_stub(uc, STUB_CODE_VA + 0x100, stock_mat, stock_coef, 0x63F01234)
+    install_in_vm(uc, hdr, stub_cap_fn=stub_cap, stub_live_fn=stub_live)
+
+    p1, p2, coord_out, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0x05]))
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+
+    # 1) BYPASS 态下透传原厂 0，不被 bank->lut_bypass_hi 污染
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+    call_arm_fn(uc, u32(uc, VTABLE_A_VA + 0 * 4), (p1, p2))
+    assert uc.mem_read(coord_out + 0x10, 1)[0] == 0
+
+    # 2) ACTIVE + CH_LUT3D 态下 capture 与 live 均精准将 bank->lut_bypass_hi 写入 coord_out + 0x10
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+    call_arm_fn(uc, u32(uc, VTABLE_A_VA + 0 * 4), (p1, p2))
+    assert uc.mem_read(coord_out + 0x10, 1)[0] == 0x05
+
+    uc.mem_write(bank0 + OFF_BANK_LUT_BYPASS_HI, bytes([0xA7]))
+    call_arm_fn(uc, u32(uc, VTABLE_B_VA + 10 * 4), (p1, p2))
+    assert uc.mem_read(coord_out + 0x10, 1)[0] == 0xA7
     assert ro_violations == []

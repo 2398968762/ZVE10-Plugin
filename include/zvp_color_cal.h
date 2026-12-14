@@ -54,6 +54,15 @@ extern "C" {
 #define ZVP_CAL_CFG_VERSION          2u
 
 typedef enum {
+    ZVP_CAL_BRIGHT_MODE_MANUAL = 0, /* 手动档位 (-2..+2) */
+    ZVP_CAL_BRIGHT_MODE_SUNNY  = 1  /* 晴朗天气 (户外高亮) */
+} zvp_cal_bright_mode_t;
+
+#define ZVP_CAL_CFG_BRF_VALID       0x80u /* bright_flags: 已显式保存模式与手动档位 */
+#define ZVP_CAL_CFG_BRF_SUNNY       0x40u /* bright_flags: 1=晴朗模式, 0=手动模式 */
+#define ZVP_CAL_CFG_BRF_MANUAL_MASK 0x07u /* bright_flags: 独立保留手动档位 0..4 (-2..+2) */
+
+typedef enum {
     ZVP_CAL_BRIGHT_M2 = 0,    /* 手动 -2 */
     ZVP_CAL_BRIGHT_M1 = 1,    /* 手动 -1 */
     ZVP_CAL_BRIGHT_0 = 2,     /* 手动  0 (标准) */
@@ -84,6 +93,15 @@ typedef enum {
     ZVP_CAL_PRESET_LOW_SAT = 5,
     ZVP_CAL_PRESET_COUNT = 6
 } zvp_cal_preset_t;
+
+typedef enum {
+    ZVP_CAL_MON_OFF = 0,        /* 关闭仅监看还原 */
+    ZVP_CAL_MON_SLOG3_CINE = 1, /* S-Log3 / S-Gamut3.Cine -> Rec.709 */
+    ZVP_CAL_MON_SLOG3 = 2,      /* S-Log3 / S-Gamut3 -> Rec.709 */
+    ZVP_CAL_MON_SLOG2 = 3,      /* S-Log2 / S-Gamut -> Rec.709 */
+    ZVP_CAL_MON_HLG = 4,        /* HLG (BT.2100) -> Rec.709 */
+    ZVP_CAL_MON_COUNT = 5
+} zvp_cal_monitor_lut_t;
 
 typedef struct zvp_cal_params {
     int8_t vals[ZVP_CAL_PARAM_COUNT];
@@ -121,7 +139,8 @@ typedef struct zvp_cal_cfg_disk {
     uint32_t          version;
     uint8_t           enabled;
     uint8_t           active_bright;
-    uint8_t           reserved[2];
+    uint8_t           monitor_lut;  /* zvp_cal_monitor_lut_t (0..4)，旧 v2 文件该字节为 0 */
+    uint8_t           bright_flags; /* ZVP_CAL_CFG_BRF_*，解耦模式与手动档位，旧 v2 文件该字节为 0 */
     zvp_cal_profile_t profiles[ZVP_CAL_BRIGHT_COUNT];
     uint32_t          crc32;
 } zvp_cal_cfg_disk_t;
@@ -134,6 +153,7 @@ typedef struct zvp_color_cal_platform_ops {
     int (*remove_file)(const char *path);
     int (*get_bright_level)(uint8_t *out_level);
     int (*set_bright_level)(uint8_t level);
+    int (*sync_hw_backup)(void);
 } zvp_color_cal_platform_ops_t;
 
 typedef struct zvp_color_cal_ctx {
@@ -143,12 +163,19 @@ typedef struct zvp_color_cal_ctx {
     bool     compare_original; /* 仅内存态“一键对比原色”开关，不覆盖已调参数 */
     bool     cfg_dirty;
     bool     has_hw_bright;
+    bool     hw_bright_sync_pending;
     uint8_t  bright_probe_tries;
+    uint8_t  hw_bright_sync_target;
+    uint8_t  hw_bright_sync_tries;
     uint64_t cfg_dirty_ms;
     uint64_t last_retry_ms;
+    uint64_t hw_bright_sync_next_ms;
 
+    uint8_t           bright_mode;   /* zvp_cal_bright_mode_t: 手动(0) 或 晴朗(1) */
+    uint8_t           manual_bright; /* 0..4 (M2..P2)，与晴朗模式解耦，互不覆盖 */
     uint8_t           active_bright; /* zvp_cal_bright_level_t (0..5) */
     uint8_t           preset_idx;    /* 当前亮度档位激活预设 (与 profiles[active_bright] 同步) */
+    uint8_t           monitor_lut;   /* zvp_cal_monitor_lut_t (0..4) 仅屏显还原 LUT，零污染原片 */
     zvp_cal_params_t  params;        /* 当前亮度档位 8 轴参数 (与 profiles[active_bright] 同步) */
     zvp_cal_profile_t profiles[ZVP_CAL_BRIGHT_COUNT];
 
@@ -180,7 +207,13 @@ int8_t   zvp_cal_clamp_param(int val);
 const zvp_cal_preset_info_t *zvp_cal_get_presets(size_t *out_count);
 const zvp_cal_preset_info_t *zvp_cal_get_preset(uint8_t idx);
 const char *zvp_cal_bright_label(uint8_t level, bool short_fmt);
+const char *zvp_cal_monitor_label(uint8_t mode, bool short_fmt);
 void     zvp_cal_params_zero(zvp_cal_params_t *out_p);
+void     zvp_cal_build_payload_ex(const zvp_cal_hw_payload_t *factory_base,
+                                  const zvp_cal_params_t *params,
+                                  bool apply_cal_params,
+                                  uint8_t monitor_lut,
+                                  zvp_cal_hw_payload_t *out_payload);
 void     zvp_cal_build_payload(const zvp_cal_hw_payload_t *factory_base,
                                const zvp_cal_params_t *params,
                                zvp_cal_hw_payload_t *out_payload);
@@ -191,6 +224,8 @@ int  zvp_color_cal_capture_factory(zvp_color_cal_ctx_t *ctx);
 int  zvp_color_cal_boot_activate(zvp_color_cal_ctx_t *ctx);
 int  zvp_color_cal_apply(zvp_color_cal_ctx_t *ctx, bool persist_cfg, uint64_t now_ms);
 int  zvp_color_cal_set_enabled(zvp_color_cal_ctx_t *ctx, bool enable, bool persist_cfg, uint64_t now_ms);
+int  zvp_color_cal_set_monitor_lut(zvp_color_cal_ctx_t *ctx, uint8_t mode, bool persist_cfg, uint64_t now_ms);
+int  zvp_color_cal_cycle_monitor_lut(zvp_color_cal_ctx_t *ctx, int step, bool persist_cfg, uint64_t now_ms);
 int  zvp_color_cal_toggle_compare(zvp_color_cal_ctx_t *ctx, uint64_t now_ms);
 int  zvp_color_cal_select_preset(zvp_color_cal_ctx_t *ctx, uint8_t preset_idx, bool persist_cfg, uint64_t now_ms);
 int  zvp_color_cal_select_bright(zvp_color_cal_ctx_t *ctx, uint8_t level, bool set_hw, bool persist_cfg, uint64_t now_ms);

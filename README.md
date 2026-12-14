@@ -29,8 +29,8 @@
 > [!NOTE]
 > 当前插件处于积极开发阶段，已上线的核心功能均已在实机上验证稳定；菜单中其余入口为后续规划预留。
 
-- 🎨 **电影胶片滤镜 & 二维调色盘**：免卡内置 78 款预设（默认 56 / 富士 12 / 阿莱 10），支持 9 项微调与 SD 卡热导入；可前往 [ZVE10-Looks 在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) 在线试色、自定义打包 `.zplook` 或分享自制滤镜；长按 `Fn` 呼出二维调色盘与白平衡偏移，实时直出成片。
-- 🎞️ **4.9K 超采、全幅合并采样 & 3:2 Open Gate**：解锁 4.9K 超采（1080p 8bit/10bit 422、4K 8bit 420）、**全幅合并采样 1080p**（12-bit `3×3` 硬件合并，低果冻且保留 `1.00×` 全幅 APS-C 视角，支持 24p/25p/30p 的 `8bit 420` 与 `8/10bit 422`；机内回放仅支持 8bit 420，422 需导出电脑观看）及 5.1K/4.1K 3:2 片门与全幅 2K，纯内存运行，不写闪存。
+- 🎨 **电影胶片滤镜 & 二维调色盘**：免卡内置 **56 款全量升级 v2 预设**（索尼 12 / 富士 11 / 理光 GR 7 / 松下 G9M2 7 / 宾得 5 / 莱卡 M8 / ARRI 10 / 哈苏 X2D & HNCS 3），支持 **左缘内滑独立极轻抽屉**、9 项微调（`Drag-to-Peek` 沉浸拖动预览、单点归零与一键重置）、`24-Coef` 多色温动态拟合、以及 SD 卡与机内目录 `.zplook` 热导入；可前往 [ZVE10-Looks 在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) 在线试色与打包；长按 `Fn` 呼出二维调色盘与白平衡偏移，实时直出成片。
+- 🎞️ **4.9K 超采 & 全幅合并采样**：解锁 4.9K 超采（1080p 8bit/10bit 422、4K 8bit 420）与 **全幅合并采样 1080p**（12-bit `3×3` 硬件合并，低果冻且保留 `1.00×` 全幅 APS-C 视角，支持 24p/25p/30p 的 `8bit 420` 与 `8/10bit 422`；机内回放仅支持 8bit 420，422 需导出电脑观看），纯内存运行，不写闪存。
 - 👆 **原厂菜单 / Fn / 回放全触控**：补全一代 ZV-E10 原生触控操作，支持菜单翻页、弹窗点选及回放滑动切图、双击缩放与拖拽平移。
 - 🖥️ **仅作用于屏幕的实时校色**：只改善机背 LCD 观感（色温/色调/曲线/预设与原色对比），完全不影响照片 JPG/RAW 与视频原片。
 - 🔊 **自定义快门音 & 变焦拨杆快捷键**：支持连拍每帧发声、SD 卡 `.WAV` 导入，以及 W/T 变焦拨杆 11 项自定义快捷功能。
@@ -55,7 +55,8 @@
 ## 📖 使用指南
 
 ### 1. 如何打开与操作菜单
-- **呼出 / 关闭菜单**：按下机身顶部 **C1 键** 即可显示或隐藏插件界面。
+- **主菜单呼出 / 关闭**：按下机身顶部 **C1 键** 即可显示或隐藏插件主菜单。
+- **左滑独立滤镜抽屉**：在纯取景态下，从屏幕左边缘向右滑动即可直接滑出极轻通透的 **滤镜抽屉**（不打断 S1/S2 拍照，点右侧空白或左滑关闭，也可在 **「拨杆」** 中重映射快捷键呼出）。
 - **防止日常误触**：在 **「设置与安全」** 中可将 C1 键模式切换为 **「长按 ≥500ms」**。开启后，短按 C1 仍保留你原来的相机功能，长按才呼出插件菜单。
 - **操作方式**：
   - **触控操作**：直接点击按钮或上下滑动左侧菜单栏，支持翻折自拍时屏幕 180° 自动转向。
@@ -78,12 +79,13 @@
 > [!TIP]
 > **🌐 [在线滤镜市场 / 获取更多 `.zplook` 滤镜](https://nolan2628.github.io/ZVE10-Looks/)**：打开网页即可通过实机四通道色彩仿真对比 4 组参考场景或上传自己的照片本地试色，自由勾选高达 64 款滤镜一键导出 `.zplook` 集合包，也欢迎通过 Issue / PR 向社区分享你的原创配方！
 
-1. 从 [在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) 导出、或使用 [tools/train_zve10_look.py](tools/train_zve10_look.py) 训练并由 [tools/pack_zplook.py](tools/pack_zplook.py) 打包生成 `ZPLOOK01` 格式 `.zplook` 滤镜包，放入 SD 卡以下任一目录（推荐第一个）：
+1. 从 [在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) 导出、或使用 [tools/train_zve10_look.py](tools/train_zve10_look.py) 训练并由 [tools/pack_zplook.py](tools/pack_zplook.py) 打包生成 `ZPLOOK01`（v1 / v2）`.zplook` 滤镜包，放入 SD 卡以下任一目录（推荐第一个）：
    ```text
    /ZVP/
    /PRIVATE/SONY/PRO/LUT/
    ```
-2. 进入插件 **「滤镜」** 页面，点击顶栏最右端 **SD 导入图标** 即可扫描、校验并热导入自定义 `.zplook` 包，也可随时在列表末尾的 **「内置默认」(56款)**、**「内置富士12」(12款)** 与 **「内置阿莱10」(10款)** 之间免卡一键切换。
+   （如通过 USB 将旧版 `v1.zplook`、自定义包等推送到相机 `/setting/zvp/bundles/`，同样会在机内自动识别并长期保留，无需插拔卡即可随时切换对照。）
+2. 从主拍摄画面 **左边缘右滑呼出滤镜抽屉**，点击顶栏类型键展开并进入 **SD 导入图标**，即可扫描、校验并热导入自定义 `.zplook` 包，或一键还原 **「内置默认」(56款)**。
 
 ### 4. 采样录制（4.9K 超采 & 全幅合并采样）
 在插件主菜单进入 **「采样」** 页面，可针对不同拍摄场景在纯 RAM 中切换传感器读出与编码管线：
@@ -110,21 +112,23 @@
 
 ## 📋 功能进度
 
-插件左侧当前包含 **10 个一级菜单入口**，并在路线图中规划新增 **超级连拍** 等功能：
+插件现提供 **左滑独立滤镜抽屉** 与 **C1 主菜单功能入口**（路线图中持续推进 **超级连拍**、**[新UI](https://github.com/nolan2628/ZVE10-Astra-Public)** 等特性）：
 
-| 序号 | 菜单名称 | 状态 | 说明 |
+| 序号 | 模块入口 | 状态 | 说明 |
 | :---: | :--- | :---: | :--- |
-| 1 | **滤镜** | ✅ 已可用 | 纯内存色彩管道：`56` 款默认 + `12` 款富士 + `10` 款阿莱三内置包 + 9 项实时微调 + 调色盘/WB 偏移 + SD `.zplook` 热导入（[在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/)） |
-| 2 | **快门音** | ✅ 已可用 | 内置 2 款预设 + SD 卡 WAV + 连拍每帧发声 + 拍摄悬浮窗快速试听切换 |
-| 3 | **比例** | ✅ 已可用 | 12 档构图纵横比遮罩、透明压暗调节与三分辅助线 |
-| 4 | **采样** | ✅ 已可用 | **4.9K 超采**（1080p `8/10bit 422 100/150/200M`、4K `8bit 420 150M`）与**全幅合并采样 1080p**（Mode 10 3×3 硬件合并低果冻 1.00× 全幅 `24p/30p`：`8bit 420 100-200M`、`8/10bit 422 50-200M`），纯 RAM 注入（**8bit 420 可机内回放，422 需导出电脑观看**） |
-| 5 | **片门** | ✅ 已可用 | Open Gate 3:2 片门：`5.1K / 4.1K 真 3:2` 与零裁切 `1.00×` 全幅 2K `24p` / `25/30p` 三档，纯 RAM 注入 |
-| 6 | **校色** | ✅ 已可用 | 11-bit 硬件显示管线实时校色（分亮度独立校色 + 原生亮度控制 + 8 项参数 + 5 预设 + 一键对比原色 + `.data` 源模板固化零闪回），仅影响机背屏显 |
-| 7 | **拨杆** | ✅ 已可用 | 机身变焦拨杆 W/T 端 11 项自定义功能重映射（回放界面保留原厂放大/缩略图） |
-| 8 | **cRAW** | 🧪 实验阶段 | 2K cRAW 纯内存录制测试入口与遥测状态监测 |
-| 9 | **外录** | 🚧 规划中 | 菜单已预留位置，功能正在开发中 |
-| 10 | **设置** | ✅ 已可用 | 5GHz Wi-Fi 一键开关（中国区标准）、C1 按键唤醒切换、翻转屏触控适配、原厂菜单/Fn 全界面触控开关、一键安全复位 |
+| — | **滤镜抽屉** | ✅ 已可用 | **左缘内滑呼出（不中断快门）**：`56` 款 v2 默认内置（场景线性直映 + `24-Coef` 多色温优化）+ 9 项精简微调（`Drag-to-Peek` 实时看图）+ 调色盘/WB 偏移 + SD/机内 `.zplook` 热切换（[在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/)） |
+| 1 | **快门音** | ✅ 已可用 | 内置 2 款预设 + SD 卡 WAV + 连拍每帧发声 + 拍摄悬浮窗快速试听切换 |
+| 2 | **比例** | ✅ 已可用 | 12 档构图纵横比遮罩、透明压暗调节与三分辅助线 |
+| 3 | **采样** | ✅ 已可用 | **4.9K 超采**（1080p `8/10bit 422 100/150/200M`、4K `8bit 420 150M`）与**全幅合并采样 1080p**（Mode 10 3×3 硬件合并低果冻 1.00× 全幅 `24p/30p`：`8bit 420 100-200M`、`8/10bit 422 50-200M`），纯 RAM 注入（**8bit 420 可机内回放，422 需导出电脑观看**） |
+| 4 | **校色** | ✅ 已可用 | 11-bit 硬件显示管线实时校色（分亮度独立校色 + 原生亮度控制 + 8 项参数 + 5 预设 + 一键对比原色 + `.data` 源模板固化零闪回），仅影响机背屏显 |
+| 5 | **拨杆** | ✅ 已可用 | 机身变焦拨杆 W/T 端自定义功能重映射（含一键呼出滤镜抽屉等；回放界面保留原厂放大/缩略图） |
+| 6 | **cRAW** | 🧪 实验阶段 | 2K cRAW 纯内存录制测试入口与遥测状态监测 |
+| 7 | **外录** | 🚧 规划中 | 菜单已预留位置，功能正在开发中 |
+| 8 | **安全快门** | ✅ 已可用 | 按实时等效焦距自动约束最低拍照安全快门速度（支持手动档与倍乘/下限设置） |
+| 9 | **对焦包围** | ✅ 已可用 | 全自动多步进对焦包围拍摄控制与镜头状态检测 |
+| 10 | **设置** | ✅ 已可用 | 5GHz Wi-Fi 一键开关（中国区标准）、C1 按键唤醒切换、左缘滑出滤镜开关、翻转屏触控适配、原厂菜单/Fn 全界面触控开关、一键安全复位 |
 | — | **超级连拍** | 🚧 规划中 | 超级连拍模式，功能规划开发中（路线图新增项） |
+| — | **[新UI](https://github.com/nolan2628/ZVE10-Astra-Public)** | 🚧 正在开发 | 引入新UI，支持 Creator App |
 
 ---
 
@@ -237,34 +241,37 @@ uv run python tools/probe_zve10_runtime.py --clean
 ZVE10-Plugin/
 ├── .agents/skills/          # AI Agent 自动化安装与运维 Skill
 ├── assets/
-│   ├── lut/                 # 内置 .zplook 滤镜集合包 (ZPLOOK01)
+│   ├── lut/                 # 内置 56 款默认 .zplook 滤镜集合包 (ZPLOOK01 v2)
 │   └── sounds/              # 示例 WAV 快门音效与说明
 ├── cmake/                   # 交叉编译工具链与符号脚本
 ├── docs/
 │   ├── assets/              # 静态图片资源
 │   ├── zve10_calibrated_response.json  # 实机标定色彩响应模型
+│   ├── zve10_wb_telemetry.json         # 多色温 24-Coef 真机硬件遥测表
 │   └── zve10_color_pipeline_map.md     # av-cam.bin 色彩管道逆向映射表
 ├── include/                 # 核心头文件
 ├── liro/                    # 2K cRAW 与色彩管线纯内存钩子工程与链接脚本
 ├── prebuilt/                # 预编译好的相机端共享库 (libzve10plugin.so / libzve10plugin-en.so)
-├── src/                     # 插件源码与生成字体
+├── src/                     # 核心纯逻辑、HAL (`hal/`)、界面模块 (`ui/`) 与生成字体
 ├── tests/                   # 单元测试
 ├── third_party/
 │   ├── camtool/             # Sony-ZVE-10-Camtool USB 调试工具 (Git Submodule)
 │   ├── lvgl/                # LVGL v9.2.2 界面库 (Git Submodule)
 │   └── pmca/                # Sony-PMCA-RE USB 认证层依赖 (Git Submodule)
-├── tools/                   # 滤镜训练/打包、字库生成、ABI 校验、部署与标定图工具
+├── tools/                   # 滤镜训练/打包、WB 遥测、字库生成、ABI 校验、部署与标定图工具
 │   ├── calibration_target_1920x1080.png  # 96 色块色彩标定靶图 (1920x1080)
 │   ├── DSC09999.JPG                      # 相机相册可回放标准 EXIF 标定图 (6000x3376)
 │   ├── lens_chart_3840x2160_16x9.png     # 16:9 4K 镜头锐度/畸变检测图
 │   └── lens_chart_4500x3000_3x2.png      # 3:2 全画幅镜头锐度/畸变检测图
 ├── AGENTS.md                # AI Agent 入口与安全守则
+├── DESIGN.md                # ZV-E10 屏幕 UI/UX 设计规范（640×480 / RGBA4444）
 ├── CMakeLists.txt
 ├── LICENSE
 ├── THIRD_PARTY_LICENSES.md  # 第三方开源组件版权与许可声明
 ├── lv_conf.h
 ├── README.md
-└── README.en.md
+├── README.en.md
+└── README.vi.md
 ```
 
 </details>
@@ -300,7 +307,7 @@ ZVE10-Plugin/
 | [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | 索尼快门音频编码、示例 WAV 音效及电影色彩管线与滤镜实现研究参考 |
 | [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | `MIT` | ZV-E10 屏幕叠加层绘制与按键触控框架基础 |
 | [dino2048/ZV-E10-5GHz-WiFi-Unlock](https://github.com/dino2048/ZV-E10-5GHz-WiFi-Unlock) | `MIT` | 一代 ZV-E10 原生 5GHz Wi-Fi 频段与信道解锁参考 |
-| [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | ZV-E10 原厂主菜单与 Fn 菜单全界面触控 (`MTF2`)、超采 / 10-bit 4:2:2 与高码率 (`HdComp0` / `Cine422` / `BitrateBoost` → `zvp_hires.h/.c`) 及 3:2 片门 (`OpenGate32` → `zvp_opengate.h/.c`) 逆向研究与补丁参考 |
+| [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | ZV-E10 原厂主菜单与 Fn 菜单全界面触控 (`MTF2`)、超采 / 10-bit 4:2:2 与高码率 (`HdComp0` / `Cine422` / `BitrateBoost` → `zvp_hires.h/.c`) 及 Mode 10 全幅合并采样 (`OpenGate32` → `zvp_opengate.h/.c`) 逆向研究与补丁参考 |
 | [nolan2628/Sony-ZVE-10-Camtool](https://github.com/nolan2628/Sony-ZVE-10-Camtool) | `See repo` | ZV-E10 USB 调试、文件推送与重启通道（内置为 `third_party/camtool` 子模块） |
 | [ma1co/Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE) | `MIT` | Sony USB MSC/Senser 握手与服务认证底层库（内置为 `third_party/pmca` 子模块） |
 | [lvgl/lvgl](https://github.com/lvgl/lvgl) | `MIT` | 驱动相机屏幕悬浮菜单的轻量级图形界面库 |

@@ -28,6 +28,12 @@ extern "C" {
 #define ZVP_CRAW_DBG_SIZE           0x00001000u /* 4 KiB 扩展调试观测区 */
 #define ZVP_CRAW_DBG_MAGIC          0x5A564442u /* "ZVDB" */
 
+/* 独立跨核 USB 消费序号隔离区 (Linux 只写、RTOS 只 DCIMVAC+读，处于隔离 128B Cacheline) */
+#define ZVP_CRAW_USB_EXT_OFF        0x0F80u
+#define ZVP_CRAW_USB_EXT_VMA        (ZVP_CRAW_DBG_VMA + ZVP_CRAW_USB_EXT_OFF)
+#define ZVP_CRAW_USB_EXT_PA         (ZVP_CRAW_DBG_PA  + ZVP_CRAW_USB_EXT_OFF)
+#define ZVP_CRAW_USB_EXT_MAGIC      0x55534252u /* "USBR" */
+
 #define ZVP_CRAW_SHM_MAGIC          0x5A564352u /* "ZVCR" */
 #define ZVP_CRAW_SHM_VERSION        1u
 
@@ -381,6 +387,8 @@ typedef struct zvp_craw_dbg {
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(zvp_craw_shm_t) <= ZVP_CRAW_SHM_REGION_SIZE,
                "zvp_craw_shm_t exceeds 256-byte SHM region");
+_Static_assert(sizeof(zvp_craw_dbg_t) <= ZVP_CRAW_USB_EXT_OFF,
+               "zvp_craw_dbg_t overlaps USB_EXT isolated cacheline");
 _Static_assert(sizeof(zvp_craw_dbg_t) <= ZVP_CRAW_DBG_SIZE,
                "zvp_craw_dbg_t exceeds 4KB DBG region");
 #endif

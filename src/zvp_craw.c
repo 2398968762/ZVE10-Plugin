@@ -213,7 +213,7 @@ void zvp_craw_init(zvp_craw_ctx_t *ctx, const zvp_craw_platform_ops_t *ops) {
     ctx->wav_fh = -1;
     ctx->initialized = true;
     set_status(ctx, 0, ZVP_TR("未开启 (安全旁路)", "OFF (Safe Bypass)", "Tắt (chế độ an toàn)"));
-    craw_logf(ctx, "[craw_boot] build=v33");
+    craw_logf(ctx, "[craw_boot] build=v34");
 }
 
 int zvp_craw_alloc_pool(zvp_craw_ctx_t *ctx) {
@@ -609,10 +609,18 @@ int zvp_craw_set_mode(zvp_craw_ctx_t *ctx, zvp_craw_liro_mode_t mode) {
         if (irc != 0) return irc;
     } else if (ctx->ops.phys_write) {
         if (ctx->pool_allocated && ctx->block_count > 0u) {
+            ctx->shm_snap.ring_base_pa = ctx->blocks[0].paddr;
+            ctx->shm_snap.ring_total_bytes = ctx->blocks[0].size;
             ctx->shm_snap.frame_stride = ctx->frame_bytes;
             ctx->shm_snap.slot_count = ctx->total_slots;
+            (void)ctx->ops.phys_write(ZVP_CRAW_SHM_PA + offsetof(zvp_craw_shm_t, ring_base_pa),
+                                      &ctx->shm_snap.ring_base_pa, sizeof(uint32_t));
+            (void)ctx->ops.phys_write(ZVP_CRAW_SHM_PA + offsetof(zvp_craw_shm_t, ring_total_bytes),
+                                      &ctx->shm_snap.ring_total_bytes, sizeof(uint32_t));
             (void)ctx->ops.phys_write(ZVP_CRAW_SHM_PA + offsetof(zvp_craw_shm_t, frame_stride),
-                                      &ctx->shm_snap.frame_stride, sizeof(uint32_t) * 2u);
+                                      &ctx->shm_snap.frame_stride, sizeof(uint32_t));
+            (void)ctx->ops.phys_write(ZVP_CRAW_SHM_PA + offsetof(zvp_craw_shm_t, slot_count),
+                                      &ctx->shm_snap.slot_count, sizeof(uint32_t));
         }
         uint32_t m = (uint32_t)mode;
         craw_logf(ctx, "[craw] set_mode: write SHM mode=%u stride=0x%x slots=%u",
@@ -1106,6 +1114,11 @@ int zvp_craw_drainer_step(zvp_craw_ctx_t *ctx) {
     }
     ctx->shm_snap = shm;
 
+    if (ctx->usb_stream_active) {
+        /* USB 3.2 实流通道接管消费，保持 SD 卡零 I/O 无竞争 */
+        return 0;
+    }
+
     if (ctx->mode == ZVP_CRAW_LIRO_RAW_W0) {
         if (shm.rec_state != 0u) {
             ctx->diag_rec_ticks++;
@@ -1115,6 +1128,9 @@ int zvp_craw_drainer_step(zvp_craw_ctx_t *ctx) {
                        (ctx->diag_rec_ticks % 125u) == 15u) {
                 craw_log_w0_diag(ctx, &shm, "tick");
             }
+            ctx->diag_last_rec_state = shm.rec_state;
+            /* v34: 录像期间零 SD I/O，等停录回到待机态后再将 RAM Burst 帧集中落盘 */
+            return 0;
         } else if (ctx->diag_last_rec_state != 0u) {
             craw_log_w0_diag(ctx, &shm, "stop");
             ctx->diag_rec_ticks = 0u;
@@ -1123,8 +1139,9 @@ int zvp_craw_drainer_step(zvp_craw_ctx_t *ctx) {
     ctx->diag_last_rec_state = shm.rec_state;
 
     if (!ctx->rec_clip_open) {
-        if ((ctx->mode != ZVP_CRAW_LIRO_ARM_2K && ctx->mode != ZVP_CRAW_LIRO_RAW_W0) ||
-            shm.rec_state == 0u ||
+        bool allow_arm2k = (ctx->mode == ZVP_CRAW_LIRO_ARM_2K && shm.rec_state != 0u);
+        bool allow_raww0 = (ctx->mode == ZVP_CRAW_LIRO_RAW_W0 && shm.rec_state == 0u);
+        if ((!allow_arm2k && !allow_raww0) ||
             shm.ring_base_pa == 0u || shm.slot_count <= 1u || shm.frame_stride == 0u ||
             shm.write_seq == shm.read_seq) {
             return 0;
@@ -1163,8 +1180,10 @@ int zvp_craw_drainer_step(zvp_craw_ctx_t *ctx) {
         }
 
         int wfh = -1;
-        if (ctx->ops.fsys_open_direct(wav_path, &wfh) != 0 || wfh < 0) {
-            wfh = -1;
+        if (ctx->mode != ZVP_CRAW_LIRO_RAW_W0) {
+            if (ctx->ops.fsys_open_direct(wav_path, &wfh) != 0 || wfh < 0) {
+                wfh = -1;
+            }
         }
         craw_logf(ctx, "[craw] rec clip open %s (w=%u h=%u stride=0x%x slots=%u wfh=%d)",
                   raw_path, (unsigned)ctx->width, (unsigned)ctx->height,

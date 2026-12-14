@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 从 Windows 系统字体自动生成 ZV-E10 UI 专用精简 LVGL v9.2 4bpp 中文字体 C 文件。
-自动扫描 src/*.c 与 include/*.h 中的所有字符，保证运行时零缺字方框。
+自动递归扫描 src/**/*.c、src/**/*.h 与 include/*.h 中的所有字符，保证运行时零缺字方框。
 """
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ import glob
 import math
 import os
 import unicodedata
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 FONT_CANDIDATES = [
+    r"C:\Windows\Fonts\msyhbd.ttc",
     r"C:\Windows\Fonts\msyh.ttc",
     r"C:\Windows\Fonts\msyh.ttf",
     r"C:\Windows\Fonts\simhei.ttf",
@@ -50,11 +51,12 @@ def collect_codepoints(root: str, en_only: bool = False) -> list[int]:
             cps.add(ord(ch))
 
     patterns = [
-        os.path.join(root, "src", "*.c"),
-        os.path.join(root, "include", "*.h"),
+        os.path.join(root, "src", "**", "*.c"),
+        os.path.join(root, "src", "**", "*.h"),
+        os.path.join(root, "include", "**", "*.h"),
     ]
     for pat in patterns:
-        for path in glob.glob(pat):
+        for path in glob.glob(pat, recursive=True):
             base = os.path.basename(path)
             if base.startswith("zvp_font_"):
                 continue
@@ -199,69 +201,99 @@ def _star_polygon(cx: float, cy: float, r_outer: float, r_inner: float) -> list[
     return pts
 
 
-def draw_lut_icon_16(idx: int) -> Image.Image:
-    img = Image.new("L", (64, 64), 0)
+def draw_lut_icon_20(idx: int) -> Image.Image:
+    """绘制 20x20 4bpp 灰度语义摄影图标 (80x80 4x 超采样后 LANCZOS 下采样)."""
+    img = Image.new("L", (80, 80), 0)
     d = ImageDraw.Draw(img)
     if idx == 0:
-        # 强度：三阶递增柱
-        d.rounded_rectangle((10, 36, 20, 54), radius=3, fill=255)
-        d.rounded_rectangle((27, 23, 37, 54), radius=3, fill=255)
-        d.rounded_rectangle((44, 10, 54, 54), radius=3, fill=255)
+        # 强度：双圆重叠混合（左实心满白 + 右半透中灰 53%）
+        layer_r = Image.new("L", (80, 80), 0)
+        ImageDraw.Draw(layer_r).ellipse((30, 20, 70, 60), fill=136)
+        layer_l = Image.new("L", (80, 80), 0)
+        ImageDraw.Draw(layer_l).ellipse((10, 20, 50, 60), fill=255)
+        img = ImageChops.lighter(layer_r, layer_l)
     elif idx == 1:
-        # 对比：经典半实心半空心圆
-        d.pieslice((8, 8, 56, 56), start=90, end=270, fill=255)
-        d.ellipse((8, 8, 56, 56), outline=255, width=6)
+        # 对比：经典左实心白 + 右空心圆
+        d.pieslice((12, 12, 68, 68), start=90, end=270, fill=255)
+        d.ellipse((12, 12, 68, 68), outline=255, width=6)
     elif idx == 2:
-        # 高光：太阳圆心 + 8向光芒
-        d.ellipse((21, 21, 43, 43), fill=255)
-        for k in range(8):
-            ang = k * math.pi / 4.0
-            x0 = 32 + 16.5 * math.cos(ang)
-            y0 = 32 + 16.5 * math.sin(ang)
-            x1 = 32 + 26.5 * math.cos(ang)
-            y1 = 32 + 26.5 * math.sin(ang)
-            d.line([(x0, y0), (x1, y1)], fill=255, width=5)
+        # 高光：圆环上半实心亮白 + 顶部柔和辉光短线
+        d.ellipse((19, 24, 61, 66), outline=136, width=6)
+        d.pieslice((19, 24, 61, 66), start=180, end=360, fill=255)
+        d.line([(40, 7), (40, 16)], fill=255, width=6)
+        d.line([(20, 14), (25, 21)], fill=187, width=5)
+        d.line([(60, 14), (55, 21)], fill=187, width=5)
     elif idx == 3:
-        # 阴影：外圆 + 右下半45度斜线暗部
-        hatch = Image.new("L", (64, 64), 0)
-        hd = ImageDraw.Draw(hatch)
-        for c in range(56, 120, 12):
-            hd.line([(8, c - 8), (c - 8, 8)], fill=255, width=5)
-        mask = Image.new("L", (64, 64), 0)
-        md = ImageDraw.Draw(mask)
-        md.pieslice((10, 10, 54, 54), start=315, end=135, fill=255)
-        img.paste(hatch, (0, 0), mask)
-        d.ellipse((8, 8, 56, 56), outline=255, width=6)
+        # 阴影：圆环下半暗灰填充 + 底部月牙加粗轮廓
+        d.ellipse((19, 16, 61, 58), outline=204, width=6)
+        d.pieslice((19, 16, 61, 58), start=0, end=180, fill=119)
+        d.arc((12, 16, 68, 68), start=15, end=165, fill=255, width=7)
     elif idx == 4:
-        # 褪色：黑阶抬升曲线
-        d.line([(10, 10), (10, 54), (54, 54)], fill=255, width=5, joint="curve")
-        d.line([(10, 39), (26, 33), (53, 12)], fill=255, width=5, joint="curve")
-        d.ellipse((5, 34, 15, 44), fill=255)
+        # 褪色：三道由白到淡灰的竖阶渐隐色块 (100% / 53% / 27%)
+        d.rectangle((12, 16, 27, 64), fill=255)
+        d.rectangle((32, 16, 47, 64), fill=136)
+        d.rectangle((52, 16, 67, 64), fill=68)
     elif idx == 5:
-        # 饱和：品字形三环交叠色轮
-        for cx, cy in ((32, 21), (21, 41), (43, 41)):
-            d.ellipse((cx - 13, cy - 13, cx + 13, cy + 13), outline=255, width=5)
+        # 饱和：经典实心水滴 + 左侧反光月牙
+        # 下半圆形 (cx=40, cy=50, r=23) + 上方光滑三角衔接至顶点 (40, 10)
+        d.polygon([(40, 10), (19, 41), (61, 41)], fill=255)
+        d.ellipse((17, 27, 63, 73), fill=255)
+        # 左侧内部擦出镂空反光月牙
+        d.arc((24, 30, 48, 62), start=125, end=230, fill=0, width=6)
     elif idx == 6:
-        # 锐度：空心等腰三角形
-        d.line([(32, 10), (54, 53), (10, 53), (32, 10)], fill=255, width=6, joint="curve")
+        # 锐度：左半实心白 + 右半空心的锐利等腰三角形
+        d.polygon([(40, 12), (40, 66), (12, 66)], fill=255)
+        d.line([(40, 12), (68, 66), (12, 66), (40, 12)], fill=255, width=6)
     elif idx == 7:
         # 重置：逆时针环形复位箭头
-        d.arc((10, 10, 54, 54), start=210, end=135, fill=255, width=6)
-        d.polygon([(7, 29), (12, 11), (26, 22)], fill=255)
+        d.arc((12, 12, 68, 68), start=210, end=135, fill=255, width=7)
+        d.polygon([(9, 36), (15, 14), (33, 28)], fill=255)
     elif idx == 8:
-        # 颗粒：交错有机胶片微粒点阵
-        for cx, cy, r in ((16, 16, 6), (48, 16, 6), (32, 32, 7), (16, 48, 6), (48, 48, 6),
-                          (32, 12, 4), (12, 32, 4), (52, 32, 4), (32, 52, 4)):
-            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+        # 颗粒：6 颗非对称错落的大/中/小胶片银盐微粒
+        for cx, cy, r, val in (
+            (21.0, 22.0, 8.0, 255),
+            (54.0, 17.5, 5.0, 153),
+            (41.0, 39.0, 9.5, 221),
+            (64.0, 45.0, 6.2, 136),
+            (19.0, 57.5, 5.5, 153),
+            (45.0, 64.0, 7.5, 255),
+        ):
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=val)
     elif idx == 9:
-        # 黑柔：中心柔光核 + 四向散射光晕弧
-        d.ellipse((21, 21, 43, 43), fill=255)
-        for ang_start in (15, 105, 195, 285):
-            d.arc((9, 9, 55, 55), start=ang_start, end=ang_start + 60, fill=255, width=5)
+        # 黑柔：中心实心亮核 + 外圈柔和弥散光晕环 (4bpp 多级灰度 Bloom)
+        l_outer = Image.new("L", (80, 80), 0)
+        ImageDraw.Draw(l_outer).ellipse((9, 9, 71, 71), fill=51)
+        l_mid = Image.new("L", (80, 80), 0)
+        ImageDraw.Draw(l_mid).ellipse((18, 18, 62, 62), fill=102)
+        l_core = Image.new("L", (80, 80), 0)
+        ImageDraw.Draw(l_core).ellipse((28, 28, 52, 52), fill=255)
+        img = ImageChops.lighter(l_outer, ImageChops.lighter(l_mid, l_core))
     elif idx == 10:
-        # 收藏：U+E00A 实心正五角星 (16x16)
-        d.polygon(_star_polygon(32.0, 34.0, 25.0, 10.5), fill=255)
-    return img.resize((16, 16), Image.Resampling.LANCZOS)
+        # 收藏：U+E00A 实心正五角星 (20x20)
+        d.polygon(_star_polygon(40.0, 42.0, 31.0, 13.0), fill=255)
+    elif idx == 11:
+        # WB-AB：U+E00B
+        d.rounded_rectangle((30, 10, 50, 52), radius=10, outline=255, width=6)
+        d.ellipse((22, 42, 58, 72), outline=255, width=6)
+        d.ellipse((30, 50, 50, 65), fill=255)
+        d.line([(40, 25), (40, 52)], fill=255, width=6)
+        d.line([(55, 20), (67, 20)], fill=255, width=5)
+        d.line([(55, 32), (65, 32)], fill=255, width=5)
+    elif idx == 12:
+        # WB-GM：U+E00C
+        d.ellipse((15, 15, 65, 65), outline=255, width=6)
+        d.line([(40, 10), (40, 70)], fill=255, width=5)
+        d.line([(10, 40), (70, 40)], fill=255, width=5)
+        d.ellipse((30, 30, 50, 50), fill=255)
+    elif idx == 13:
+        # 阴影分离色调：U+E00D
+        d.rounded_rectangle((12, 12, 68, 68), radius=7, outline=255, width=6)
+        d.polygon([(15, 17), (15, 65), (63, 65)], fill=255)
+    elif idx == 14:
+        # 高光分离色调：U+E00E
+        d.rounded_rectangle((12, 12, 68, 68), radius=7, outline=255, width=6)
+        d.polygon([(17, 15), (65, 15), (65, 63)], fill=255)
+    return img.resize((20, 20), Image.Resampling.LANCZOS)
 
 
 def draw_lut_top_icon_20(idx: int) -> Image.Image:
@@ -288,8 +320,8 @@ def draw_lut_top_icon_20(idx: int) -> Image.Image:
 def append_lut_icons_c(out_path: str) -> None:
     bitmap_bytes: list[int] = []
     glyph_entries: list[tuple[int, int]] = []
-    for idx in range(11):
-        img = draw_lut_icon_16(idx)
+    for idx in range(15):
+        img = draw_lut_icon_20(idx)
         px = img.tobytes()
         nibbles = [min(15, (b + 8) // 17) for b in px]
         if len(nibbles) & 1:
@@ -311,7 +343,7 @@ def append_lut_icons_c(out_path: str) -> None:
         top_bitmap.extend(packed)
 
     with open(out_path, "a", encoding="utf-8", newline="\n") as f:
-        f.write("\n/* 内嵌 11 个 16x16 4bpp 抗锯齿 LUT 摄影微调图标 (U+E000..U+E00A) */\n")
+        f.write("\n/* 内嵌 15 个 20x20 4bpp 灰度抗锯齿 LUT 摄影微调图标 (U+E000..U+E00E) */\n")
         f.write("static LV_ATTRIBUTE_LARGE_CONST const uint8_t lut_icon_bitmap[] = {\n")
         for i in range(0, len(bitmap_bytes), 16):
             chunk = ", ".join(f"0x{b:02x}" for b in bitmap_bytes[i:i + 16])
@@ -321,12 +353,12 @@ def append_lut_icons_c(out_path: str) -> None:
         f.write("    {.bitmap_index = 0, .adv_w = 0, .box_w = 0, .box_h = 0, .ofs_x = 0, .ofs_y = 0},\n")
         for cp, b_idx in glyph_entries:
             f.write(
-                f"    {{.bitmap_index = {b_idx}, .adv_w = 256, .box_w = 16, .box_h = 16, .ofs_x = 0, .ofs_y = 0}}, /* U+{cp:04X} */\n"
+                f"    {{.bitmap_index = {b_idx}, .adv_w = 320, .box_w = 20, .box_h = 20, .ofs_x = 0, .ofs_y = 0}}, /* U+{cp:04X} */\n"
             )
         f.write("};\n\n")
         f.write("static const lv_font_fmt_txt_cmap_t lut_icon_cmaps[] = {\n")
         f.write("    {\n")
-        f.write("        .range_start = 0xE000, .range_length = 11, .glyph_id_start = 1,\n")
+        f.write("        .range_start = 0xE000, .range_length = 15, .glyph_id_start = 1,\n")
         f.write("        .unicode_list = NULL, .glyph_id_ofs_list = NULL, .list_length = 0,\n")
         f.write("        .type = LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY\n")
         f.write("    },\n")
@@ -345,7 +377,7 @@ def append_lut_icons_c(out_path: str) -> None:
         f.write("const lv_font_t zvp_font_lut_icons = {\n")
         f.write("    .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,\n")
         f.write("    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,\n")
-        f.write("    .line_height = 16,\n")
+        f.write("    .line_height = 20,\n")
         f.write("    .base_line = 0,\n")
         f.write("    .subpx = LV_FONT_SUBPX_NONE,\n")
         f.write("    .underline_position = -1,\n")
@@ -415,14 +447,33 @@ def generate_vietnamese(root: str, font_path: str) -> None:
             append_lut_icons_c(path)
 
 
+def refresh_icons_in_file(out_path: str) -> None:
+    with open(out_path, "r", encoding="utf-8") as f:
+        content = f.read()
+    marker = "\n/* 内嵌"
+    pos = content.find(marker)
+    if pos < 0:
+        raise RuntimeError(f"未在 {out_path} 中找到内嵌图标段标记")
+    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(content[:pos] + "\n")
+    append_lut_icons_c(out_path)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--vi-font", metavar="TTF",
         help="Generate only the Vietnamese fonts from Barlow Semi Condensed Regular",
     )
+    parser.add_argument(
+        "--refresh-icons-in", metavar="C_FILE",
+        help="Only refresh embedded LUT icons at the bottom of an existing font C file",
+    )
     args = parser.parse_args()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if args.refresh_icons_in:
+        refresh_icons_in_file(args.refresh_icons_in)
+        return
     if args.vi_font:
         generate_vietnamese(root, args.vi_font)
         return

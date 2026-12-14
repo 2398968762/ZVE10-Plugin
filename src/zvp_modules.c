@@ -1,0 +1,756 @@
+#include "zvp_module.h"
+#include "zvp_runtime.h"
+
+/* ============================================================================
+ * 统一模块生命周期注册表 k_modules[] (zvp_module_t)
+ * ========================================================================== */
+
+static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
+{
+    if (!rt->plugin_active || zvp_runtime_is_power_quiescing() ||
+        !rt->boot_evaluated || !rt->lut.bundle_ready) {
+        return;
+    }
+
+    bool lut_expected = (rt->lut.active_sel > 0u) || !zvp_palette_is_neutral(&rt->palette);
+    if (!lut_expected) {
+        rt->lut_resume_pending = false;
+        rt->lut_resume_retry_left = 0u;
+        if (rt->lut.hook_installed &&
+            (rt->last_lut_probe_ms == 0u || now < rt->last_lut_probe_ms ||
+             (now - rt->last_lut_probe_ms) >= 500u)) {
+            rt->last_lut_probe_ms = now;
+            bool intact = true;
+            (void)zvp_lut_probe_kernel_intact(&rt->lut, &intact);
+        }
+        return;
+    }
+
+    bool need_restore = rt->lut_resume_pending;
+    if (!need_restore &&
+        (rt->last_lut_probe_ms == 0u || now < rt->last_lut_probe_ms ||
+         (now - rt->last_lut_probe_ms) >= 500u)) {
+        rt->last_lut_probe_ms = now;
+        bool intact = true;
+        if (zvp_lut_probe_kernel_intact(&rt->lut, &intact) == 0 && !intact) {
+            need_restore = true;
+        }
+    }
+
+    if (need_restore) {
+        if (rt->last_lut_restore_ms != 0u && now >= rt->last_lut_restore_ms &&
+            (now - rt->last_lut_restore_ms) < 400u) {
+            return;
+        }
+        rt->last_lut_restore_ms = now;
+        bool was_resume_ev = rt->lut_resume_pending;
+
+        int rc = 0;
+        if (!zvp_palette_is_neutral(&rt->palette)) {
+            if (rt->lut.active_sel > 0u && rt->lut.active_sel < rt->lut.num_slots &&
+                rt->lut.grain[rt->lut.active_sel] > 0u) {
+                rt->lut.applied_grain = 0xFFu;
+            } else {
+                rt->lut.applied_grain = 0u;
+            }
+            rc = zvp_runtime_sync_palette(now, true);
+        } else {
+            rc = zvp_lut_force_refresh(&rt->lut);
+        }
+
+        bool kernel_ok = rt->lut.hook_installed && (rt->lut.last_apply_rc == 0);
+        if (kernel_ok) {
+            rt->lut_resume_pending = false;
+            if (rt->lut.last_preview.rc == 0) {
+                rt->lut_resume_retry_left = 0u;
+            } else if (rt->lut_resume_retry_left == 0u) {
+                rt->lut_resume_retry_left = 8u;
+            }
+            zvp_logf("[lut] %s自愈恢复 slot=%u (%s) pal=%d hook=%d preview=%d",
+                     was_resume_ev ? "唤醒" : "巡检",
+                     (unsigned)rt->lut.active_sel,
+                     rt->lut.look_names[rt->lut.active_sel],
+                     !zvp_palette_is_neutral(&rt->palette) ? 1 : 0,
+                     rt->lut.hook_installed ? 1 : 0,
+                     rt->lut.last_preview.rc);
+        } else {
+            static uint64_t s_last_lut_rst_err_ms = 0u;
+            if (s_last_lut_rst_err_ms == 0u || now < s_last_lut_rst_err_ms ||
+                (now - s_last_lut_rst_err_ms) >= 2000u) {
+                s_last_lut_rst_err_ms = now;
+                zvp_logf("[lut] %s恢复失败 slot=%u rc=%d apply=%d hook_rc=%d",
+                         was_resume_ev ? "唤醒" : "巡检",
+                         (unsigned)rt->lut.active_sel, rc,
+                         rt->lut.last_apply_rc, rt->lut.last_hook_rc);
+            }
+            if (rt->lut_resume_retry_left > 0u) {
+                rt->lut_resume_retry_left--;
+                if (rt->lut_resume_retry_left == 0u) {
+                    rt->lut_resume_pending = false;
+                }
+            } else {
+                rt->lut_resume_pending = false;
+            }
+        }
+        return;
+    }
+
+    if (rt->lut_resume_retry_left > 0u &&
+        (rt->last_lut_restore_ms == 0u || now < rt->last_lut_restore_ms ||
+         (now - rt->last_lut_restore_ms) >= 400u)) {
+        rt->last_lut_restore_ms = now;
+        if (zvp_lut_refresh_preview_only(&rt->lut) == 0) {
+            rt->lut_resume_retry_left = 0u;
+        } else {
+            rt->lut_resume_retry_left--;
+        }
+    }
+}
+
+#if ZVP_FEAT_CRAW
+static int mod_craw_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_craw_platform_ops_t cops;
+    zvp_bridge_init_craw_ops(&cops);
+    zvp_craw_init(&rt->craw, &cops);
+    zvp_usb_rec_init(&rt->usb_rec, cops.log_msg);
+    zvp_usb_rec_attach_craw(&rt->usb_rec, &rt->craw);
+    zvp_usb_host_probe_init(&rt->usb_host_probe);
+    return 0;
+}
+
+static bool mod_craw_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+    if (rt->craw.liro_installed &&
+        (rt->ui.active_page == ZVP_PAGE_2K_CRAW || rt->craw.mode != ZVP_CRAW_LIRO_BYPASS)) {
+        uint32_t prev_rdc = rt->craw.shm_snap.rdc_calls;
+        uint32_t prev_dfe = rt->craw.shm_snap.dfe_rdc_calls + rt->craw.shm_snap.dfe_main_calls;
+        uint32_t prev_aif = rt->craw.shm_snap.aif_calls;
+        uint32_t prev_wr  = rt->craw.shm_snap.write_seq;
+        if (zvp_craw_poll_telemetry(&rt->craw, now_ms) == 0 && rt->ui.built &&
+            rt->ui.active_page == ZVP_PAGE_2K_CRAW &&
+            (rt->craw.shm_snap.rdc_calls != prev_rdc ||
+             (rt->craw.shm_snap.dfe_rdc_calls + rt->craw.shm_snap.dfe_main_calls) != prev_dfe ||
+             rt->craw.shm_snap.aif_calls != prev_aif ||
+             rt->craw.shm_snap.write_seq != prev_wr)) {
+            if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        }
+    }
+    (void)zvp_usb_rec_poll(&rt->usb_rec, now_ms, rt->craw.total_slots, rt->craw.frame_bytes);
+    return false;
+}
+
+static bool mod_craw_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return rt->craw.liro_installed &&
+           (rt->ui.active_page == ZVP_PAGE_2K_CRAW || rt->craw.mode != ZVP_CRAW_LIRO_BYPASS);
+}
+
+static int mod_craw_reset_factory(zvp_runtime_t *rt)
+{
+    int rc = zvp_craw_shutdown(&rt->craw);
+    zvp_usb_rec_shutdown(&rt->usb_rec);
+    return rc;
+}
+
+static void mod_craw_shutdown(zvp_runtime_t *rt)
+{
+    (void)zvp_craw_shutdown(&rt->craw);
+    zvp_usb_rec_shutdown(&rt->usb_rec);
+}
+
+static const zvp_module_t k_mod_craw = {
+    .name             = "craw",
+    .init             = mod_craw_init,
+    .tick             = mod_craw_tick,
+    .needs_fast_tick  = mod_craw_needs_fast_tick,
+    .reset_factory    = mod_craw_reset_factory,
+    .shutdown         = mod_craw_shutdown,
+};
+#endif
+
+static int mod_hires_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_hires_platform_ops_t hops;
+    zvp_bridge_init_hires_ops(&hops);
+    zvp_hires_init(&rt->hires, &hops);
+    return 0;
+}
+
+static int mod_hires_reset_factory(zvp_runtime_t *rt)
+{
+    int rc = zvp_hires_shutdown(&rt->hires);
+    zvp_hires_uninstall_writer_hook(&rt->hires);
+    return rc;
+}
+
+static void mod_hires_shutdown(zvp_runtime_t *rt)
+{
+    (void)zvp_hires_shutdown(&rt->hires);
+    zvp_hires_uninstall_writer_hook(&rt->hires);
+}
+
+static const zvp_module_t k_mod_hires = {
+    .name          = "hires",
+    .init          = mod_hires_init,
+    .reset_factory = mod_hires_reset_factory,
+    .shutdown      = mod_hires_shutdown,
+};
+
+static int mod_opengate_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_opengate_platform_ops_t ogops;
+    zvp_bridge_init_opengate_ops(&ogops);
+    zvp_opengate_init(&rt->opengate, &ogops);
+    return 0;
+}
+
+static int mod_opengate_reset_factory(zvp_runtime_t *rt)
+{
+    return zvp_opengate_shutdown(&rt->opengate);
+}
+
+static void mod_opengate_shutdown(zvp_runtime_t *rt)
+{
+    (void)zvp_opengate_shutdown(&rt->opengate);
+}
+
+static const zvp_module_t k_mod_opengate = {
+    .name          = "opengate",
+    .init          = mod_opengate_init,
+    .reset_factory = mod_opengate_reset_factory,
+    .shutdown      = mod_opengate_shutdown,
+};
+
+#if ZVP_FEAT_SAFETY_SHUTTER
+static int mod_safety_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_safety_platform_ops_t sops;
+    zvp_bridge_init_safety_ops(&sops);
+    zvp_safety_init(&rt->safety, &sops);
+    return 0;
+}
+
+static bool mod_safety_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                            bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    static uint32_t s_boot_lens_last_ms = 0u;
+    static uint32_t s_boot_lens_tries = 0u;
+    if (rt->safety.initialized && !rt->safety.has_electronic_lens &&
+        s_boot_lens_tries < 4u && now_ms >= 15000u &&
+        (s_boot_lens_last_ms == 0u || (now_ms - s_boot_lens_last_ms) >= 3000u)) {
+        s_boot_lens_last_ms = (uint32_t)now_ms;
+        s_boot_lens_tries++;
+        (void)zvp_safety_poll_lens(&rt->safety);
+    }
+    if (rt->safety.initialized &&
+        (rt->safety.preset == ZVP_SAFETY_PRESET_AUTO_LENS ||
+         (rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_SAFETY_SHUTTER))) {
+        if (rt->last_safety_poll_ms == 0u || now_ms < rt->last_safety_poll_ms ||
+            (now_ms - rt->last_safety_poll_ms) >= 250u) {
+            rt->last_safety_poll_ms = now_ms;
+            if (zvp_safety_poll_lens(&rt->safety) && rt->ui.built &&
+                rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_SAFETY_SHUTTER) {
+                if (out_need_ui_refresh) *out_need_ui_refresh = true;
+            }
+        }
+    }
+    if (rt->safety_toast_until_ms != 0u && now_ms >= rt->safety_toast_until_ms) {
+        rt->safety_toast_until_ms = 0u;
+        if (rt->ui.built) {
+            zvp_ui_show_safety_toast(&rt->ui, rt);
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+        }
+    }
+    return false;
+}
+
+static bool mod_safety_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return rt->safety_toast_until_ms != 0u;
+}
+
+static int mod_safety_reset_factory(zvp_runtime_t *rt)
+{
+    zvp_safety_platform_ops_t saved_ops = rt->safety.ops;
+    int rc = zvp_safety_shutdown(&rt->safety);
+    zvp_safety_init(&rt->safety, &saved_ops);
+    rt->safety_toast_until_ms = 0u;
+    return rc;
+}
+
+static void mod_safety_shutdown(zvp_runtime_t *rt)
+{
+    (void)zvp_safety_shutdown(&rt->safety);
+}
+
+static const zvp_module_t k_mod_safety = {
+    .name            = "safety",
+    .init            = mod_safety_init,
+    .tick            = mod_safety_tick,
+    .needs_fast_tick = mod_safety_needs_fast_tick,
+    .reset_factory   = mod_safety_reset_factory,
+    .shutdown        = mod_safety_shutdown,
+};
+#endif
+
+#if ZVP_FEAT_FOCUS_BRACKET
+static int mod_fb_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_fb_platform_ops_t fbops;
+    zvp_bridge_init_fb_ops(&fbops);
+    zvp_fb_init(&rt->fb, &fbops);
+    return 0;
+}
+
+static bool mod_fb_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                        bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    if (!rt->fb.initialized) {
+        return false;
+    }
+    if (zvp_fb_is_running(&rt->fb)) {
+        zvp_fb_state_t prev_st = rt->fb.state;
+        uint16_t prev_done = rt->fb.shots_done;
+        zvp_fb_tick(&rt->fb, now_ms);
+        if ((rt->fb.state != prev_st || rt->fb.shots_done != prev_done) && rt->ui.built) {
+            if (out_need_ui_refresh) *out_need_ui_refresh = true;
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+        }
+    } else if (rt->fb.preset_add_pending) {
+        if (rt->last_fb_poll_ms == 0u || now_ms < rt->last_fb_poll_ms ||
+            (now_ms - rt->last_fb_poll_ms) >= 60u) {
+            rt->last_fb_poll_ms = now_ms;
+            int pr = zvp_fb_preset_poll_pending(&rt->fb, now_ms);
+            if (pr != 0 && rt->ui.built) {
+                if (out_need_ui_refresh) *out_need_ui_refresh = true;
+                if (out_need_overlay_sync) *out_need_overlay_sync = true;
+            }
+        }
+    } else if (rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_FOCUS_BRACKET) {
+        if (rt->last_fb_poll_ms == 0u || now_ms < rt->last_fb_poll_ms ||
+            (now_ms - rt->last_fb_poll_ms) >= 350u) {
+            rt->last_fb_poll_ms = now_ms;
+            if (zvp_fb_poll_lens(&rt->fb, now_ms) && rt->ui.built) {
+                if (out_need_ui_refresh) *out_need_ui_refresh = true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool mod_fb_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return zvp_fb_is_running(&rt->fb);
+}
+
+static void mod_fb_power_quiesce(zvp_runtime_t *rt)
+{
+    if (zvp_fb_is_running(&rt->fb)) {
+        (void)zvp_fb_stop(&rt->fb, false, ZVP_FB_ERR_NONE);
+    }
+}
+
+static int mod_fb_reset_factory(zvp_runtime_t *rt)
+{
+    zvp_fb_platform_ops_t saved_ops = rt->fb.ops;
+    (void)zvp_fb_stop(&rt->fb, false, ZVP_FB_ERR_NONE);
+    zvp_runtime_set_virtual_shutter(false, false);
+    zvp_fb_init(&rt->fb, &saved_ops);
+    return 0;
+}
+
+static const zvp_module_t k_mod_fb = {
+    .name             = "focus_bracket",
+    .init             = mod_fb_init,
+    .tick             = mod_fb_tick,
+    .needs_fast_tick  = mod_fb_needs_fast_tick,
+    .on_power_quiesce = mod_fb_power_quiesce,
+    .reset_factory    = mod_fb_reset_factory,
+};
+#endif
+
+static int mod_wifi_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_wifi5g_platform_ops_t wops;
+    zvp_bridge_init_platform(&wops, NULL);
+    zvp_wifi5g_init(&rt->wifi, &wops);
+    return 0;
+}
+
+static bool mod_wifi_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)now_ms;
+    (void)out_need_overlay_sync;
+    zvp_wifi5g_state_t prev_st = rt->wifi.state;
+    zvp_wifi5g_poll(&rt->wifi);
+    if (rt->wifi.state != prev_st && rt->ui.built && out_need_ui_refresh) {
+        *out_need_ui_refresh = true;
+    }
+    return false;
+}
+
+static bool mod_wifi_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return rt->wifi.enabled &&
+           (rt->wifi.state == ZVP_PATCH_WAIT_NETSVC || !rt->wifi.net_patched || !rt->wifi.caution_patched);
+}
+
+static const zvp_module_t k_mod_wifi = {
+    .name            = "wifi5g",
+    .init            = mod_wifi_init,
+    .tick            = mod_wifi_tick,
+    .needs_fast_tick = mod_wifi_needs_fast_tick,
+};
+
+static int mod_recovery_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_recovery_init(&rt->rec);
+    zvp_recovery_set_full_reset_cb(&rt->rec, zvp_runtime_full_reset_cb, rt);
+    return 0;
+}
+
+static bool mod_recovery_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                              bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+    zvp_recovery_phase_t prev_rec = rt->rec.phase;
+    zvp_recovery_tick(&rt->rec, now_ms);
+    if (rt->rec.phase != prev_rec && rt->ui.built && out_need_ui_refresh) {
+        *out_need_ui_refresh = true;
+    }
+    return false;
+}
+
+static bool mod_recovery_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return rt->rec.phase == ZVP_REC_ARMED;
+}
+
+static const zvp_module_t k_mod_recovery = {
+    .name            = "recovery",
+    .init            = mod_recovery_init,
+    .tick            = mod_recovery_tick,
+    .needs_fast_tick = mod_recovery_needs_fast_tick,
+};
+
+static int mod_sound_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_sound_init(&rt->sound);
+    return 0;
+}
+
+static bool mod_sound_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return rt->sound_resume_armed;
+}
+
+static int mod_sound_reset_factory(zvp_runtime_t *rt)
+{
+    rt->sound_resume_armed = false;
+    rt->sound_resume_urgent = false;
+    rt->sound_resume_reason_mask = 0u;
+    rt->shutter_sound_enabled = false;
+    rt->mini_widget_enabled = false;
+    rt->last_shutter_trig_ms = 0u;
+    zvp_shutter_burst_init(&rt->shutter_burst);
+    zvp_sound_reset(&rt->sound);
+    return 0;
+}
+
+static const zvp_module_t k_mod_sound = {
+    .name            = "sound",
+    .init            = mod_sound_init,
+    .needs_fast_tick = mod_sound_needs_fast_tick,
+    .reset_factory   = mod_sound_reset_factory,
+};
+
+static int mod_aspect_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_aspect_init(&rt->aspect);
+    return 0;
+}
+
+static int mod_aspect_reset_factory(zvp_runtime_t *rt)
+{
+    zvp_aspect_reset_defaults(&rt->aspect);
+    rt->aspect_hw_dirty = true;
+    return 0;
+}
+
+static const zvp_module_t k_mod_aspect = {
+    .name          = "aspect",
+    .init          = mod_aspect_init,
+    .reset_factory = mod_aspect_reset_factory,
+};
+
+static int mod_lut_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_lut_platform_ops_t lops;
+    zvp_bridge_init_lut_ops(&lops);
+    zvp_lut_init(&rt->lut, &lops);
+    zvp_palette_init(&rt->palette);
+    return 0;
+}
+
+static int mod_lut_boot_activate(zvp_runtime_t *rt)
+{
+    int lut_boot_rc = zvp_lut_boot_activate(&rt->lut);
+    rt->lut_last_nonzero_sel = (rt->lut.active_sel > 0u) ? rt->lut.active_sel : 1u;
+    rt->pal_last_base_sel = rt->lut.active_sel;
+    if (rt->lut.active_sel > 0u && rt->lut.last_preview.rc != 0) {
+        rt->lut_resume_retry_left = 8u;
+    }
+    zvp_logf("[lut] boot activate rc=%d slots=%u active_sel=%u hook=%d preview=%d",
+             lut_boot_rc, (unsigned)rt->lut.num_slots,
+             (unsigned)rt->lut.active_sel,
+             rt->lut.hook_installed ? 1 : 0,
+             rt->lut.last_preview.rc);
+    return lut_boot_rc;
+}
+
+static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                         bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_ui_refresh;
+    (void)out_need_overlay_sync;
+    process_lut_resume_and_watchdog(rt, now_ms);
+
+    if (!zvp_runtime_is_power_quiescing()) {
+        if (rt->lut.cfg_dirty && !rt->lut.fine_editing &&
+            rt->lut_cfg_dirty_ms != 0u && now_ms >= rt->lut_cfg_dirty_ms &&
+            (now_ms - rt->lut_cfg_dirty_ms) >= 600u) {
+            rt->lut_cfg_dirty_ms = 0u;
+            (void)zvp_lut_flush_pending_cfg(&rt->lut);
+        }
+        if (rt->pal_prefs_dirty_ms != 0u && !rt->palette.dragging &&
+            now_ms >= rt->pal_prefs_dirty_ms &&
+            (now_ms - rt->pal_prefs_dirty_ms) >= 600u) {
+            rt->pal_prefs_dirty_ms = 0u;
+            zvp_runtime_save_prefs();
+        }
+    }
+
+    uint64_t lut_t0 = zvp_monotonic_ms();
+    int sync_rc = zvp_runtime_sync_palette(lut_t0, false);
+    if (rt->palette.dragging) {
+        uint64_t lut_dt = zvp_monotonic_ms() - lut_t0;
+        rt->ui.pal_drag_anim_cnt++;
+        if (lut_dt > 0u || sync_rc != 0) {
+            rt->ui.pal_drag_sync_cnt++;
+        }
+        if ((uint32_t)lut_dt > rt->ui.pal_drag_max_lut_ms) {
+            rt->ui.pal_drag_max_lut_ms = (uint32_t)lut_dt;
+        }
+    }
+    return false;
+}
+
+static bool mod_lut_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return rt->lut.cfg_dirty || rt->pal_prefs_dirty_ms != 0u;
+}
+
+static void mod_lut_resume(zvp_runtime_t *rt, const char *reason)
+{
+    (void)reason;
+    if (rt->lut.active_sel > 0u || !zvp_palette_is_neutral(&rt->palette)) {
+        rt->lut_resume_pending = true;
+        rt->lut_resume_retry_left = 8u;
+        rt->last_lut_probe_ms = 0u;
+    }
+}
+
+static int mod_lut_reset_factory(zvp_runtime_t *rt)
+{
+    rt->lut_cfg_dirty_ms = 0u;
+    rt->lut_resume_pending = false;
+    rt->lut_resume_retry_left = 0u;
+    rt->last_lut_probe_ms = 0u;
+    rt->last_lut_restore_ms = 0u;
+    rt->pal_prefs_dirty_ms = 0u;
+    zvp_palette_init(&rt->palette);
+    rt->pal_last_base_sel = 0u;
+    rt->lut_last_nonzero_sel = 1u;
+    return zvp_lut_full_reset(&rt->lut);
+}
+
+static const zvp_module_t k_mod_lut = {
+    .name            = "lut",
+    .init            = mod_lut_init,
+    .boot_activate   = mod_lut_boot_activate,
+    .tick            = mod_lut_tick,
+    .needs_fast_tick = mod_lut_needs_fast_tick,
+    .on_resume       = mod_lut_resume,
+    .reset_factory   = mod_lut_reset_factory,
+};
+
+static int mod_color_cal_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_color_cal_platform_ops_t ccops;
+    zvp_bridge_init_color_cal_ops(&ccops);
+    zvp_color_cal_init(&rt->color_cal, &ccops);
+    return 0;
+}
+
+static int mod_color_cal_boot_activate(zvp_runtime_t *rt)
+{
+    int cal_boot_rc = zvp_color_cal_boot_activate(&rt->color_cal);
+    zvp_logf("[cal] boot activate rc=%d cap=%d en=%d bright=%s(hw=%d) preset=%u src=%u patched=%d",
+             cal_boot_rc,
+             rt->color_cal.factory_captured ? 1 : 0,
+             rt->color_cal.enabled ? 1 : 0,
+             zvp_cal_bright_label(rt->color_cal.active_bright, true),
+             rt->color_cal.has_hw_bright ? 1 : 0,
+             (unsigned)rt->color_cal.preset_idx,
+             (unsigned)rt->color_cal.src_active_count,
+             rt->color_cal.src_patched ? 1 : 0);
+    return cal_boot_rc;
+}
+
+static bool mod_color_cal_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                               bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_ui_refresh;
+    (void)out_need_overlay_sync;
+    if (zvp_runtime_is_power_quiescing()) {
+        return false;
+    }
+    uint32_t prev_cal_reapply = rt->color_cal.reapply_count;
+    bool prev_hw_br = rt->color_cal.has_hw_bright;
+    uint8_t prev_br_lv = rt->color_cal.active_bright;
+    zvp_color_cal_tick(&rt->color_cal, now_ms);
+    if ((!prev_hw_br && rt->color_cal.has_hw_bright) ||
+        (rt->color_cal.has_hw_bright && prev_br_lv != rt->color_cal.active_bright)) {
+        zvp_logf("[cal] 延迟同步原生亮度 -> %s (lvl=%u en=%d)",
+                 zvp_cal_bright_label(rt->color_cal.active_bright, true),
+                 (unsigned)rt->color_cal.active_bright,
+                 rt->color_cal.enabled ? 1 : 0);
+    }
+    if (rt->color_cal.reapply_count != prev_cal_reapply) {
+        zvp_logf("[cal] 延迟就绪补刷完成 (#%u src=%u patched=%d)",
+                 (unsigned)rt->color_cal.reapply_count,
+                 (unsigned)rt->color_cal.src_active_count,
+                 rt->color_cal.src_patched ? 1 : 0);
+    }
+    return false;
+}
+
+static bool mod_color_cal_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return zvp_color_cal_needs_fast_tick(&rt->color_cal);
+}
+
+static void mod_color_cal_resume(zvp_runtime_t *rt, const char *reason)
+{
+    if (zvp_color_cal_verify_once(&rt->color_cal) > 0) {
+        zvp_logf("[cal] 休眠/息屏唤醒(%s)检测到重置，已重刷源模板 (#%u src=%u)",
+                 reason ? reason : "?",
+                 (unsigned)rt->color_cal.reapply_count,
+                 (unsigned)rt->color_cal.src_active_count);
+    }
+}
+
+static int mod_color_cal_reset_factory(zvp_runtime_t *rt)
+{
+    return zvp_color_cal_shutdown_reset(&rt->color_cal, true);
+}
+
+static void mod_color_cal_shutdown(zvp_runtime_t *rt)
+{
+    (void)zvp_color_cal_shutdown_reset(&rt->color_cal, false);
+}
+
+static const zvp_module_t k_mod_color_cal = {
+    .name            = "color_cal",
+    .init            = mod_color_cal_init,
+    .boot_activate   = mod_color_cal_boot_activate,
+    .tick            = mod_color_cal_tick,
+    .needs_fast_tick = mod_color_cal_needs_fast_tick,
+    .on_resume       = mod_color_cal_resume,
+    .reset_factory   = mod_color_cal_reset_factory,
+    .shutdown        = mod_color_cal_shutdown,
+};
+
+static int mod_input_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    zvp_input_init(&rt->input, c1_code);
+    return 0;
+}
+
+static bool mod_input_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return zvp_input_has_active_overlay(&rt->input) ||
+           rt->input.c1_is_down || rt->input.fn_is_down || rt->input.del_is_down;
+}
+
+static int mod_input_reset_factory(zvp_runtime_t *rt)
+{
+    zvp_input_set_c1_mode(&rt->input, ZVP_C1_MODE_SHORT_EXCLUSIVE);
+    zvp_input_set_zoom_map(&rt->input, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_STOCK);
+    zvp_input_set_safety_hotkey(&rt->input, 0u);
+    int zoom_rc = zvp_runtime_sync_zoom_backup();
+    zvp_input_set_auto_flip(&rt->input, true);
+    rt->native_menu_touch_enabled = false;
+    zvp_menu_touch_uninstall();
+    return zoom_rc;
+}
+
+static const zvp_module_t k_mod_input = {
+    .name            = "input",
+    .init            = mod_input_init,
+    .needs_fast_tick = mod_input_needs_fast_tick,
+    .reset_factory   = mod_input_reset_factory,
+};
+
+static const zvp_module_t *const k_modules[] = {
+#if ZVP_FEAT_CRAW
+    &k_mod_craw,
+#endif
+    &k_mod_hires,
+    &k_mod_opengate,
+#if ZVP_FEAT_SAFETY_SHUTTER
+    &k_mod_safety,
+#endif
+#if ZVP_FEAT_FOCUS_BRACKET
+    &k_mod_fb,
+#endif
+    &k_mod_wifi,
+    &k_mod_recovery,
+    &k_mod_sound,
+    &k_mod_aspect,
+    &k_mod_lut,
+    &k_mod_color_cal,
+    &k_mod_input,
+};
+
+const zvp_module_t *const *zvp_modules_get(size_t *out_count)
+{
+    if (out_count) {
+        *out_count = sizeof(k_modules) / sizeof(k_modules[0]);
+    }
+    return k_modules;
+}

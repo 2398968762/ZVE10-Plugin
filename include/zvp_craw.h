@@ -98,6 +98,7 @@ typedef struct zvp_craw_ctx {
     zvp_craw_platform_ops_t ops;
 
     /* 连续录像后台排空状态机 */
+    volatile bool usb_stream_active; /* USB 3.2 外录接管消费环时暂停 SD 卡排空 */
     bool drainer_running;
     volatile bool drainer_stop;
     uint64_t drainer_tid;

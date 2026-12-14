@@ -8,6 +8,27 @@ static inline void mem_barrier(void) {
     __asm__ volatile ("dmb" ::: "memory");
 }
 
+static inline void dcache_clean_mva(const volatile void *p) {
+    __asm__ volatile ("mcr p15, 0, %0, c7, c10, 1\n\tdsb\n\t" :: "r"(p) : "memory");
+}
+
+static inline void dcache_inv_mva(const volatile void *p) {
+    __asm__ volatile ("mcr p15, 0, %0, c7, c6, 1\n\tdsb\n\t" :: "r"(p) : "memory");
+}
+
+static inline uint32_t liro_read_rseq(const zvp_craw_shm_t *s) {
+    uint32_t r = s->read_seq;
+    const volatile uint32_t *ext = (const volatile uint32_t *)ZVP_CRAW_USB_EXT_VMA;
+    dcache_inv_mva(ext);
+    if (ext[1] == ZVP_CRAW_USB_EXT_MAGIC) {
+        uint32_t er = ext[0];
+        if (er <= s->write_seq && er > r) {
+            r = er;
+        }
+    }
+    return r;
+}
+
 static void copy_mmio32(volatile uint32_t *dst, uint32_t mmio_va, uint32_t words) {
     const volatile uint32_t *src = (const volatile uint32_t *)mmio_va;
     for (uint32_t i = 0; i < words; ++i) {
@@ -150,38 +171,58 @@ static void snap_aif_bus(volatile uint32_t *dst);
 static void snap_rdcw0_hw(volatile uint32_t *dst);
 
 static void snap_head0_regs(volatile uint32_t dst[24]) {
-    copy_mmio32(dst, 0xF3000400u, 22u);
-    dst[22] = *(const volatile uint32_t *)0xF3000458u;
-    dst[23] = *(const volatile uint32_t *)0xF3000478u;
+    for (uint32_t i = 0u; i < 24u; ++i) {
+        dst[i] = 0u;
+    }
+    if ((*(const volatile uint32_t *)0xF3000000u & 0x40u) != 0u) {
+        dst[0] = *(const volatile uint32_t *)0xF3000400u;
+        dst[2] = *(const volatile uint32_t *)0xF3000408u;
+        dst[3] = *(const volatile uint32_t *)0xF300040Cu;
+        dst[4] = *(const volatile uint32_t *)0xF3000410u;
+        dst[6] = *(const volatile uint32_t *)0xF3000418u;
+        dst[8] = *(const volatile uint32_t *)0xF3000420u;
+        dst[23] = *(const volatile uint32_t *)0xF3000478u;
+    }
 }
 
 static void snap_dcv_hw(zvp_craw_dbg_t *d) {
-    d->dcv_hw_rec_arm[0]  = *(const volatile uint32_t *)0xF3000E00u;
-    d->dcv_hw_rec_arm[1]  = *(const volatile uint32_t *)0xF3000E10u;
-    d->dcv_hw_rec_arm[2]  = *(const volatile uint32_t *)0xF3000E30u;
-    d->dcv_hw_rec_arm[3]  = *(const volatile uint32_t *)0xF3000E34u;
-    d->dcv_hw_rec_arm[4]  = *(const volatile uint32_t *)0xF3000E4Cu;
-    d->dcv_hw_rec_arm[5]  = *(const volatile uint32_t *)0xF3000F00u;
-    d->dcv_hw_rec_arm[6]  = *(const volatile uint32_t *)0xF3000F10u;
-    d->dcv_hw_rec_arm[7]  = *(const volatile uint32_t *)0xF3000F40u;
-    d->dcv_hw_rec_arm[8]  = *(const volatile uint32_t *)0xF3013000u;
-    d->dcv_hw_rec_arm[9]  = *(const volatile uint32_t *)0xF3013080u;
-    d->dcv_hw_rec_arm[10] = *(const volatile uint32_t *)0xF3000148u;
-    d->dcv_hw_rec_arm[11] = *(const volatile uint32_t *)0xF300014Cu;
-    d->dcv_hw_rec_arm[12] = *(const volatile uint32_t *)0xF30001A8u;
-    d->dcv_hw_rec_arm[13] = *(const volatile uint32_t *)0xF30001D8u;
-    d->dcv_hw_rec_arm[14] = *(const volatile uint32_t *)0xF3000F08u;
-    d->dcv_hw_rec_arm[15] = *(const volatile uint32_t *)0xF3000F20u;
-    d->dcv_hw_rec_fregs[0] = *(const volatile uint32_t *)0xF3000F28u;
-    d->dcv_hw_rec_fregs[1] = *(const volatile uint32_t *)0xF3000F2Cu;
-    d->dcv_hw_rec_fregs[2] = *(const volatile uint32_t *)0xF3000F30u;
-    d->dcv_hw_rec_fregs[3] = *(const volatile uint32_t *)0xF3000F34u;
-    d->dcv_hw_rec_fregs[4] = *(const volatile uint32_t *)0xF3000F38u;
-    d->dcv_hw_rec_fregs[5] = *(const volatile uint32_t *)0xF3000F3Cu;
+    for (uint32_t i = 0u; i < 16u; ++i) {
+        d->dcv_hw_rec_arm[i] = 0u;
+    }
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        d->dcv_hw_rec_fregs[i] = 0u;
+    }
+    uint32_t top0 = *(const volatile uint32_t *)0xF3000000u;
+    uint32_t r148 = *(const volatile uint32_t *)0xF3000148u;
+    uint32_t r14c = *(const volatile uint32_t *)0xF300014Cu;
+    d->dcv_hw_rec_arm[10] = r148;
+    d->dcv_hw_rec_arm[11] = r14c;
+    d->dcv_e2c = 0u;
+    d->dcv_e3c = 0u;
+    if ((top0 & 0x400u) != 0u) {
+        uint32_t e00 = *(const volatile uint32_t *)0xF3000E00u;
+        d->dcv_hw_rec_arm[0] = e00;
+        if (e00 != 0u) {
+            d->dcv_hw_rec_arm[1] = *(const volatile uint32_t *)0xF3000E10u;
+            d->dcv_hw_rec_arm[2] = *(const volatile uint32_t *)0xF3000E30u;
+            d->dcv_hw_rec_arm[3] = *(const volatile uint32_t *)0xF3000E34u;
+            d->dcv_hw_rec_arm[4] = *(const volatile uint32_t *)0xF3000E4Cu;
+            if (r148 != 0u || r14c != 0u) {
+                uint32_t f00 = *(const volatile uint32_t *)0xF3000F00u;
+                uint32_t c00 = *(const volatile uint32_t *)0xF3013000u;
+                d->dcv_hw_rec_arm[5] = f00;
+                d->dcv_hw_rec_arm[8] = c00;
+                if (f00 != 0u) {
+                    d->dcv_hw_rec_arm[6] = *(const volatile uint32_t *)0xF3000F10u;
+                    d->dcv_hw_rec_arm[7] = *(const volatile uint32_t *)0xF3000F40u;
+                }
+                if (c00 != 0u) {
+                    d->dcv_hw_rec_arm[9] = *(const volatile uint32_t *)0xF3013080u;
+                }
+            }
+        }
+    }
     d->dcv_hw_rec_fregs[6] = *(const volatile uint32_t *)0xF3000904u;
-    d->dcv_hw_rec_fregs[7] = *(const volatile uint32_t *)0xF3000980u;
-    d->dcv_e2c = *(const volatile uint32_t *)0xF3000E2Cu;
-    d->dcv_e3c = *(const volatile uint32_t *)0xF3000E3Cu;
     d->rdc_10018 = *(const volatile uint32_t *)0xF3010018u;
 }
 
@@ -193,110 +234,186 @@ static void w0_diag_refresh(zvp_craw_dbg_t *d) {
     snap_dcv_hw(d);
 }
 
-/* 仅保活 HEAD0 W0 输出支路（不写入 TOP0 0x408，不触碰 CamDcv 与 Rdc） */
-static void w0_ensure_head_only(void) {
-    uint32_t h40c = *(const volatile uint32_t *)0xF300040Cu;
-    if (h40c == 0u || h40c == 3u) {
-        *(volatile uint32_t *)0xF300040Cu = 1u;
-    }
-    if ((*(const volatile uint32_t *)0xF3000408u & 1u) != 0u) {
-        *(volatile uint32_t *)0xF3000408u &= ~1u;
-    }
-    if ((*(const volatile uint32_t *)0xF3000478u & 1u) == 0u) {
-        *(volatile uint32_t *)0xF3000478u |= 1u;
-    }
-    mem_barrier();
+/* 实机 --mode spy Still (still_spy_v34.bin) 已证实：工作中的 W0 在拍照触发时
+ * E10=0 / F10=0 / F40=0 / 13000=0，且录像下 13000=1 / 13080=1 供视频管线使用；
+ * 强清 0xF3013080=0 或置 E10=1/F10=1 会在 rec_state=1 约 0.3s 锁死视频流并触发重启，故保持旁路不写 CamDcv。 */
+static void w0_ensure_camdcv_active(uint32_t w, uint32_t h) {
+    (void)w;
+    (void)h;
 }
 
-/* 放行 CamDcv W0 裁剪与输出路由（在 RdcW0 旁路与 W0 DMA 已就绪后调用） */
-static void w0_ensure_dcv_open(void) {
-    if (*(const volatile uint32_t *)0xF3013000u == 0u) {
-        *(volatile uint32_t *)0xF3013000u = 1u;
+/* 读取 DEV0 白名单控制寄存器 (来自 0x645BA508 固件表, 共 32 项) */
+static void snap_dev0_regs(volatile uint32_t *d16, volatile uint32_t *d8a,
+                           volatile uint32_t *d8b) {
+    static const uint16_t offs[32] = {
+        0xC20u, 0xC28u, 0xC2Cu, 0xC38u, 0xC3Cu, 0xC30u, 0xC34u, 0xC40u,
+        0xC44u, 0xC48u, 0xC4Cu, 0xC50u, 0xC54u, 0xC58u, 0xC5Cu, 0xC60u,
+        0xC64u, 0xC74u, 0xC04u, 0xC08u, 0xC80u, 0xC8Cu, 0xC90u, 0xC94u,
+        0xC98u, 0xC9Cu, 0xCA0u, 0xCA4u, 0xCA8u, 0xC88u, 0xCE0u, 0xCE4u
+    };
+    for (uint32_t i = 0u; i < 16u; ++i) {
+        d16[i] = *(const volatile uint32_t *)(0xF3000000u + (uint32_t)offs[i]);
     }
-    if (*(const volatile uint32_t *)0xF3000E00u == 0u) {
-        *(volatile uint32_t *)0xF3000E00u = 1u;
-    }
-    if (*(const volatile uint32_t *)0xF3000F00u == 0u) {
-        *(volatile uint32_t *)0xF3000F00u = 1u;
-    }
-    uint32_t need_e_trig = 0u;
-    uint32_t need_f_trig = 0u;
-    if (*(const volatile uint32_t *)0xF3000E30u != 0u) {
-        *(volatile uint32_t *)0xF3000E30u = 0u;
-        need_e_trig = 1u;
-    }
-    uint32_t e_win = *(const volatile uint32_t *)0xF3000E2Cu;
-    if (e_win == 0u) {
-        e_win = *(const volatile uint32_t *)0xF3000E3Cu;
-    }
-    if (*(const volatile uint32_t *)0xF3000E34u == 0u && e_win != 0u) {
-        *(volatile uint32_t *)0xF3000E34u = e_win;
-        need_e_trig = 1u;
-    }
-    if (*(const volatile uint32_t *)0xF3013080u != 0u) {
-        *(volatile uint32_t *)0xF3013080u = 0u;
-        need_f_trig = 1u;
-    }
-    if (*(const volatile uint32_t *)0xF3000E4Cu == 0u) {
-        *(volatile uint32_t *)0xF3000E4Cu = 1u;
-        need_e_trig = 1u;
-    }
-    if (*(const volatile uint32_t *)0xF3000F40u == 0u) {
-        *(volatile uint32_t *)0xF3000F40u = 1u;
-        need_f_trig = 1u;
-    }
-    mem_barrier();
-    if ((need_e_trig != 0u || need_f_trig != 0u) &&
-        (*(const volatile uint32_t *)0xF3000E10u & 1u) == 0u) {
-        *(volatile uint32_t *)0xF3000E10u = 1u;
-        mem_barrier();
-    }
-    if ((need_e_trig != 0u || need_f_trig != 0u) && *(const volatile uint32_t *)0xF3000F2Cu != 0u &&
-        (*(const volatile uint32_t *)0xF3000F10u & 1u) == 0u) {
-        *(volatile uint32_t *)0xF3000F10u = 1u;
-        mem_barrier();
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        d8a[i] = *(const volatile uint32_t *)(0xF3000000u + (uint32_t)offs[16u + i]);
+        d8b[i] = *(const volatile uint32_t *)(0xF3000000u + (uint32_t)offs[24u + i]);
     }
 }
 
-/* 保持 RdcTop 使能与 RdcW0 旁路通畅（避免干扰 W1） */
-static void w0_ensure_rdc_bypass(void) {
-    uint32_t rdc118 = *(const volatile uint32_t *)0xF3010118u;
-    uint32_t rdc178 = *(const volatile uint32_t *)0xF3010178u;
-    if ((rdc178 & 0x200u) == 0u ||
-        (rdc118 & 0x200u) == 0u ||
-        (rdc178 & 0x38u) != 0u ||
-        (rdc118 & 0x38u) != 0u ||
-        *(const volatile uint32_t *)0xF3010000u == 0u ||
-        *(const volatile uint32_t *)0xF3010018u == 0u ||
-        *(const volatile uint32_t *)0xF301000Cu != 0u ||
-        *(const volatile uint32_t *)0xF3010404u == 0u ||
-        *(const volatile uint32_t *)0xF3010504u == 0u ||
-        *(const volatile uint32_t *)0xF3010600u == 0u ||
-        *(const volatile uint32_t *)0xF3010004u == 0u) {
-        /* 仅当 W1 未启用压缩且 W1 Rdc 旁路未显式置位时，预先设为旁路以防开启 RdcTop 后拦截 W1 */
-        if (*(const volatile uint32_t *)0xF3010010u == 0u &&
-            *(const volatile uint32_t *)0xF3010704u == 0u) {
-            *(volatile uint32_t *)0xF3010704u = 1u;
-            *(volatile uint32_t *)0xF301011Cu = 0x40u;
-            *(volatile uint32_t *)0xF301017Cu = 0x40u;
+/* 对标 still_spy_v34.bin (W0 真实通路 0x400)、0x63D0DD72(mode=1)、RdcW0::slot[7](case=5 旁路) 与 slot[4]：
+ * 注意 0xF3010404/504/600 为低有效使能位（1=复位停用，0=解除复位运行）！
+ * 启用 0x400 通路需 TOP0|=0x18、clk118/178|=0x08、ORIG_RDCW0_S7(case,w,h) 置 000C=1，
+ * 并置 0xF3010404=0 (解除 0x400 复位)、504=1、600=1，最后脉冲 0xF3010004 (0->1) 锁存 Rdc 双缓冲！
+ * SHM->flags 高位开关 (仅在变化或未就绪时触发一次，严防 200Hz 重配):
+ *   bit16 (0x10000): 仅触发 W0 port3 TOP0 位 0x08 (绝不写 0x10 W1!)
+ *   bit17 (0x20000): 切换 DEV0_mux=0x20000 & DEV0_crop=0xC0004 对标 Still
+ *   bit18 (0x40000): 改用 RdcW0 case 2 (0x400=0 cRAW) 验证 W0 DMA 是否启动 */
+static uint32_t g_w0_last_test_flags = 0xFFFFFFFFu;
+
+static void w0_ensure_rdc_raw_active(uint32_t w, uint32_t h) {
+    uint32_t test_flags = SHM->flags & 0xFFFF0000u;
+    uint32_t cfg_mode = (test_flags >> 24) & 7u;
+    if (cfg_mode < 1u || cfg_mode > 5u) {
+        cfg_mode = (test_flags & (1u << 18)) ? 1u
+                 : ((test_flags & (1u << 22)) ? 5u : 4u);
+    }
+    uint32_t need_w0_bit = (cfg_mode == 2u || cfg_mode == 5u) ? 0x08u
+                         : ((cfg_mode == 3u) ? 0x20u : 0x10u);
+    uint32_t expected_mux = (cfg_mode == 2u || cfg_mode == 5u) ? 1u
+                          : ((cfg_mode == 3u) ? 3u : 2u);
+
+    uint32_t top0 = *(const volatile uint32_t *)0xF3000000u;
+    uint32_t rdc178 = *(const volatile uint32_t *)0xF3000178u;
+    uint32_t clk118 = *(const volatile uint32_t *)0xF3000118u;
+    uint32_t trig = *(const volatile uint32_t *)0xF301000Cu;
+    {
+        zvp_craw_dbg_t *dw0 = DBG;
+        dw0->w0_at_en[0]  = *(const volatile uint32_t *)0xF2804114u;
+        dw0->w0_at_en[1]  = *(const volatile uint32_t *)0xF2804118u;
+        dw0->w0_at_en[2]  = *(const volatile uint32_t *)0xF2807064u;
+        dw0->w0_at_en[3]  = *(const volatile uint32_t *)0xF2807068u;
+        dw0->w0_at_en[4]  = *(const volatile uint32_t *)0xF3002008u;
+        dw0->w0_at_en[5]  = *(const volatile uint32_t *)0xF3002000u;
+        dw0->w0_at_en[6]  = *(const volatile uint32_t *)0xF2802030u;
+        dw0->w0_at_en[7]  = *(const volatile uint32_t *)0xF2802034u;
+        dw0->w0_at_en[8]  = *(const volatile uint32_t *)0xF2802040u;
+        dw0->w0_at_en[9]  = *(const volatile uint32_t *)0xF2802044u;
+        dw0->w0_at_en[10] = *(const volatile uint32_t *)0xF3000800u;
+        dw0->w0_at_en[11] = *(const volatile uint32_t *)0xF3000808u;
+        dw0->w0_at_en[12] = *(const volatile uint32_t *)0xF3000810u;
+        dw0->w0_at_en[13] = *(const volatile uint32_t *)0xF3000900u;
+        dw0->w0_at_en[14] = *(const volatile uint32_t *)0xF3000904u;
+        dw0->w0_at_en[15] = *(const volatile uint32_t *)0xF3000400u;
+        for (uint32_t wi = 0u; wi < 16u; ++wi) {
+            dw0->w0_at_en[16u + wi] = *(const volatile uint32_t *)(0xF30023A8u + wi * 4u);
+            dw0->w0_at_rdc[wi]      = *(const volatile uint32_t *)(0xF3002428u + wi * 4u);
         }
-        /* W1C 清除 RdcW0 (bit3..5=0x38) 压缩时钟并置 404/504/600=1 旁路，不触碰 W1 bit6 */
-        *(volatile uint32_t *)0xF3010404u = 1u;
-        *(volatile uint32_t *)0xF3010504u = 1u;
-        *(volatile uint32_t *)0xF3010600u = 1u;
-        *(volatile uint32_t *)0xF301011Cu = 0x38u;
-        *(volatile uint32_t *)0xF301017Cu = 0x38u;
-        *(volatile uint32_t *)0xF301000Cu = 0u;
-        /* 按原厂 0x63D0E0D6(Rdc, 1) 开启 RdcTop 主时钟 (0x200 W1S) 与使能 */
-        *(volatile uint32_t *)0xF3010178u = 0x200u;
-        *(volatile uint32_t *)0xF3010118u = 0x200u;
-        *(volatile uint32_t *)0xF3010018u = 1u;
-        *(volatile uint32_t *)0xF3010000u = 1u;
+        for (uint32_t wi = 0u; wi < 8u; ++wi) {
+            dw0->w0_at_rdc[16u + wi] = *(const volatile uint32_t *)(0xF3002380u + wi * 4u);
+            dw0->w0_at_rdc[24u + wi] = *(const volatile uint32_t *)(0xF3002400u + wi * 4u);
+        }
+    }
+    if ((top0 & 0x18u) != 0x18u) {
+        *(volatile uint32_t *)0xF3000008u = 0x18u;
+        *(volatile uint32_t *)0xF3000000u = 0x18u;
         mem_barrier();
+    }
+    if ((rdc178 & need_w0_bit) != need_w0_bit) {
+        *(volatile uint32_t *)0xF3000178u = need_w0_bit;
+        mem_barrier();
+    }
+    if ((clk118 & need_w0_bit) != need_w0_bit) {
+        *(volatile uint32_t *)0xF3000118u = need_w0_bit;
+        mem_barrier();
+    }
+    uint32_t block_muted = (cfg_mode == 2u || cfg_mode == 5u)
+                         ? (*(const volatile uint32_t *)0xF3010404u != 0u)
+                         : ((cfg_mode == 3u)
+                                ? (*(const volatile uint32_t *)0xF3010600u != 0u)
+                                : (*(const volatile uint32_t *)0xF3010504u != 0u));
+    if (trig != expected_mux || block_muted ||
+        (rdc178 & need_w0_bit) != need_w0_bit ||
+        (clk118 & need_w0_bit) != need_w0_bit ||
+        test_flags != g_w0_last_test_flags) {
+        uint32_t rw = (test_flags & (1u << 20)) ? 1996u : w;
+        uint32_t rh = (test_flags & (1u << 20)) ? 1122u : h;
+        uint32_t raw_cfg[5] = {cfg_mode, rw, rh, 0u, 0u};
+        uint32_t old_118 = *(const volatile uint32_t *)0xF3000118u;
+        uint32_t old_178 = *(const volatile uint32_t *)0xF3000178u;
+        ((void (*)(uint32_t, const uint32_t *))ZVP_AVCAM_ORIG_RDCW0_S7)(0x6413783Cu, raw_cfg);
+        /* 0x118/0x178 为 W1S 使能寄存器，0x11C/0x17C 为 W1C 清零寄存器；禁止回写 0x11C/0x17C 以免灭掉已开时钟 */
+        if (test_flags & (1u << 27)) {
+            *(volatile uint32_t *)0xF3000118u = old_118 | need_w0_bit;
+            *(volatile uint32_t *)0xF3000178u = old_178 | need_w0_bit;
+        } else {
+            *(volatile uint32_t *)0xF3000118u = (old_118 & ~0x38u) | need_w0_bit;
+            *(volatile uint32_t *)0xF3000178u = (old_178 & ~0x38u) | need_w0_bit;
+        }
+        if (cfg_mode == 2u || cfg_mode == 5u) {
+            *(volatile uint32_t *)0xF3010404u = 0u;
+        } else if (cfg_mode == 3u) {
+            *(volatile uint32_t *)0xF3010600u = 0u;
+        } else {
+            *(volatile uint32_t *)0xF3010504u = 0u;
+        }
+        mem_barrier();
+        /* 对标 RdcW0::slot[4] (0x63D0D98A): 脉冲 0xF3010004 (0->1) 锁存影子寄存器 */
         *(volatile uint32_t *)0xF3010004u = 0u;
         mem_barrier();
         *(volatile uint32_t *)0xF3010004u = 1u;
         mem_barrier();
+        if (test_flags & (1u << 17)) {
+            *(volatile uint32_t *)0xF3000C04u = 0x00020000u;
+            *(volatile uint32_t *)0xF3000C30u = 0x000C0004u;
+            mem_barrier();
+            if (test_flags & (1u << 28)) {
+                *(volatile uint32_t *)0xF3000C10u = 1u;
+                *(volatile uint32_t *)0xF3000D10u = 1u;
+                mem_barrier();
+            }
+        }
+        if (test_flags & (1u << 16)) {
+            *(volatile uint32_t *)0xF3000008u = 0x08u;
+            *(volatile uint32_t *)0xF3000000u = 0x08u;
+            mem_barrier();
+        }
+        if (test_flags & (1u << 19)) {
+            *(volatile uint32_t *)0xF2804114u = 0x400004F6u;
+            *(volatile uint32_t *)0xF2807064u = 0x400004F6u;
+            mem_barrier();
+        }
+        if (test_flags & ((1u << 20) | (1u << 21) | (1u << 23))) {
+            volatile uint32_t *w0 = (volatile uint32_t *)0xF3002380u;
+            uint32_t base_ctl = (test_flags & (1u << 21)) ? 0x802u : 0x2u;
+            w0[0x00u / 4u] = base_ctl;
+            if (test_flags & (1u << 23)) {
+                w0[0x08u / 4u] |= 1u;
+            }
+            w0[0x24u / 4u] = rw * 2u;
+            w0[0x2Cu / 4u] = (rh > 0u) ? (rh - 1u) : 0u;
+            mem_barrier();
+            w0[0x00u / 4u] = base_ctl | 1u;
+            mem_barrier();
+        }
+        {
+            zvp_craw_dbg_t *dw0 = DBG;
+            dw0->w0_after_rdc_valid = 1u;
+            dw0->w0_after_rdc[0] = *(const volatile uint32_t *)0xF301000Cu;
+            dw0->w0_after_rdc[1] = *(const volatile uint32_t *)0xF3010404u;
+            dw0->w0_after_rdc[2] = *(const volatile uint32_t *)0xF3010500u;
+            dw0->w0_after_rdc[3] = *(const volatile uint32_t *)0xF3010504u;
+            dw0->w0_after_rdc[4] = *(const volatile uint32_t *)0xF3010510u;
+            dw0->w0_after_rdc[5] = *(const volatile uint32_t *)0xF301054Cu;
+            dw0->w0_after_rdc[6] = *(const volatile uint32_t *)0xF3000118u;
+            dw0->w0_after_rdc[7] = *(const volatile uint32_t *)0xF3000178u;
+            dw0->w0_after_rdc[8] = *(const volatile uint32_t *)0xF3002380u;
+            dw0->w0_after_rdc[9] = *(const volatile uint32_t *)0xF3002384u;
+            dw0->w0_after_rdc[10] = *(const volatile uint32_t *)0xF3002388u;
+            dw0->w0_after_rdc[11] = *(const volatile uint32_t *)0xF30023A0u;
+            snap_rdcw0_hw(dw0->rdcw0_hw_rec_arm);
+            snap_cam_ctrl(dw0->cam_ctrl_rec);
+        }
+        g_w0_last_test_flags = test_flags;
     }
 }
 
@@ -304,72 +421,61 @@ static void w0_raw_disarm(zvp_craw_shm_t *s, zvp_craw_dbg_t *d) {
     if (d->dfe_ch_pa[3] == 0x5730u) {
         uint32_t active_stg = d->dfe_ch_pa[5];
         volatile uint32_t *w0 = (volatile uint32_t *)0xF3002380u;
-        /* 按“上游 -> 下游”对称逆序关闭：Stage 3 (HEAD0) -> Stage 4 (CamDcv若已开) -> Stage 2 (W0 DMA + Rdc + CamAif) */
-        if (active_stg >= 3u) {
-            *(volatile uint32_t *)0xF3000478u = d->w0_raw_backup[2];
-            *(volatile uint32_t *)0xF3000408u = d->w0_raw_backup[0];
-            *(volatile uint32_t *)0xF300040Cu = d->w0_raw_backup[1];
-            mem_barrier();
-        }
-        /* 仅当 Stage 4 确实按需开启过 CamDcv 时才还原其路由位与 E30/E34 裁剪窗 */
-        if (active_stg >= 4u) {
-            *(volatile uint32_t *)0xF3000E30u = d->dcv_bak_e30;
-            *(volatile uint32_t *)0xF3000E34u = d->dcv_bak_e34;
-            *(volatile uint32_t *)0xF3000F40u = d->dcv_raw_backup[9];
-            *(volatile uint32_t *)0xF3000E4Cu = d->dcv_raw_backup[7];
-            *(volatile uint32_t *)0xF3013080u = d->dcv_raw_backup[11];
-            mem_barrier();
-            if ((*(const volatile uint32_t *)0xF3000E10u & 1u) == 0u) {
-                *(volatile uint32_t *)0xF3000E10u = 1u;
-            }
-            if (*(const volatile uint32_t *)0xF3000F2Cu != 0u &&
-                (*(const volatile uint32_t *)0xF3000F10u & 1u) == 0u) {
-                *(volatile uint32_t *)0xF3000F10u = 1u;
-            }
-            *(volatile uint32_t *)0xF3000F00u = d->dcv_raw_backup[8];
-            *(volatile uint32_t *)0xF3013000u = d->dcv_raw_backup[10];
-            *(volatile uint32_t *)0xF3000E00u = d->dcv_raw_backup[6];
-            mem_barrier();
-        }
         if (active_stg >= 2u) {
+            uint32_t off_cfg[5] = {0u, 0u, 0u, 0u, 0u};
+            ((void (*)(uint32_t, const uint32_t *))ZVP_AVCAM_ORIG_RDCW0_S7)(0x6413783Cu, off_cfg);
+            mem_barrier();
             for (uint32_t i = 0u; i < 4096u; ++i) {
                 if ((w0[0x04u / 4u] & 0x80000000u) == 0u) break;
             }
             w0[0x00u / 4u] &= ~1u;
             mem_barrier();
-            if (d->rec_rdc_at_arm[4] == 0u && d->rec_rdc_at_arm[3] == 0u) {
-                *(volatile uint32_t *)0xF3010704u = 0u;
+            if ((*(const volatile uint32_t *)0xF3000000u & 0x400u) != 0u &&
+                *(const volatile uint32_t *)0xF3000E00u != 0u) {
+                uint32_t has_fclk = (*(const volatile uint32_t *)0xF3000148u != 0u ||
+                                     *(const volatile uint32_t *)0xF300014Cu != 0u) ? 1u : 0u;
+                uint32_t f_on = (has_fclk != 0u && *(const volatile uint32_t *)0xF3000F00u != 0u) ? 1u : 0u;
+                *(volatile uint32_t *)0xF3000E30u = d->dcv_bak_e30;
+                *(volatile uint32_t *)0xF3000E34u = d->dcv_bak_e34;
+                *(volatile uint32_t *)0xF3000E4Cu = d->dcv_raw_backup[7];
+                if (f_on != 0u) {
+                    *(volatile uint32_t *)0xF3000F40u = d->dcv_raw_backup[9];
+                }
+                mem_barrier();
+                *(volatile uint32_t *)0xF3000E10u = 1u;
+                if (f_on != 0u) {
+                    *(volatile uint32_t *)0xF3000F10u = 1u;
+                }
+                mem_barrier();
             }
             *(volatile uint32_t *)0xF3010600u = d->dcv_raw_backup[15];
             *(volatile uint32_t *)0xF3010504u = d->dcv_raw_backup[14];
             *(volatile uint32_t *)0xF3010404u = d->dcv_raw_backup[13];
             *(volatile uint32_t *)0xF301000Cu = d->w0_raw_backup[5];
-            *(volatile uint32_t *)0xF3010018u = d->w0_raw_backup[10];
-            *(volatile uint32_t *)0xF3010000u = d->w0_raw_backup[9];
-            *(volatile uint32_t *)0xF3010004u = d->dcv_raw_backup[12];
             if ((d->w0_raw_backup[7] & 0x38u) != 0u) {
-                *(volatile uint32_t *)0xF3010118u = (d->w0_raw_backup[7] & 0x38u);
+                *(volatile uint32_t *)0xF3000118u = (d->w0_raw_backup[7] & 0x38u);
+            } else {
+                *(volatile uint32_t *)0xF300011Cu = 0x38u;
             }
             if ((d->w0_raw_backup[8] & 0x38u) != 0u) {
-                *(volatile uint32_t *)0xF3010178u = (d->w0_raw_backup[8] & 0x38u);
+                *(volatile uint32_t *)0xF3000178u = (d->w0_raw_backup[8] & 0x38u);
+            } else {
+                *(volatile uint32_t *)0xF300017Cu = 0x38u;
             }
             if ((d->w0_raw_backup[7] & 0x200u) == 0u) {
-                *(volatile uint32_t *)0xF301011Cu = 0x200u;
+                *(volatile uint32_t *)0xF300011Cu = 0x200u;
             }
             if ((d->w0_raw_backup[8] & 0x200u) == 0u) {
-                *(volatile uint32_t *)0xF301017Cu = 0x200u;
+                *(volatile uint32_t *)0xF300017Cu = 0x200u;
             }
-            uint32_t top0_clr = 0u;
-            if ((d->w0_raw_backup[6] & 0x8u) == 0u) top0_clr |= 0x8u;
-            if ((d->dcv_raw_backup[0] & 0x400u) == 0u) top0_clr |= 0x400u;
-            if (top0_clr != 0u) {
-                *(volatile uint32_t *)0xF300000Cu = top0_clr;
-                *(volatile uint32_t *)0xF3000004u = top0_clr;
-            }
-            mem_barrier();
             ((void (*)(uint32_t))0x639E3979u)(3u); /* pbl_aif reset/close port 3 */
             *(volatile uint32_t *)0xF2804114u = d->w0_raw_backup[3];
             *(volatile uint32_t *)0xF2807064u = d->w0_raw_backup[4];
+            mem_barrier();
+            if ((d->w0_raw_backup[6] & 0x8u) == 0u) {
+                *(volatile uint32_t *)0xF300000Cu = 0x8u;
+                *(volatile uint32_t *)0xF3000004u = 0x8u;
+            }
             mem_barrier();
         }
         d->dfe_ch_pa[3] = 0u;
@@ -385,98 +491,23 @@ static void w0_raw_rec_service(zvp_craw_shm_t *s, zvp_craw_dbg_t *d, uint32_t al
         s->ring_base_pa == 0u || s->frame_stride == 0u || s->slot_count <= 1u) {
         return;
     }
+    if (d->rec_w0_state == 0u) {
+        d->rec_w0_state = 1u;
+    }
     volatile uint32_t *w0 = (volatile uint32_t *)0xF3002380u;
 
-    /* 优先以 CamDcv 实流裁剪窗 (E34/E2C) 确定传感器有效尺寸，确保 W0 行宽/行数与上游 1:1 匹配 */
-    uint32_t w = 0u;
-    uint32_t h = 0u;
-    uint32_t e_win = *(const volatile uint32_t *)0xF3000E34u;
-    if (e_win == 0u) {
-        e_win = *(const volatile uint32_t *)0xF3000E2Cu;
-    }
-    if (e_win == 0u) {
-        e_win = *(const volatile uint32_t *)0xF3000E3Cu;
-    }
-    if (e_win != 0u) {
-        uint32_t dw = ((e_win >> 16) & 0x3FFFu) + 1u;
-        uint32_t dh = (e_win & 0x3FFFu) + 1u;
-        if (dw >= 256u && dw <= 8192u && dh >= 128u && dh <= 6000u) {
-            w = dw;
-            h = dh;
-        }
-    }
-    if (w < 256u || w > 8192u || h < 128u || h > 6000u) {
-        uint32_t r43c = *(const volatile uint32_t *)0xF300043Cu;
-        uint32_t hw = r43c & 0x3FFFu;
-        uint32_t hh = (r43c >> 16) & 0x3FFFu;
-        if (hw >= 256u && hw <= 8192u && hh >= 128u && hh <= 6000u) {
-            w = hw;
-            h = hh;
-        } else {
-            w = *(const volatile uint32_t *)0x641372D8u; /* CamHead +0x48 */
-            h = *(const volatile uint32_t *)0x641372DCu; /* CamHead +0x4C */
-            if (w < 256u || w > 8192u || h < 128u || h > 6000u) {
-                w = (s->target_w >= 256u && s->target_w <= 8192u) ? s->target_w : 2008u;
-                h = (s->target_h >= 128u && s->target_h <= 6000u) ? s->target_h : 1134u;
-            }
-        }
-    }
-    /* pbl_aif_set_func (0x639E3755) 严格校验 8 字节对齐，将行步长按 8 字节上对齐并保持偶数像素宽 */
-    uint32_t byte_stride = ((w * 2u) + 7u) & ~7u;
-    uint32_t w_aligned = byte_stride >> 1;
-    if (byte_stride == 0u || byte_stride > s->frame_stride) return;
-    while (byte_stride * h > s->frame_stride && h > 1u) {
-        h--;
-    }
-
+    /* Stage 1 (<=400 ticks) 严格只读已知已上电区，避免盲读未给时钟的 HEAD0/CamDcv/0xF3013xxx 触发 Bus Abort */
     if (d->rec_w0_state == 1u) {
-        uint32_t cur_slot = d->dfe_ch_pa[7];
-        if (cur_slot >= s->slot_count) {
-            cur_slot = 0u;
+        if (d->dfe_ch_pa[7] >= s->slot_count) {
             d->dfe_ch_pa[7] = 0u;
         }
-        s->target_w = w_aligned;
-        s->target_h = h;
+        s->target_w = 2008u;
+        s->target_h = 1134u;
         s->target_enc_type = 1u; /* 16-bit linear uncompressed Bayer RAW */
-        d->w0_raw_cfg_rc[2] = w_aligned;
-        d->w0_raw_cfg_rc[3] = h;
+        d->w0_raw_cfg_rc[2] = 2008u;
+        d->w0_raw_cfg_rc[3] = 1134u;
 
         if (d->dfe_ch_pa[3] != 0x5730u) {
-            copy_mmio32(d->rec_w0_at_arm, 0xF3002380u, 16u);
-            d->w0_raw_backup[0]  = *(const volatile uint32_t *)0xF3000408u;
-            d->w0_raw_backup[1]  = *(const volatile uint32_t *)0xF300040Cu;
-            d->w0_raw_backup[2]  = *(const volatile uint32_t *)0xF3000478u;
-            d->w0_raw_backup[3]  = *(const volatile uint32_t *)0xF2804114u;
-            d->w0_raw_backup[4]  = *(const volatile uint32_t *)0xF2807064u;
-            d->w0_raw_backup[5]  = *(const volatile uint32_t *)0xF301000Cu;
-            d->w0_raw_backup[6]  = *(const volatile uint32_t *)0xF3000000u;
-            d->w0_raw_backup[7]  = *(const volatile uint32_t *)0xF3010118u;
-            d->w0_raw_backup[8]  = *(const volatile uint32_t *)0xF3010178u;
-            d->w0_raw_backup[9]  = *(const volatile uint32_t *)0xF3010000u;
-            d->w0_raw_backup[10] = *(const volatile uint32_t *)0xF3010018u;
-            d->rec_rdc_at_arm[3] = *(const volatile uint32_t *)0xF3010704u;
-            d->rec_rdc_at_arm[4] = *(const volatile uint32_t *)0xF3010010u;
-
-            d->dcv_raw_backup[0]  = d->w0_raw_backup[6];
-            d->dcv_raw_backup[1]  = *(const volatile uint32_t *)0xF3000008u;
-            d->dcv_raw_backup[2]  = *(const volatile uint32_t *)0xF3000148u;
-            d->dcv_raw_backup[3]  = *(const volatile uint32_t *)0xF300014Cu;
-            d->dcv_raw_backup[4]  = *(const volatile uint32_t *)0xF30001A8u;
-            d->dcv_raw_backup[5]  = *(const volatile uint32_t *)0xF30001D8u;
-            d->dcv_raw_backup[6]  = *(const volatile uint32_t *)0xF3000E00u;
-            d->dcv_raw_backup[7]  = *(const volatile uint32_t *)0xF3000E4Cu;
-            d->dcv_raw_backup[8]  = *(const volatile uint32_t *)0xF3000F00u;
-            d->dcv_raw_backup[9]  = *(const volatile uint32_t *)0xF3000F40u;
-            d->dcv_raw_backup[10] = *(const volatile uint32_t *)0xF3013000u;
-            d->dcv_raw_backup[11] = *(const volatile uint32_t *)0xF3013080u;
-            d->dcv_raw_backup[12] = *(const volatile uint32_t *)0xF3010004u;
-            d->dcv_raw_backup[13] = *(const volatile uint32_t *)0xF3010404u;
-            d->dcv_raw_backup[14] = *(const volatile uint32_t *)0xF3010504u;
-            d->dcv_raw_backup[15] = *(const volatile uint32_t *)0xF3010600u;
-            d->dcv_bak_e30        = *(const volatile uint32_t *)0xF3000E30u;
-            d->dcv_bak_e34        = *(const volatile uint32_t *)0xF3000E34u;
-
-            /* Stage 1 (0..2.0s): 纯只读观察基线，绝不写任何 HEAD0/CamDcv/TOP0/W0/Rdc 寄存器 */
             d->dfe_ch_pa[3] = 0x5730u; /* 'W0' */
             d->dfe_ch_pa[4] = 1u;
             d->dfe_ch_pa[5] = 1u;
@@ -484,171 +515,171 @@ static void w0_raw_rec_service(zvp_craw_shm_t *s, zvp_craw_dbg_t *d, uint32_t al
             d->w0_raw_cfg_rc[0] = 0u;
             d->w0_raw_cfg_rc[1] = 0u;
             d->w0_raw_backup[11] = 0u;
-            w0_diag_refresh(d);
+            snap_cam_ctrl(d->cam_ctrl_rec);
+            snap_aif_bus(d->aif_bus_rec_arm);
+            snap_rdcw0_hw(d->rdcw0_hw_rec_arm);
         }
         d->rec_w0_state = 2u;
-        d->rec_w0_last_ctrl = w0[0x00u / 4u];
-        d->rec_w0_last_stat = w0[0x04u / 4u];
-        d->rec_w0_last_cu = w0[0x10u / 4u];
-        copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
         mem_barrier();
         return;
     }
 
     if (d->rec_w0_state == 2u) {
-        /* 阶段推进完全由 RTOS 本地 dfe_ch_pa[6] 驱动，消除跨核 D-Cache 不一致导致跳过 Stage 2 的问题 */
         uint32_t cnt = d->dfe_ch_pa[6] + 1u;
         d->dfe_ch_pa[6] = cnt;
-        uint32_t want_stg = 1u;
-        if (cnt > 300u) {
-            want_stg = 4u;
-        } else if (cnt > 200u) {
-            want_stg = 3u;
-        } else if (cnt > 100u) {
-            want_stg = 2u;
-        }
+        uint32_t want_stg = (cnt > 200u) ? 2u : 1u;
         d->dfe_ch_pa[4] = want_stg;
 
-        /* Stage 1 (0..100 ticks): 纯只读观察原厂开录时序，不写入任何硬件寄存器 */
+        /* Stage 1 (0..200 ticks, ~1s): 仅读取已知安全的 cam_ctrl/aif_bus/rdcw0，绝不碰未确认 MMIO */
         if (want_stg <= 1u) {
             d->dfe_ch_pa[5] = 1u;
-            d->rec_w0_last_ctrl = w0[0x00u / 4u];
-            d->rec_w0_last_stat = w0[0x04u / 4u];
-            d->rec_w0_last_cu = w0[0x10u / 4u];
-            copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
-            w0_diag_refresh(d);
+            snap_cam_ctrl(d->cam_ctrl_rec);
+            snap_aif_bus(d->aif_bus_rec_arm);
+            snap_rdcw0_hw(d->rdcw0_hw_rec_arm);
             mem_barrier();
             return;
         }
 
-        /* Stage 2 (101..200 ticks 或尚无 active_stg>=2): 强制先开下游 RdcBypass + pbl_aif + W0 DMA，不动 HEAD0/CamDcv */
-        if (want_stg == 2u || d->dfe_ch_pa[5] < 2u) {
-            if (d->dfe_ch_pa[5] < 2u) {
-                d->w0_raw_backup[3]  = *(const volatile uint32_t *)0xF2804114u;
-                d->w0_raw_backup[4]  = *(const volatile uint32_t *)0xF2807064u;
-                d->w0_raw_backup[5]  = *(const volatile uint32_t *)0xF301000Cu;
-                d->w0_raw_backup[6]  = *(const volatile uint32_t *)0xF3000000u;
-                d->w0_raw_backup[7]  = *(const volatile uint32_t *)0xF3010118u;
-                d->w0_raw_backup[8]  = *(const volatile uint32_t *)0xF3010178u;
-                d->w0_raw_backup[9]  = *(const volatile uint32_t *)0xF3010000u;
-                d->w0_raw_backup[10] = *(const volatile uint32_t *)0xF3010018u;
-                d->rec_rdc_at_arm[3] = *(const volatile uint32_t *)0xF3010704u;
-                d->rec_rdc_at_arm[4] = *(const volatile uint32_t *)0xF3010010u;
-                d->dcv_raw_backup[0] = d->w0_raw_backup[6];
-                d->dcv_raw_backup[12] = *(const volatile uint32_t *)0xF3010004u;
-                d->dcv_raw_backup[13] = *(const volatile uint32_t *)0xF3010404u;
-                d->dcv_raw_backup[14] = *(const volatile uint32_t *)0xF3010504u;
-                d->dcv_raw_backup[15] = *(const volatile uint32_t *)0xF3010600u;
-                w0_ensure_rdc_bypass();
-
-                uint32_t cur_slot = d->dfe_ch_pa[7];
-                if (cur_slot >= s->slot_count) {
-                    cur_slot = 0u;
-                    d->dfe_ch_pa[7] = 0u;
-                }
-                uint32_t slot_pa = s->ring_base_pa + cur_slot * s->frame_stride;
-                for (uint32_t i = 0u; i < 0x20000u; ++i) {
-                    if ((w0[0x04u / 4u] & 0x80000000u) == 0u) break;
-                }
-                if ((w0[0x04u / 4u] & 0x80000000u) == 0u) {
-                    ((void (*)(uint32_t))0x639E226Du)(3u);
-                    *(volatile uint32_t *)0xF2804114u = 0x00000477u;
-
-                    uint8_t fp[20];
-                    for (uint32_t i = 0u; i < sizeof(fp); ++i) fp[i] = 0u;
-                    fp[0] = 1u;
-                    fp[5] = 0u;
-                    *(uint32_t *)(void *)(fp + 8u)  = slot_pa;
-                    *(uint32_t *)(void *)(fp + 12u) = byte_stride;
-                    int rc_fn = ((int (*)(uint32_t, const void *))0x639E3755u)(3u, fp);
-
-                    uint8_t rp[24];
-                    for (uint32_t i = 0u; i < sizeof(rp); ++i) rp[i] = 0u;
-                    *(uint16_t *)(void *)(rp + 0u) = (uint16_t)(h - 1u);
-                    int rc_rc = ((int (*)(uint32_t, const void *))0x639E3879u)(3u, rp);
-                    d->w0_raw_cfg_rc[0] = (uint32_t)rc_fn;
-                    d->w0_raw_cfg_rc[1] = (uint32_t)rc_rc;
-
-                    ((void (*)(uint32_t))0x63D0A877u)(0x6413790Cu);
-                    d->w0_raw_backup[11] = ((uint32_t (*)(uint32_t))0x63DA20F7u)(3u);
-
-                    w0[0x1Cu / 4u] = 0x00001C0Bu;
-                    w0[0x08u / 4u] = 0u;
-                    ((void (*)(uint32_t))0x639E2385u)(3u);
-                    w0[0x00u / 4u] = 2u;
-                    w0[0x20u / 4u] = slot_pa;
-                    w0[0x24u / 4u] = byte_stride;
-                    w0[0x2Cu / 4u] = h - 1u;
-                    mem_barrier();
-                    w0[0x00u / 4u] = 3u;
-                    mem_barrier();
-                    d->rec_w0_cur_pa = slot_pa;
-                    d->rec_w0_arm_cnt++;
-                    d->dfe_ch_pa[5] = 2u;
-                }
-            } else {
-                w0_ensure_rdc_bypass();
-            }
-            d->rec_w0_last_ctrl = w0[0x00u / 4u];
-            d->rec_w0_last_stat = w0[0x04u / 4u];
-            d->rec_w0_last_cu = w0[0x10u / 4u];
-            copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
-            w0_diag_refresh(d);
-            mem_barrier();
-            return;
+        /* 从 RAM 0x641372D8/DC 或默认 2008x1134 锁定安全尺寸（不盲读 0xE34/E2C/E3C/43C） */
+        uint32_t w = *(const volatile uint32_t *)0x641372D8u;
+        uint32_t h = *(const volatile uint32_t *)0x641372DCu;
+        if (w < 256u || w > 8192u || h < 128u || h > 6000u) {
+            w = (s->target_w >= 256u && s->target_w <= 8192u) ? s->target_w : 2008u;
+            h = (s->target_h >= 128u && s->target_h <= 6000u) ? s->target_h : 1134u;
+        }
+        uint32_t byte_stride = ((w * 2u) + 7u) & ~7u;
+        uint32_t w_aligned = byte_stride >> 1;
+        if (byte_stride == 0u || byte_stride > s->frame_stride) return;
+        while (byte_stride * h > s->frame_stride && h > 1u) {
+            h--;
         }
 
-        /* 共享推进 W0 单帧 DMA 环形槽：未完成一帧（ctrl bit0=1 且 cu 未过 cur_pa）时不打断 */
-        /* Stage 3 (201..300 ticks 或尚无 active_stg>=3): 下游 Rdc+W0 已就绪后开启 HEAD0（不触碰 CamDcv）并推进 W0 环 */
-        if (want_stg == 3u || d->dfe_ch_pa[5] < 3u) {
-            w0_ensure_rdc_bypass();
-            if (d->dfe_ch_pa[5] < 3u) {
-                d->w0_raw_backup[0] = *(const volatile uint32_t *)0xF3000408u;
-                d->w0_raw_backup[1] = *(const volatile uint32_t *)0xF300040Cu;
-                d->w0_raw_backup[2] = *(const volatile uint32_t *)0xF3000478u;
-                w0_ensure_head_only();
-                d->dfe_ch_pa[5] = 3u;
-                d->rec_w0_last_ctrl = w0[0x00u / 4u];
-                d->rec_w0_last_stat = w0[0x04u / 4u];
-                d->rec_w0_last_cu = w0[0x10u / 4u];
-                copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
-                w0_diag_refresh(d);
-                mem_barrier();
-                return;
-            }
-            w0_ensure_head_only();
-        } else {
-            /* Stage 4 (3.3s+, want_stg >= 4): 若 Stage 3 尚未成功收满任何帧 (done==0)，才按需备份并开启 CamDcv */
-            w0_ensure_rdc_bypass();
-            if (d->dfe_ch_pa[5] < 3u) {
-                d->w0_raw_backup[0] = *(const volatile uint32_t *)0xF3000408u;
-                d->w0_raw_backup[1] = *(const volatile uint32_t *)0xF300040Cu;
-                d->w0_raw_backup[2] = *(const volatile uint32_t *)0xF3000478u;
-                d->dfe_ch_pa[5] = 3u;
-            }
-            w0_ensure_head_only();
-            if (d->dfe_ch_pa[5] < 4u && d->rec_w0_done_cnt == 0u) {
-                d->dcv_raw_backup[6]  = *(const volatile uint32_t *)0xF3000E00u;
+        /* Stage 2 首次进入：备份并安全开启 TOP0 bit3 (0x08) + RdcBypass + AIF_BUS + W0 DMA */
+        if (d->dfe_ch_pa[5] < 2u) {
+            s->target_w = w_aligned;
+            s->target_h = h;
+            d->w0_raw_cfg_rc[2] = w_aligned;
+            d->w0_raw_cfg_rc[3] = h;
+
+            d->w0_raw_backup[3]  = *(const volatile uint32_t *)0xF2804114u;
+            d->w0_raw_backup[4]  = *(const volatile uint32_t *)0xF2807064u;
+            d->w0_raw_backup[5]  = *(const volatile uint32_t *)0xF301000Cu;
+            d->w0_raw_backup[6]  = *(const volatile uint32_t *)0xF3000000u;
+            d->w0_raw_backup[7]  = *(const volatile uint32_t *)0xF3000118u;
+            d->w0_raw_backup[8]  = *(const volatile uint32_t *)0xF3000178u;
+            if ((*(const volatile uint32_t *)0xF3000000u & 0x400u) != 0u &&
+                *(const volatile uint32_t *)0xF3000E00u != 0u) {
                 d->dcv_raw_backup[7]  = *(const volatile uint32_t *)0xF3000E4Cu;
-                d->dcv_raw_backup[8]  = *(const volatile uint32_t *)0xF3000F00u;
-                d->dcv_raw_backup[9]  = *(const volatile uint32_t *)0xF3000F40u;
-                d->dcv_raw_backup[10] = *(const volatile uint32_t *)0xF3013000u;
-                d->dcv_raw_backup[11] = *(const volatile uint32_t *)0xF3013080u;
                 d->dcv_bak_e30        = *(const volatile uint32_t *)0xF3000E30u;
                 d->dcv_bak_e34        = *(const volatile uint32_t *)0xF3000E34u;
-                w0_ensure_dcv_open();
-                d->dfe_ch_pa[5] = 4u;
-                d->rec_w0_last_ctrl = w0[0x00u / 4u];
-                d->rec_w0_last_stat = w0[0x04u / 4u];
-                d->rec_w0_last_cu = w0[0x10u / 4u];
-                copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
-                w0_diag_refresh(d);
+                if (*(const volatile uint32_t *)0xF3000148u != 0u ||
+                    *(const volatile uint32_t *)0xF300014Cu != 0u) {
+                    if (*(const volatile uint32_t *)0xF3000F00u != 0u) {
+                        d->dcv_raw_backup[9] = *(const volatile uint32_t *)0xF3000F40u;
+                    }
+                    if (*(const volatile uint32_t *)0xF3013000u != 0u) {
+                        d->dcv_raw_backup[11] = *(const volatile uint32_t *)0xF3013080u;
+                    }
+                }
+            }
+            d->dcv_raw_backup[13] = *(const volatile uint32_t *)0xF3010404u;
+            d->dcv_raw_backup[14] = *(const volatile uint32_t *)0xF3010504u;
+            d->dcv_raw_backup[15] = *(const volatile uint32_t *)0xF3010600u;
+
+            /* 1) 先按 CamAif::Enable(port 3) 顺序开启 TOP0_ctrl bit 3 (0x08)，禁止提前访问 W0 MMIO */
+            *(volatile uint32_t *)0xF3000008u = 0x08u;
+            *(volatile uint32_t *)0xF3000000u = 0x08u;
+            mem_barrier();
+            (void)*(const volatile uint32_t *)0xF3000000u;
+
+            /* 2) 按官方 0x63D0B2B0(1) 与 RdcW0::slot[7] case 2 打通 CamDcv -> RdcW0 链路 */
+            w0_ensure_camdcv_active(w_aligned, h);
+            w0_ensure_rdc_raw_active(w_aligned, h);
+
+            /* 3) 打开两个 AIF 总线门控表 (tbl_188C[3] & tbl_6CC4[3]) 并回读刷新 */
+            *(volatile uint32_t *)0xF2804114u = 0x00000477u;
+            *(volatile uint32_t *)0xF2807064u = 0x00000477u;
+            mem_barrier();
+            (void)*(const volatile uint32_t *)0xF2804114u;
+            (void)*(const volatile uint32_t *)0xF2807064u;
+
+            uint32_t cur_slot = d->dfe_ch_pa[7];
+            if (cur_slot >= s->slot_count) {
+                cur_slot = 0u;
+                d->dfe_ch_pa[7] = 0u;
+            }
+            uint32_t slot_pa = s->ring_base_pa + cur_slot * s->frame_stride;
+            for (uint32_t i = 0u; i < 0x20000u; ++i) {
+                if ((w0[0x04u / 4u] & 0x80000000u) == 0u) break;
+            }
+            if ((w0[0x04u / 4u] & 0x80000000u) == 0u) {
+                ((void (*)(uint32_t))0x639E226Du)(3u);
+                *(volatile uint32_t *)0xF2804114u = 0x00000477u;
+                *(volatile uint32_t *)0xF2807064u = 0x00000477u;
                 mem_barrier();
-                return;
+
+                uint8_t fp[20];
+                for (uint32_t i = 0u; i < sizeof(fp); ++i) fp[i] = 0u;
+                fp[0] = 1u;
+                fp[5] = 0u;
+                *(uint32_t *)(void *)(fp + 8u)  = slot_pa;
+                *(uint32_t *)(void *)(fp + 12u) = byte_stride;
+                int rc_fn = ((int (*)(uint32_t, const void *))0x639E3755u)(3u, fp);
+
+                uint8_t rp[24];
+                for (uint32_t i = 0u; i < sizeof(rp); ++i) rp[i] = 0u;
+                *(uint16_t *)(void *)(rp + 0u) = (uint16_t)(h - 1u);
+                int rc_rc = ((int (*)(uint32_t, const void *))0x639E3879u)(3u, rp);
+                d->w0_raw_cfg_rc[0] = (uint32_t)rc_fn;
+                d->w0_raw_cfg_rc[1] = (uint32_t)rc_rc;
+
+                /* 确保 Port 3 时钟与 AIF 总线表不被 0x639E3755 复位覆盖，移除 0x63DA20F7 预触发 */
+                *(volatile uint32_t *)0xF3000008u = 0x08u;
+                *(volatile uint32_t *)0xF3000000u = 0x08u;
+                *(volatile uint32_t *)0xF2804114u = 0x00000477u;
+                *(volatile uint32_t *)0xF2807064u = 0x00000477u;
+                mem_barrier();
+
+                w0[0x1Cu / 4u] = 0x00001C0Bu;
+                w0[0x08u / 4u] = 0u;
+                w0[0x0Cu / 4u] = 0u;
+                ((void (*)(uint32_t))0x639E2385u)(3u);
+                w0[0x00u / 4u] = 2u;
+                w0[0x20u / 4u] = slot_pa;
+                w0[0x24u / 4u] = byte_stride;
+                w0[0x2Cu / 4u] = h - 1u;
+                mem_barrier();
+                w0[0x00u / 4u] = 3u;
+                mem_barrier();
+                d->rec_w0_cur_pa = slot_pa;
+                d->rec_w0_arm_cnt++;
+                d->dfe_ch_pa[5] = 2u;
             }
-            if (d->dfe_ch_pa[5] >= 4u) {
-                w0_ensure_dcv_open();
-            }
+            d->rec_w0_last_ctrl = w0[0x00u / 4u];
+            d->rec_w0_last_stat = w0[0x04u / 4u];
+            d->rec_w0_last_cu = w0[0x10u / 4u];
+            copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
+            w0_diag_refresh(d);
+            mem_barrier();
+            return;
+        }
+
+        /* Stage 2 已就绪：保活 RdcW0 case 2 通路与 Port 3 并安全轮询 W0 写入状态 */
+        uint32_t locked_w = (s->target_w != 0u) ? s->target_w : w_aligned;
+        uint32_t locked_stride = locked_w * 2u;
+        uint32_t locked_h = (s->target_h != 0u) ? s->target_h : h;
+        w0_ensure_camdcv_active(locked_w, locked_h);
+        w0_ensure_rdc_raw_active(locked_w, locked_h);
+
+        if ((s->write_seq - liro_read_rseq(s)) >= (s->slot_count - 1u) &&
+            (w0[0x00u / 4u] & 1u) == 0u) {
+            d->rec_w0_last_ctrl = w0[0x00u / 4u];
+            d->rec_w0_last_stat = w0[0x04u / 4u];
+            d->rec_w0_last_cu = w0[0x10u / 4u];
+            copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
+            w0_diag_refresh(d);
+            mem_barrier();
+            return;
         }
 
         uint32_t stat = w0[0x04u / 4u];
@@ -673,24 +704,22 @@ static void w0_raw_rec_service(zvp_craw_shm_t *s, zvp_craw_dbg_t *d, uint32_t al
         uint32_t cu = w0[0x10u / 4u];
         uint32_t ctrl = w0[0x00u / 4u];
         uint32_t cur_pa = d->rec_w0_cur_pa;
-        if ((ctrl & 1u) != 0u && cu <= cur_pa) {
-            /* 仍在等当前帧写入完成，不可中途重臂覆盖当前槽 */
-            d->rec_w0_last_ctrl = ctrl;
-            d->rec_w0_last_stat = stat;
-            d->rec_w0_last_cu = cu;
-            copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
-            w0_diag_refresh(d);
-            mem_barrier();
-            return;
-        }
-        uint32_t cur_slot = d->dfe_ch_pa[7];
         d->rec_w0_last_ctrl = ctrl;
         d->rec_w0_last_stat = stat;
         d->rec_w0_last_cu = cu;
         copy_mmio32(d->rec_w0_at_tick, 0xF3002380u, 16u);
         w0_diag_refresh(d);
 
-        if (cu > cur_pa) {
+        if ((ctrl & 1u) != 0u) {
+            /* 仍在等当前帧写入完成，不打断 */
+            mem_barrier();
+            return;
+        }
+
+        uint32_t cur_slot = d->dfe_ch_pa[7];
+        uint32_t ring_end = s->ring_base_pa + s->ring_total_bytes;
+        uint32_t next_pa = cur_pa;
+        if (cu > cur_pa && cu < ring_end) {
             s->last_ring_pa_written = cu;
             cur_slot++;
             if (cur_slot >= s->slot_count) {
@@ -698,23 +727,29 @@ static void w0_raw_rec_service(zvp_craw_shm_t *s, zvp_craw_dbg_t *d, uint32_t al
             }
             d->dfe_ch_pa[7] = cur_slot;
             uint32_t wseq = s->write_seq;
-            uint32_t rseq = s->read_seq;
+            uint32_t rseq = liro_read_rseq(s);
             if ((wseq - rseq) < (s->slot_count - 1u)) {
                 s->write_seq = wseq + 1u;
             } else {
                 s->drop_seq++;
             }
             d->rec_w0_done_cnt++;
+            dcache_clean_mva(&s->write_seq);
+            next_pa = s->ring_base_pa + cur_slot * s->frame_stride;
         } else {
             d->rec_w0_err_cnt++;
         }
 
-        uint32_t next_pa = s->ring_base_pa + cur_slot * s->frame_stride;
+        if ((s->write_seq - liro_read_rseq(s)) >= (s->slot_count - 1u)) {
+            mem_barrier();
+            return;
+        }
+
         ((void (*)(uint32_t))0x639E2385u)(3u);
         w0[0x00u / 4u] = 2u;
         w0[0x20u / 4u] = next_pa;
-        w0[0x24u / 4u] = byte_stride;
-        w0[0x2Cu / 4u] = h - 1u;
+        w0[0x24u / 4u] = locked_stride;
+        w0[0x2Cu / 4u] = locked_h - 1u;
         mem_barrier();
         w0[0x00u / 4u] = 3u;
         mem_barrier();
@@ -834,7 +869,7 @@ static void w1_rec_service(zvp_craw_shm_t *s, zvp_craw_dbg_t *d, uint32_t allow_
             }
             d->rec_w0_done_cnt++;
 
-            uint32_t used = s->write_seq - s->read_seq;
+            uint32_t used = s->write_seq - liro_read_rseq(s);
             uint32_t next_pa = d->rec_w0_cur_pa;
             if (used + 1u < s->slot_count) {
                 uint32_t next_slot = d->dfe_ch_pa[7] + 1u;
@@ -850,6 +885,7 @@ static void w1_rec_service(zvp_craw_shm_t *s, zvp_craw_dbg_t *d, uint32_t allow_
                 /* 环将满，保留 read_seq 所在槽不被覆盖并原地复用 */
                 s->drop_seq++;
             }
+            dcache_clean_mva(&s->write_seq);
 
             w1[0x00u / 4u] = ctrl & ~1u;
             mem_barrier();
@@ -913,6 +949,10 @@ void hook_rdcw0_s7(void *self, uint32_t *cfg) {
             snap_cam_ctrl(d->cam_ctrl_still);
             snap_aif_bus(d->aif_bus_still);
             snap_rdcw0_hw(d->rdcw0_hw_still);
+            if (s->mode == ZVP_CRAW_LIRO_SPY_ONLY) {
+                snap_head0_regs(d->w0_head_regs);
+                snap_dcv_hw(d);
+            }
         }
         if (s->mode == ZVP_CRAW_LIRO_ARM_2K && s->ring_base_pa != 0u && s->rec_state == 0u) {
             volatile uint32_t *w0_pa_reg = (volatile uint32_t *)(0xF3002380u + 0x20u);
@@ -1023,6 +1063,10 @@ void zvp_spy_dfe_rdc_s10(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
                 if (port == 4u && d->v18_rec_camdev_regs[0] == 0u) {
                     snap_cam_ctrl(d->v18_rec_camdev_regs);
                 }
+                if (port == 4u && d->aif_bus_rec_arm[0] == 0u) {
+                    snap_aif_bus(d->aif_bus_rec_arm);
+                    snap_rdcw0_hw(d->rdcw0_hw_rec_arm);
+                }
             }
         }
         if (s->rec_state != 0u && port < 16u) {
@@ -1037,6 +1081,9 @@ void zvp_spy_dfe_rdc_s10(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
     if (r0 == 0x6413790Cu) {
         d->camaif0_en_calls++;
         snap_cam_ctrl(d->cam_ctrl_still);
+        if (s->rec_state == 0u && (*(const volatile uint32_t *)0xF3000000u & 0x40u) != 0u) {
+            snap_head0_regs(d->w0_head_regs);
+        }
         copy_mmio32(d->w0_at_en, 0xF3002380u, 32u);
         d->w0_at_en_valid = 1u;
     }
@@ -1065,6 +1112,13 @@ void zvp_spy_dfe_rdc_cfg(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
     if (r0 == 0x6413790Cu) {
         d->camaif0_dis_calls++;
         copy_mmio32(d->w0_at_dis, 0xF3002380u, 16u);
+        d->dcv_hw_rec_fregs[0] = *(const volatile uint32_t *)0xF3010008u;
+        d->dcv_hw_rec_fregs[1] = *(const volatile uint32_t *)0xF3010010u;
+        d->dcv_hw_rec_fregs[2] = *(const volatile uint32_t *)0xF3010100u;
+        d->dcv_hw_rec_fregs[3] = *(const volatile uint32_t *)0xF3010200u;
+        d->dcv_hw_rec_fregs[4] = *(const volatile uint32_t *)0xF3000C30u;
+        d->dcv_hw_rec_fregs[5] = *(const volatile uint32_t *)0xF3000E10u;
+        snap_dev0_regs(d->rec_w0_at_arm, d->rec_rdc_at_arm, d->v18_ctrl_s17_w);
         if (d->w0_at_dis[4] != 0u) {
             s->last_ring_pa_written = d->w0_at_dis[4]; /* +0x10 = cuAdrs */
         }
@@ -1169,6 +1223,13 @@ void zvp_spy_dfe_main(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
             w1_rec_service(s, d, 1u);
         } else if (s->mode == ZVP_CRAW_LIRO_RAW_W0) {
             w0_raw_rec_service(s, d, 0u);
+            d->dcv_hw_rec_fregs[0] = *(const volatile uint32_t *)0xF3010008u;
+            d->dcv_hw_rec_fregs[1] = *(const volatile uint32_t *)0xF3010010u;
+            d->dcv_hw_rec_fregs[2] = *(const volatile uint32_t *)0xF3010100u;
+            d->dcv_hw_rec_fregs[3] = *(const volatile uint32_t *)0xF3010200u;
+            d->dcv_hw_rec_fregs[4] = *(const volatile uint32_t *)0xF3000C30u;
+            d->dcv_hw_rec_fregs[5] = *(const volatile uint32_t *)0xF3000E10u;
+            snap_dev0_regs(d->v18_rec_ctrl_dump, d->rec_rdc_at_arm, d->v18_ctrl_s17_w);
         }
     }
     mem_barrier();
@@ -1234,11 +1295,14 @@ void zvp_spy_state_hdl(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
                 d->dfe_ch_pa[7] = 0u;
                 d->rec_w0_state = 1u;
                 mem_barrier();
+                dcache_clean_mva(&s->write_seq);
             }
             s->rec_state = 1u;
+            dcache_clean_mva(&s->rec_state);
         } else if (msg_id == 0x0109u) {
             d->state_enc_post_cnt++;
             s->rec_state = 0u;
+            dcache_clean_mva(&s->rec_state);
             if (d->dfe_ch_pa[3] == 0x5730u) {
                 w0_raw_disarm(s, d);
             } else if (d->dfe_ch_pa[3] == 0x5731u) {

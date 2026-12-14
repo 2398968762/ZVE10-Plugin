@@ -5,6 +5,16 @@
 #include <stddef.h>
 #include <stdbool.h>
 
+#ifndef ZVP_FEAT_CRAW
+#define ZVP_FEAT_CRAW 1
+#endif
+#ifndef ZVP_FEAT_FOCUS_BRACKET
+#define ZVP_FEAT_FOCUS_BRACKET 1
+#endif
+#ifndef ZVP_FEAT_SAFETY_SHUTTER
+#define ZVP_FEAT_SAFETY_SHUTTER 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -174,24 +184,32 @@ typedef enum {
     ZVP_ACT_TOGGLE_PALETTE = 1 << 15, /* 长按 FN >=500ms 开关调色盘悬浮窗 */
     ZVP_ACT_DEFER_FN       = 1 << 16, /* 长按阈值判别期间暂扣 FN 按下事件 */
     ZVP_ACT_REPLAY_FN      = 1 << 17, /* FN 短按松手时立即回放暂扣的按下事件 */
-    ZVP_ACT_ZOOM_W_REMAP   = 1 << 18, /* 变焦拨杆 W 端映射转发原厂目标功能事件 */
-    ZVP_ACT_ZOOM_T_REMAP   = 1 << 19  /* 变焦拨杆 T 端映射转发原厂目标功能事件 */
+    ZVP_ACT_ZOOM_W_REMAP         = 1 << 18, /* 变焦拨杆 W 端映射转发原厂目标功能事件 */
+    ZVP_ACT_ZOOM_T_REMAP         = 1 << 19, /* 变焦拨杆 T 端映射转发原厂目标功能事件 */
+    ZVP_ACT_CYCLE_SAFETY_SHUTTER = 1 << 20, /* 快捷开关/循环切换自定义安全快门预设 */
+    ZVP_ACT_DEFER_DEL            = 1 << 21, /* 长按阈值判别期间暂扣 DEL 按下事件 */
+    ZVP_ACT_REPLAY_DEL           = 1 << 22, /* DEL 短按松手时立即回放暂扣的按下事件 */
+    ZVP_ACT_TOGGLE_LUT_DRAWER    = 1 << 23, /* 开关独立左滑滤镜抽屉（非菜单快捷入口） */
+    ZVP_ACT_OPEN_LUT_DRAWER      = 1 << 24, /* 打开独立滤镜抽屉（左缘右滑触发） */
+    ZVP_ACT_CLOSE_LUT_DRAWER     = 1 << 25  /* 关闭独立滤镜抽屉（抽屉内左滑/返回键） */
 } zvp_input_action_t;
 
 /* 变焦拨杆 (W / T) 可配置功能映射列表（已移除 ISO / 驱动模式 / 曝光补偿 / DISP） */
 typedef enum zvp_zoom_func {
-    ZVP_ZOOM_FUNC_STOCK      = 0,  /* 原厂默认(变焦) */
-    ZVP_ZOOM_FUNC_EXP_FOCUS  = 1,  /* 放大对焦 */
-    ZVP_ZOOM_FUNC_WB         = 2,  /* 白平衡 */
-    ZVP_ZOOM_FUNC_AEL        = 3,  /* AE锁定 */
-    ZVP_ZOOM_FUNC_AF_MF      = 4,  /* AF·MF切换 */
-    ZVP_ZOOM_FUNC_PEAKING    = 5,  /* 峰值 */
-    ZVP_ZOOM_FUNC_ZEBRA      = 6,  /* 斑马纹 */
-    ZVP_ZOOM_FUNC_EXP_MODE   = 7,  /* 曝光模式P·A·S·M */
-    ZVP_ZOOM_FUNC_VIRTUAL_C2 = 8,  /* 虚拟C2 */
-    ZVP_ZOOM_FUNC_VIRTUAL_C3 = 9,  /* 虚拟C3 */
-    ZVP_ZOOM_FUNC_DISABLE    = 10, /* 变焦拨杆禁用 */
-    ZVP_ZOOM_FUNC_COUNT      = 11
+    ZVP_ZOOM_FUNC_STOCK          = 0,  /* 原厂默认(变焦) */
+    ZVP_ZOOM_FUNC_EXP_FOCUS      = 1,  /* 放大对焦 */
+    ZVP_ZOOM_FUNC_WB             = 2,  /* 白平衡 */
+    ZVP_ZOOM_FUNC_AEL            = 3,  /* AE锁定 */
+    ZVP_ZOOM_FUNC_AF_MF          = 4,  /* AF·MF切换 */
+    ZVP_ZOOM_FUNC_PEAKING        = 5,  /* 峰值 */
+    ZVP_ZOOM_FUNC_ZEBRA          = 6,  /* 斑马纹 */
+    ZVP_ZOOM_FUNC_EXP_MODE       = 7,  /* 曝光模式P·A·S·M */
+    ZVP_ZOOM_FUNC_VIRTUAL_C2     = 8,  /* 虚拟C2 */
+    ZVP_ZOOM_FUNC_VIRTUAL_C3     = 9,  /* 虚拟C3 */
+    ZVP_ZOOM_FUNC_DISABLE        = 10, /* 变焦拨杆禁用 */
+    ZVP_ZOOM_FUNC_SAFETY_SHUTTER = 11, /* 安全快门预设切换 */
+    ZVP_ZOOM_FUNC_LUT_DRAWER     = 12, /* 独立滤镜抽屉开关 */
+    ZVP_ZOOM_FUNC_COUNT          = 13
 } zvp_zoom_func_t;
 
 typedef struct zvp_zoom_slot_plan {
@@ -208,6 +226,11 @@ typedef struct zvp_zoom_slot_plan {
 typedef struct zvp_input_state {
     zvp_c1_mode_t c1_mode;
     bool menu_visible;
+    bool lut_drawer_open;
+    bool native_ui_open;
+    bool palette_active;
+    bool edge_swipe_enabled;
+    bool lut_ruler_active;
     bool auto_flip;
     bool hw_flipped;
     uint32_t c1_keycode;
@@ -219,16 +242,30 @@ typedef struct zvp_input_state {
     bool zoom_w_is_down;
     bool zoom_t_is_down;
 
+    /* 左缘右滑呼出 / 抽屉内左滑关闭手势跟踪（逻辑坐标系，已随 rot180 换算） */
+    bool    edge_watch_active;
+    bool    edge_swipe_consumed_until_up;
+    bool    drawer_swipe_watch_active;
+    int16_t edge_start_x;
+    int16_t edge_start_y;
+
     /* C1 长按判别状态机 */
     bool c1_is_down;
     bool c1_long_fired;
     bool c1_suppress_aux_up;
     uint64_t c1_press_ms;
 
-    /* FN 长按判别状态机 (>=500ms 开关调色盘，短按回放原厂 Fn 菜单) */
+    /* FN 长按判别状态机 (>=500ms 开关调色盘，短按回放原厂 Fn 菜单，可选双击切换安全快门) */
     bool fn_is_down;
     bool fn_long_fired;
     uint64_t fn_press_ms;
+    uint64_t fn_last_tap_ms;
+
+    /* 安全快门快捷键判别状态 (0=关, 1=短按DEL, 2=长按DEL, 3=双击FN) */
+    uint8_t safety_hotkey;
+    bool del_is_down;
+    bool del_long_fired;
+    uint64_t del_press_ms;
 
     /* 最近触控逻辑坐标 (0..639, 0..479，已根据翻转状态换算) */
     int16_t touch_x;
@@ -245,7 +282,7 @@ typedef struct zvp_input_state {
     bool mini_suppress_release;
 
     /* 额外的取景悬浮热区（[0]=左下角调色盘浮窗，[1]=快捷滤镜弹出列表） */
-#define ZVP_INPUT_MAX_EXTRA_FLOATS 2u
+#define ZVP_INPUT_MAX_EXTRA_FLOATS 3u /* 0=调色盘 1=调色盘选择 2=对焦包围底部操作条 */
     struct {
         bool visible;
         int16_t x;
@@ -258,6 +295,7 @@ typedef struct zvp_input_state {
 void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode);
 void zvp_input_set_c1_mode(zvp_input_state_t *st, zvp_c1_mode_t mode);
 void zvp_input_set_zoom_map(zvp_input_state_t *st, zvp_zoom_func_t w_func, zvp_zoom_func_t t_func);
+void zvp_input_set_safety_hotkey(zvp_input_state_t *st, uint8_t hk);
 void zvp_zoom_build_slot_plan(zvp_zoom_func_t w_func,
                               zvp_zoom_func_t t_func,
                               zvp_zoom_slot_plan_t *out_plan);
@@ -274,6 +312,10 @@ const char *zvp_zoom_func_label(zvp_zoom_func_t func, zvp_label_lang_t lang);
 void zvp_input_set_auto_flip(zvp_input_state_t *st, bool enable);
 void zvp_input_update_flip(zvp_input_state_t *st, bool is_flipped);
 bool zvp_input_is_ui_rotated_180(const zvp_input_state_t *st);
+void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
+void zvp_input_set_lut_drawer_open(zvp_input_state_t *st, bool open);
+void zvp_input_set_lut_ruler_active(zvp_input_state_t *st, bool active);
+bool zvp_input_can_open_lut_drawer(const zvp_input_state_t *st);
 void zvp_input_set_mini_widget(zvp_input_state_t *st,
                                bool visible,
                                int16_t x,

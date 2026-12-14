@@ -488,7 +488,7 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
         *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_Y) = by;
         *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_C) = bc;
         *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_MODE_FLAG) = bank->lut_mode_flag;
-        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BYPASS_HI) = 0U;
+        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BYPASS_HI) = bank->lut_bypass_hi;
         *(volatile uint32_t *)(coord_out + ZVP_CC_OFF_LUT_PTR) = want_lut_ptr;
 
         if (is_capture != 0U) {
