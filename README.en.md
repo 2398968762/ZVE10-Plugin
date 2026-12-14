@@ -29,7 +29,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 > [!NOTE]
 > This plugin is under active development. Released features have been verified on real camera hardware; other entries in the menu are placeholders for upcoming updates.
 
-- 🎨 **Film Color Filters & 2D Color Pad**: 56 card-free built-in v2 presets (Sony 12 / Fuji 11 / Ricoh GR 7 / Lumix G9M2 7 / Pentax 5 / Leica M8 / ARRI 10 / Hasselblad X2D & HNCS 3), **swipe-right edge LUT drawer**, 9-axis real-time tuning (with Drag-to-Peek, single-axis tap zeroing & instant reset), multi-CCT `24-Coef` optimization, and SD/flash `.zplook` hot-import; visit [ZVE10-Looks Online Hub](https://nolan2628.github.io/ZVE10-Looks/) to preview looks in-browser or bundle packs; long-press `Fn` for a live 2D Color/Tone & WB Shift pad baked directly into SOOC shots.
+- 🎨 **Film Color Filters & 2D Color Pad**: 56 card-free built-in v2 presets (Sony 12 / Fuji 11 / Ricoh GR 7 / Lumix G9M2 7 / Pentax 5 / Leica M8 / ARRI 10 / Hasselblad X2D & HNCS 3), **swipe-right edge LUT drawer**, 9-axis real-time tuning (Drag-to-Peek, single-axis tap zeroing & instant reset), calibrated 96-patch pre-EC matrix + multi-CCT `24-Coef` optimization + Stage 3 drift safety gates + 16-slot LRU LIRO anti-compounding matrix cache, and SD/flash `.zplook` hot-import; visit [ZVE10-Looks Online Hub](https://nolan2628.github.io/ZVE10-Looks/) to preview looks in-browser or bundle packs; long-press `Fn` for a live 2D Color/Tone & WB Shift pad baked directly into SOOC shots.
 - 🎞️ **4.9K Oversampling & Full-FOV Binning**: Unlocks 4.9K oversampling (1080p 8-bit/10-bit 4:2:2 & 4K 8-bit 4:2:0) and **Full-FOV Binning 1080p** (12-bit `3×3` hardware binning with reduced rolling shutter and full `1.00×` APS-C FOV in `24p/25p/30p`, supporting `8-bit 4:2:0` and `8/10-bit 4:2:2`; in-camera playback supports `8-bit 4:2:0` only, `4:2:2` requires PC playback) in RAM without touching flash.
 - 👆 **Full Stock Menu, Fn & Playback Touch**: Adds native touch navigation to the Gen 1 ZV-E10, including menu paging, popup lists, and playback swipe, double-tap zoom, and drag panning.
 - 🎯 **Playback Focus Box**: Automatically reads Sony MakerNote (`0x2027` / `0x2037`) on single-image playback to mark the focus point and box on screen, tracking vertical/rotated orientation, preserving RAW+JPEG pairs, auto-hiding in zoom/index/video views, and toggling off cleanly in Settings with zero SD overhead.
@@ -56,12 +56,13 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 ## 📖 User Guide
 
 ### 1. Opening & Navigating the Menu
-- **Toggle Main Menu**: Press the **C1 button** on top of your camera to show or hide the plugin main menu.
-- **Swipe-Right Filter Drawer**: In live shooting view, swipe right from the left edge of the LCD to open the ultra-lightweight **Filter Drawer** without interrupting S1/S2 shutter shooting (tap the live-view area or swipe left to close; can also be mapped to the zoom lever).
-- **Avoid Accidental Presses**: Inside **Settings & Safety**, switch the C1 button mode to **Long-Press (≥500ms)** so a quick press keeps your original camera shortcut while a long press opens the plugin.
+- **Toggle Main Menu**: Press the **C1 button** on top of your camera to show or hide the plugin main menu featuring **5 top category tabs (`Display / Image / Tools / Control / System`)** and a **Bento tile dashboard**.
+- **Transparent Live Workbenches**: Selecting **Display Cal** or **Aspect Mask** under the **Display** tab automatically hides the main shell into a transparent live-view workbench (with physical-wheel ruler sliders and `Drag-to-Peek` preview).
+- **Swipe-Right Filter Drawer**: In live shooting view, swipe right from the left edge of the LCD to open the ultra-lightweight **Filter Drawer** without interrupting S1/S2 shutter shooting (tap the live-view area or swipe left to close; can also be mapped under **Control -> Zoom Lever**).
+- **Avoid Accidental Presses**: Under **Control -> C1 Hotkey**, switch the C1 button mode to **Hold 1s** so a short press keeps your original camera shortcut while a long press opens the plugin.
 - **Controls**:
-  - **Touch**: Tap buttons or swipe the left sidebar; touch coordinates automatically adapt when the screen is flipped 180° forward.
-  - **Physical Controls**: Navigate smoothly with the D-pad, control dials, and `OK` button.
+  - **Touch**: Tap any top category tab, Bento tile, or workbench slider (with scrolling lists and scrollable parameter rows); touch coordinates automatically adapt when the screen is flipped 180° forward.
+  - **Physical Controls**: Navigate smoothly with the D-pad, control dials, and `OK` button (including `#44DD88` inline parameter editing).
 
 ### 2. Adding Your Own Shutter Sounds
 1. Prepare a `.wav` (or `.WAV`) audio file. Ready-to-use sample files are available in [assets/sounds/](assets/sounds/).
@@ -71,7 +72,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
    /PRIVATE/SONY/PRO/SOUNDS/
    /SOUNDS/
    ```
-3. Insert the card, turn on the camera, and open **Shutter Sound** in the plugin menu to select, preview, and enable it. Turn on **Shooting Mini Widget** if you want quick switching right from the shooting screen.
+3. Insert the card, turn on the camera, and open **Tools -> Custom Shutter Sound** in the plugin menu to select, preview, and enable it. Turn on **Mini** if you want quick switching right from the shooting screen.
 
 > [!TIP]
 > **Audio Requirements**: Use standard **uncompressed PCM WAV** files (`8/16/24/32-bit`, mono or stereo, `8000–192000 Hz`). Keep each file **under 1 MB and 5 seconds** (`0.1s – 1.5s` works best for continuous shooting).
@@ -89,7 +90,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 2. **Swipe right from the left edge** of the shooting view to open the Filter Drawer, tap the top-bar category selector, and open the **SD icon** to scan, validate, and hot-load custom `.zplook` bundles or switch back to **Built-in Def (`内置默认`, 56 looks)**.
 
 ### 4. Sampling Recording (4.9K Oversampling & Full-FOV Binning 1080p)
-Open the **Sample (`采样`)** tab in the plugin menu to switch readout and encoding pipelines in RAM for different shooting scenarios:
+Open the **Image -> Video Sampling & Bitrate** tile in the plugin menu to switch readout and encoding pipelines in RAM for different shooting scenarios:
 - **4.9K Oversampling (`4.9K -> 1080p` / `4K`)**: Set the camera movie mode to **XAVC S 4K 30p (29.97p)**. Keeps non-binned 4.9K sensor readout and switches encoding to **1080p `8-bit/10-bit 4:2:2` (`100M/150M/200M`)** or **4K `8-bit 4:2:0` (`150M`)**.
 - **Full-FOV Binning 1080p (Mode 10 Hardware `3×3` Binning)**: Set the camera movie mode to **XAVC S HD 24p / 25p / 30p**. Enables 12-bit `3×3` hardware pixel binning (`1996×1332`) cropped centrally to `1996×1122` for a **`1.00×` full-width APS-C 16:9 field of view**, **significantly reducing rolling shutter distortion** during fast pans, handheld tracking, or low-light shooting:
   - Choose frame rate (`24p` / `25·30p`), bit depth (`8-bit` / `10-bit`), chroma subsampling (`4:2:0` / `4:2:2`), and bitrate in the popup selector:
@@ -98,12 +99,12 @@ Open the **Sample (`采样`)** tab in the plugin menu to switch readout and enco
 
 ### 5. Native Stock Menu & Fn Touch Control
 - Whenever the plugin overlay is hidden, you can directly touch and swipe the stock **MENU** (tabs, page dots, horizontal swipe paging, rows, level-2 popups) and **Fn** 2×6 quick tiles.
-- You can toggle **原厂菜单/Fn触控 (Native Menu/Fn Touch)** on or off anytime inside **Settings (设置)**.
+- You can toggle **Menu/Fn Touch** on or off anytime inside the **Control** tab.
 
 ### 6. Playback Focus Box
 - During full-screen single-photo playback, the plugin parses EXIF and Sony MakerNote (`0x2027` FocusLocation & `0x2037` FocusFrameSize) from the JPEG header and draws an unobtrusive yellow focus frame with a center dot—working for both newly shot and archived photos.
-- Tracks camera playback rotation (landscape/portrait & manual rotation), protects RAW+JPEG companion `.ARW` opens from clearing the frame, and automatically hides when zooming in, viewing the multi-image index grid, opening stock menus, or switching to video/RAW-only files.
-- Can be toggled on or off anytime under **Settings (`设置`) -> Playback Focus Box (`回放对焦框`)**; the setting persists across reboots and shortcuts SD header reads completely when turned off.
+- Tracks camera playback rotation (landscape/portrait & manual rotation), protects RAW+JPEG companion `.ARW` opens and file deletion (`Fsys_Remove` mutex + quiet window) safely, and automatically hides when zooming in, viewing the multi-image index grid, opening stock menus, or switching to video/RAW-only files.
+- Can be toggled on or off anytime under **Display -> PB Focus Box**; the setting persists across reboots and shortcuts SD header reads completely when turned off.
 
 ### 7. Included Lens Test Charts & Color Calibration Targets (`tools/`)
 Four ready-to-use test and calibration images are included directly under [`tools/`](tools/) so you can use them right away without generating them yourself:
@@ -118,22 +119,19 @@ Four ready-to-use test and calibration images are included directly under [`tool
 
 ## 📋 Feature Roadmap
 
-The plugin provides an **edge-swipe Filter Drawer** alongside the **C1 main menu modules** below, with **Super Burst (`超级连拍`)** and **[New UI](https://github.com/nolan2628/ZVE10-Astra-Public)** on the roadmap:
+The plugin provides an **edge-swipe Filter Drawer** alongside the **C1 5-tab Bento main menu (`Display / Image / Tools / Control / System`)** below, with **Super Burst (`超级连拍`)** and **[New UI](https://github.com/nolan2628/ZVE10-Astra-Public)** on the roadmap:
 
-| # | Module | Status | Description |
+| Tab | Module | Status | Description |
 | :---: | :--- | :---: | :--- |
-| — | **Filter Drawer** | ✅ Ready | **Left-edge swipe drawer (shutter passthrough)**: 56-look v2 built-in pack (scene-linear mapping + `24-Coef` multi-WB optimization), 9-axis tuning (Drag-to-Peek), Palette/WB pad, and SD/flash `.zplook` hot-switching ([Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)) |
-| 1 | **Shutter Sound (`快门音`)** | ✅ Ready | 2 built-in presets, SD WAV, per-frame burst trigger, and shooting mini widget |
-| 2 | **Aspect Ratio (`比例`)** | ✅ Ready | 12 framing ratio masks, adjustable opacity, and rule-of-thirds guides |
-| 3 | **Sample (`采样`)** | ✅ Ready | **4.9K Oversampling** (1080p `8/10-bit 422 100/150/200M`, 4K `8-bit 420 150M`) & **Full-FOV Binning 1080p** (Mode 10 `3×3` hardware binning, low rolling shutter 1.00× full width `24p/30p`: `8-bit 420 100-200M`, `8/10-bit 422 50-200M`), RAM-only (**8-bit 4:2:0 plays back in camera; 4:2:2 requires PC playback**) |
-| 4 | **Color Cal (`校色`)** | ✅ Ready | 11-bit LCD-only display calibration (per-brightness tone curves, native brightness control, 8 axes, 5 presets, one-tap compare, `.data` source patching) |
-| 5 | **Zoom Lever (`拨杆`)** | ✅ Ready | Custom actions mapped independently to W/T zoom lever ends (including Filter Drawer toggle; stock playback zoom preserved) |
-| 6 | **2K cRAW (`cRAW`)** | 🧪 Experimental | Experimental 2K in-memory cRAW test controls and telemetry |
-| 7 | **USB Rec (`外录`)** | 🚧 Planned | Reserved menu slot; coming in a future update |
-| 8 | **Safety Shutter (`安全快门`)** | ✅ Ready | Automatic minimum shutter speed floor scaled by real-time equivalent focal length |
-| 9 | **Focus Bracket (`对焦包围`)** | ✅ Ready | Automated multi-step focus-bracketing capture sequence with lens telemetry |
-| — | **Playback Focus Box (`回放对焦框`)** | ✅ Ready | Single-photo playback EXIF/MakerNote (`0x2027`/`0x2037`) focus frame with rotation tracking, zoom/grid auto-hide, RAW+JPEG pair protection & Settings toggle (zero SD read when off) |
-| 10 | **Settings (`设置`)** | ✅ Ready | 5GHz Wi-Fi toggle (China Auto), C1 trigger mode, edge-swipe drawer toggle, 180° flip adaptation, Native Menu/Fn touch toggle, Playback Focus Box toggle, and full safe reset |
+| **Drawer** | **Edge-Swipe Filter Drawer** | ✅ Ready | **Left-edge swipe drawer (shutter passthrough)**: 56-look v2 calibrated pack (Sony `ST.cube` paired anti-yellowing, Fuji/Hasselblad 96-patch pre-EC matrix, `r_cross` & Stage 3 drift safety gates, 16-slot LRU LIRO anti-compounding cache), 9-axis tuning (Drag-to-Peek), and SD/flash `.zplook` hot-switching ([Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)) |
+| **Display** | **Display Cal** | ✅ Ready | 11-bit LCD-only display calibration with transparent **Live Workbench** (per-brightness tone curves, native brightness control, 8 axes, 5 presets, hold-to-compare, `.data` source patching) |
+| **Display** | **Aspect Mask** | ✅ Ready | Transparent **Frame Workbench** with 12 framing ratio masks, opacity styles, base mode, and rule-of-thirds guides |
+| **Display** | **Monitor LUT / Color Pad / PB Focus Box** | ✅ Ready | Log/HLG Monitor LUT restore, long-press `Fn` 2D Color/WB Pad, and single-photo EXIF/MakerNote (`0x2027`/`0x2037`) Playback Focus Box with rotation tracking & delete-safe I/O mutex |
+| **Image** | **Video Sampling & Bitrate** | ✅ Ready | **4.9K Oversampling** (1080p `8/10-bit 422 100/150/200M`, 4K `8-bit 420 150M`) & **Full-FOV Binning 1080p** (Mode 10 `3×3` hardware binning, low rolling shutter 1.00× full width `24p/30p`: `8-bit 420 100-200M`, `8/10-bit 422 50-200M`), RAM-only (**8-bit 4:2:0 plays back in camera; 4:2:2 requires PC playback**) |
+| **Image** | **Safety Shutter** | ✅ Ready | Automatic minimum shutter speed floor scaled by real-time equivalent focal length |
+| **Tools** | **Focus Bracket / Custom Shutter Sound** | ✅ Ready | Automated multi-step focus-bracketing sequence with lens telemetry; 2 built-in shutter sounds, SD WAV, per-frame burst trigger & shooting mini widget |
+| **Control** | **Zoom Lever / Hotkeys / Touch Toggles** | ✅ Ready | Independent W/T zoom lever remapping (11 functions incl. Filter Drawer), C1 Short Tap / Hold mode, Fn Long Press toggle, Edge Swipe LUT toggle, and Native Menu/Fn Touch toggle |
+| **System** | **Auto Flip / Wi-Fi 5GHz / Safe Reset** | ✅ Ready | 180° flip adaptation, 5GHz Wi-Fi toggle (China Auto), two-tap Safe Reset, and card-gate status monitor |
 | — | **Super Burst (`超级连拍`)** | 🚧 Planned | High-speed continuous burst feature; in planning & development (roadmap item) |
 | — | **[New UI](https://github.com/nolan2628/ZVE10-Astra-Public)** | 🚧 In Development | Integrating New UI with Creator App support |
 
@@ -145,7 +143,7 @@ Safety and reversibility come first. You can return to 100% stock camera behavio
 
 1. **No Card, No Plugin**: If no SD card is inserted at boot, the plugin stays completely inactive.
 2. **SD Card Kill-Switch (`ZVP_OFF`)**: Create an empty file named `ZVP_OFF` (no extension) in the root folder of your SD card to disable the plugin on startup.
-3. **One-Click Safe Reset**: In **Settings & Safety**, tap **Safe Reset** twice within 3 seconds to revert Filters/Palette, Display Calibration, Wi-Fi settings, shutter sounds, and button preferences back to stock defaults.
+3. **One-Click Safe Reset**: In **System -> Safe Reset**, tap twice within 3 seconds to revert Filters/Palette, Display Calibration, Wi-Fi settings, shutter sounds, and button preferences back to stock defaults.
 
 > [!CAUTION]
 > **Disclaimer**: This is an unofficial experimental plugin built exclusively for the first-generation **Sony ZV-E10 (`ILCE-ZV-E10`)**. It does not support the ZV-E10 II or other camera models. Back up your camera settings before use; you assume all risks.
@@ -268,7 +266,7 @@ ZVE10-Plugin/
 │   ├── zve10_wb_telemetry.json         # Multi-CCT 24-Coef on-camera hardware telemetry
 │   └── zve10_color_pipeline_map.md     # av-cam.bin color pipeline RE map
 ├── include/                 # Core headers
-├── liro/                    # 2K cRAW & color pipeline in-memory hook assembly & linker scripts
+├── liro/                    # Color pipeline in-memory hook assembly & linker scripts
 ├── prebuilt/                # Prebuilt camera libraries (libzve10plugin.so / libzve10plugin-en.so)
 ├── src/                     # Core logic, HAL (`hal/`), UI modules (`ui/`) & generated fonts
 ├── tests/                   # Host unit tests

@@ -6,13 +6,12 @@ Plugin bổ sung bảng chỉnh màu, điều khiển cảm ứng, khung bố c�
 
 ## Dùng giao diện
 
-- Nhấn **C1** để mở hoặc đóng menu chính của plugin; vuốt từ cạnh trái màn hình sang phải ở chế độ ngắm chụp để mở nhanh **ngăn kéo Bộ lọc** (hỗ trợ chụp trực tiếp không gián đoạn nút chụp S1/S2). Có thể đặt C1 ở chế độ nhấn giữ để dành thao tác nhấn ngắn cho chức năng khác.
-- Trong **ngăn kéo Bộ lọc**, sử dụng gói cài sẵn **56 mẫu v2** mặc định hoặc mở thẻ **SD** để nhập nhanh tệp `.zplook` từ thư mục `/ZVP/` trên thẻ SD hay `/setting/zvp/bundles/` trên máy (tải thêm hoặc tự đóng gói bộ `.zplook` tại [Chợ Bộ Lọc Trực Tuyến / ZVE10-Looks](https://nolan2628.github.io/ZVE10-Looks/)), rồi giữ **Fn** để mở bảng chỉnh **Tông** hoặc **WB** (cân bằng trắng). Chọn nút **Gốc** ở góc dưới bên trái để quay về màu gốc.
-- Trong **Tỷ lệ**, chọn khung bố cục như 9:16 hoặc 2.39:1 để căn hình trước khi chụp hay quay.
-- Trong **Màu**, cân chỉnh màn hình LCD. Hai nhãn thu gọn **BH** và **TP** trên thanh chỉnh là độ bão hòa và độ tương phản. Các điều chỉnh ở trang này chỉ tác động đến màn hình.
-- Trong **Lấy mẫu**, chọn chế độ lấy mẫu vượt mức **4.9K** (máy đặt `4K 30p`) hoặc **Gộp 3x3 1080p toàn khung** (`Full-FOV Binning`, máy đặt `HD 24p/25p/30p` — dùng gộp điểm ảnh phần cứng 12-bit `3×3` để giữ góc nhìn APS-C 1.00× và giảm đáng kể hiện tượng méo hình rolling shutter; hỗ trợ `8bit 420 100–200M` và `8/10bit 422 50–200M`). Lưu ý: phát lại xem trước trên máy ảnh hiện chỉ hỗ trợ `8bit 420`, các chế độ `422` cần xem trên máy tính.
-- Trong **Cần zoom**, gán chức năng riêng cho hai hướng W và T, chẳng hạn phóng đại lấy nét hoặc khóa AE.
-- Trong **Âm**, chọn hoặc nghe thử tiếng màn trập. Trong **Cài đặt**, có thể bật/tắt cảm ứng cho menu gốc, bật/tắt **Khung lấy nét xem lại** (tự đọc MakerNote `0x2027`/`0x2037` trên ảnh đơn JPG, theo dõi xoay ngang/dọc, tự ẩn khi phóng to hoặc xem lưới nhiều ảnh) và chọn cách mở plugin.
+- Nhấn **C1** để mở hoặc đóng menu chính Bento gồm **5 thẻ trên cùng (`Màn / Ảnh / Công / Phím / Hệ`)**. Vuốt từ cạnh trái màn hình sang phải ở chế độ ngắm chụp để mở nhanh **ngăn kéo Bộ lọc** (hỗ trợ chụp trực tiếp không gián đoạn nút chụp S1/S2). Trong thẻ **Phím**, có thể đổi C1 sang chế độ nhấn giữ, bật/tắt vuốt trái mở bộ lọc, cảm ứng Menu/Fn gốc và gán chức năng riêng cho **Cần zoom** W/T.
+- Trong **ngăn kéo Bộ lọc**, sử dụng gói cài sẵn **56 mẫu v2** đã hiệu chuẩn toàn bộ (ma trận 96 ô màu chuẩn + tối ưu đa nhiệt độ màu `24-Coef` + cổng an toàn Stage 3 + bộ nhớ đệm ma trận 16 khe LRU chống nhân dồn LIRO), hỗ trợ 9 thanh tinh chỉnh (`Drag-to-Peek`, chạm giữ/đặt lại) hoặc mở thẻ **SD** để nhập tệp `.zplook` từ `/ZVP/` trên thẻ SD hay `/setting/zvp/bundles/` trên máy (tải thêm tại [Chợ Bộ Lọc Trực Tuyến / ZVE10-Looks](https://nolan2628.github.io/ZVE10-Looks/)).
+- Trong thẻ **Màn** (`Hiển thị`): cân chỉnh màn hình LCD qua **bàn chỉnh màu trong suốt** (**BH** và **TP** là bão hòa và tương phản, chỉ tác động màn hình), mở **bàn chọn Khung tỷ lệ** (12 khung & lưới 1/3), chuyển **LUT Xem** (Log/HLG), mở **Bảng màu** (giữ **Fn** ngoài màn hình chụp) và bật/tắt **Khung AF** khi xem lại ảnh đơn (`0x2027`/`0x2037`, bảo vệ xóa ảnh và RAW+JPEG).
+- Trong thẻ **Ảnh**: chỉnh **Lấy mẫu video** (**4.9K -> HD/4K** hoặc **Gộp HD 3×3** giữ góc nhìn 1.00× giảm méo rolling shutter; phát lại trên máy hỗ trợ `8bit 420`, `422` xem trên PC) và **Tốc độ an toàn**.
+- Trong thẻ **Công**: điều khiển **Chụp chồng nét** (Focus Bracket) và chọn/nghe thử **Âm thanh màn trập**.
+- Trong thẻ **Hệ**: bật/tắt tự xoay 180°, **Wi-Fi 5GHz (CN)**, kiểm tra trạng thái thẻ nhớ và **Khôi phục gốc** an toàn.
 
 ## Biên dịch bản tiếng Việt
 
