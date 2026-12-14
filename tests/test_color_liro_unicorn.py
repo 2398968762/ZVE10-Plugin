@@ -167,6 +167,9 @@ OFF_SHM_LIVE_HOOK_HITS = OFF_SHM_DIAG_INITED + 20        # 5956 (11 * 4 = 44B)
 OFF_SHM_CAP_HOOK_HITS = OFF_SHM_LIVE_HOOK_HITS + 44      # 6000 (7 * 4 = 28B)
 OFF_SHM_DIAG_SEQ = OFF_SHM_CAP_HOOK_HITS + 28            # 6028
 OFF_SHM_DIAG_EVENTS = OFF_SHM_DIAG_SEQ + 4               # 6032 (64 * 24B)
+OFF_SHM_MAT_CACHE_EXT = 7620                             # 12 * 44 = 528B
+OFF_SHM_MAT_CACHE_LRU = OFF_SHM_MAT_CACHE_EXT + 528      # 16 * 4 = 64B
+OFF_SHM_MAT_CACHE_CLOCK = OFF_SHM_MAT_CACHE_LRU + 64     # 4B
 
 
 def align_up(v: int, a: int = 0x1000) -> int:
@@ -824,4 +827,81 @@ def test_lut_bypass_hi_passthrough(fw_and_blob):
     uc.mem_write(bank0 + OFF_BANK_LUT_BYPASS_HI, bytes([0xA7]))
     call_arm_fn(uc, u32(uc, VTABLE_B_VA + 10 * 4), (p1, p2))
     assert uc.mem_read(coord_out + 0x10, 1)[0] == 0xA7
+    assert ro_violations == []
+
+
+def test_five_coord_pingpong_collision_and_skip_rewrite_no_mul_blowup(fw_and_blob):
+    """复现并回归 S1 彩屏根因：3 个 Capture 占位 + 2 个 (va>>4)&3==3 同址碰撞 LiveView + 原厂跳过写盘时绝不发生 M^N 连乘。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    stock_mat = [1241, -205, -12, 62, 1116, -154, 30, -251, 1245]
+    live_mul = [1075, 33, -87, -115, 1217, -77, -125, 4, 1146]
+    photo_mul = [1081, 37, -97, -128, 1238, -86, -139, 5, 1160]
+    exp_live = [1302, -158, -123, -68, 1368, -275, -118, -252, 1394]
+
+    install_in_vm(uc, hdr)
+    stub_cap = STUB_CODE_VA
+    stub_live = STUB_CODE_VA + 0x40
+    uc.mem_write(stub_cap, struct.pack("<I", 0xE12FFF1E))
+    uc.mem_write(stub_live, struct.pack("<I", 0xE12FFF1E))
+    inited = set()
+
+    def on_stub(mu, _address, _size, _user):
+        p2 = mu.reg_read(UC_ARM_REG_R1)
+        co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+        if co not in inited:
+            # 仅首次出现写入原厂矩阵，模拟后续所有 S1 对焦帧全部跳过重写 MAT3X3
+            inited.add(co)
+            mu.mem_write(co + 0x50, struct.pack("<9h", *stock_mat))
+            p58 = struct.unpack("<I", mu.mem_read(p2 + 0x58, 4))[0]
+            aux_p = struct.unpack("<I", mu.mem_read(p58, 4))[0]
+            mu.mem_write(aux_p + 0xAE, struct.pack("<9h", *stock_mat))
+        mu.mem_write(co + 0x14, struct.pack("<I", 0x63F02000))
+
+    uc.hook_add(UC_HOOK_CODE, on_stub, begin=stub_cap, end=stub_live + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_CAP + 0 * 4, stub_cap)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 2 * 4, stub_live)
+
+    p1, p2, _, aux, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_MATRIX | CH_LUT3D)
+    w32(uc, bank0 + OFF_BANK_FLAGS, FLAG_MATRIX_MUL)
+    uc.mem_write(bank0 + OFF_BANK_PHOTO_MAT, struct.pack("<9h", *photo_mul))
+    uc.mem_write(bank0 + OFF_BANK_LIVE_MAT, struct.pack("<9h", *live_mul))
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    # 1. 先让 3 个 Capture coord_out 进入缓存（旧实现会占死 mat_cache[0..2]）
+    cap_coords = [STUB_DATA_VA + 0x1000, STUB_DATA_VA + 0x1100, STUB_DATA_VA + 0x1200]
+    fn_cap0 = u32(uc, VTABLE_A_VA + 0 * 4)
+    for co in cap_coords:
+        uc.mem_write(co, b"\x00" * 0x100)
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_cap0, (p1, p2))
+
+    # 2. 两个 (va >> 4) & 3 == 3 同址碰撞的 LiveView Ping-Pong coord_out 交替跳过写盘 40 帧
+    live_a = STUB_DATA_VA + 0x18FC  # (>>4)&3 == 3
+    live_b = STUB_DATA_VA + 0x1BB4  # (>>4)&3 == 3
+    for co in (live_a, live_b):
+        uc.mem_write(co, b"\x00" * 0x100)
+
+    fn_b4 = u32(uc, VTABLE_B_VA + 4 * 4)  # B[4] -> live_thunks[2]
+    for fidx in range(40):
+        co = live_a if (fidx & 1) == 0 else live_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b4, (p1, p2))
+        got_mat = list(struct.unpack("<9h", uc.mem_read(co + 0x50, 18)))
+        got_aux = list(struct.unpack("<9h", uc.mem_read(aux + 0xAE, 18)))
+        assert got_mat == exp_live, f"帧 {fidx} co=0x{co:x} 发生连乘偏移: {got_mat}"
+        assert got_aux == exp_live
+
+    # 验证 diag_events 仅记录极少数初始事件（不再每帧 NEW_COORD 刷爆），且全部跳过帧均被安全复原
+    assert u32(uc, SHM_VMA + OFF_SHM_MAT_SKIP_HITS) == 38
+    assert u32(uc, SHM_VMA + OFF_SHM_DIAG_SEQ) <= 5
     assert ro_violations == []

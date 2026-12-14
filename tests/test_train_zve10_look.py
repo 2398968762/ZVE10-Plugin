@@ -922,6 +922,8 @@ def test_stage3_wb_optimization_warm_day_and_monochrome(tmp_path: Path) -> None:
     )
     wb_rep = recipe["metrics"]["wb_de00_by_point"]
     assert wb_rep["accepted"] is True
+    assert wb_rep["safety_gate_ok"] is True
+    assert wb_rep["max_drift_vs_p1_lsb"] <= 20
     assert wb_rep["drift_6500k_lsb"] <= 1
     assert wb_rep["weighted_mean_stage3"] < wb_rep["weighted_mean_p1"]
     assert wb_rep["points"]["3200K"]["stage3_opt"] < wb_rep["points"]["3200K"]["p1_init"]
@@ -929,6 +931,9 @@ def test_stage3_wb_optimization_warm_day_and_monochrome(tmp_path: Path) -> None:
     assert len(dc["d1"]) == 8 and len(dc["d2"]) == 8 and len(dc["ref_offset"]) == 8
     assert all(-128 <= v <= 127 for v in dc["d1"])
     assert all(-128 <= v <= 127 for v in dc["d2"])
+    p1_d1, p1_d2, _, _ = trainer.compute_p1_dyn_chroma_params(recipe["photo"]["coef8"])
+    assert all(abs(dc["d1"][i] - p1_d1[i]) <= 12 for i in range(8))
+    assert all(abs(dc["d2"][i] - p1_d2[i]) <= 12 for i in range(8))
 
     # 黑白单色目标下禁用 Stage 3 且不生成 dyn_chroma
     gray_val = np.mean(src, axis=1, keepdims=True)
@@ -1037,3 +1042,63 @@ def test_scene_linear_anchor_eliminates_double_s_curve(tmp_path: Path) -> None:
         axis=-1,
     )
     assert trainer._is_monochrome_targets(sepia_tgt) is True
+
+
+def test_p1_r_cross_and_stage3_safety_gate_bounds() -> None:
+    """回归验证 P1 r_cross = clamp(r_diag_mean, 0.75, 1.25) 与 Stage 3 d1/d2 ±12 / <=20 LSB 门禁。"""
+    # 1. 对角 1.0x 但交叉项极低 -> r_cross 保持 1.0，不腰斩原厂交叉斜率
+    d1_unit, d2_unit, _, scales_unit = trainer.compute_p1_dyn_chroma_params([0, 0, -5, 0, 95, 90, 141, 89])
+    assert all(abs(s - 1.0) < 1e-6 for s in scales_unit[:4])
+    assert d1_unit[:4] == list(trainer.K_ST_CHROMA_D1[:4])
+    assert d2_unit[:4] == list(trainer.K_ST_CHROMA_D2[:4])
+
+    # 2. 极低饱和下限 0.75 & 极高饱和上限 1.25
+    d1_lo, _, _, scales_lo = trainer.compute_p1_dyn_chroma_params([0, 0, 0, 0, 20, 20, 30, 20])
+    assert all(abs(s - 0.75) < 1e-6 for s in scales_lo[:4])
+    assert d1_lo[0] == -15
+    d1_hi, _, _, scales_hi = trainer.compute_p1_dyn_chroma_params([0, 0, 0, 0, 220, 220, 250, 220])
+    assert all(abs(s - 1.25) < 1e-6 for s in scales_hi[:4])
+    assert d1_hi[0] == -25
+
+    # 3. Stage 3 在极端偏黄诱导下始终满足 ±12 限幅与 <=20 LSB 门禁（未过门禁自动回退 P1）
+    wb_path = REPO_ROOT / "docs" / "zve10_wb_telemetry.json"
+    if not wb_path.exists():
+        pytest.skip("缺少 docs/zve10_wb_telemetry.json")
+    wb_data = json.loads(wb_path.read_text(encoding="utf-8"))
+    calib = json.loads(CALIB_JSON.read_text(encoding="utf-8"))
+    src, is_gray = trainer._generate_sample_palette()
+    tgt_day = src.copy()
+    tgt_extreme_warm = np.stack(
+        [
+            np.clip(src[:, 0] * 1.45, 0.0, 1.0),
+            np.clip(src[:, 1] * 1.15, 0.0, 1.0),
+            np.clip(src[:, 2] * 0.25, 0.0, 1.0),
+        ],
+        axis=-1,
+    ).astype(np.float32)
+    recipe_ext, _ = trainer.train_look(
+        src_np=src,
+        tgt_np=tgt_day,
+        is_gray_np=is_gray,
+        calib_data=calib,
+        name="Stage3GateClamp",
+        source_meta={"type": "unit_test"},
+        steps_stage1=40,
+        steps_stage2_coef=30,
+        steps_stage2_joint=40,
+        wb_telemetry=wb_data,
+        tgt_warm_np=tgt_extreme_warm,
+        wb_reg=0.0,
+        steps_stage3_wb=80,
+    )
+    wb_rep = recipe_ext["metrics"]["wb_de00_by_point"]
+    if wb_rep["accepted"]:
+        assert wb_rep["safety_gate_ok"] is True
+        assert wb_rep["max_drift_vs_p1_lsb"] <= 20
+        p1_d1, p1_d2, _, _ = trainer.compute_p1_dyn_chroma_params(recipe_ext["photo"]["coef8"])
+        dc = recipe_ext["dyn_chroma"]
+        assert all(abs(dc["d1"][i] - p1_d1[i]) <= 12 for i in range(8))
+        assert all(abs(dc["d2"][i] - p1_d2[i]) <= 12 for i in range(8))
+    else:
+        assert "dyn_chroma" not in recipe_ext
+        assert wb_rep["weighted_mean_stage3"] == wb_rep["weighted_mean_p1"]

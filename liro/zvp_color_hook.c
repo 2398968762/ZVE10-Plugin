@@ -134,31 +134,66 @@ static uint32_t zvp_mat_eq9(const int16_t *a, const volatile int16_t *b)
     return 1U;
 }
 
+static zvp_color_mat_cache_t *zvp_mat_cache_slot(zvp_color_shm_t *shm, uint32_t idx)
+{
+    if (idx < ZVP_COLOR_MAT_CACHE_CNT) {
+        return &shm->mat_cache[idx];
+    }
+    return &shm->mat_cache_ext[idx - ZVP_COLOR_MAT_CACHE_CNT];
+}
+
 static zvp_color_mat_cache_t *zvp_find_mat_cache(zvp_color_shm_t *shm,
                                                    uint32_t coord_va,
                                                    uint32_t create)
 {
     uint32_t i;
-    zvp_color_mat_cache_t *empty_slot = (zvp_color_mat_cache_t *)0;
+    uint32_t empty_idx = ZVP_COLOR_MAT_CACHE_TOTAL_CNT;
 
-    for (i = 0U; i < ZVP_COLOR_MAT_CACHE_CNT; ++i) {
-        zvp_color_mat_cache_t *c = &shm->mat_cache[i];
+    for (i = 0U; i < ZVP_COLOR_MAT_CACHE_TOTAL_CNT; ++i) {
+        zvp_color_mat_cache_t *c = zvp_mat_cache_slot(shm, i);
         if (c->valid != 0U) {
             if (c->coord_va == coord_va) {
+                if (create != 0U) {
+                    shm->mat_cache_lru[i] = ++shm->mat_cache_clock;
+                }
                 return c;
             }
-        } else if (empty_slot == (zvp_color_mat_cache_t *)0) {
-            empty_slot = c;
+        } else if (empty_idx == ZVP_COLOR_MAT_CACHE_TOTAL_CNT) {
+            empty_idx = i;
         }
     }
 
     if (create == 0U) {
         return (zvp_color_mat_cache_t *)0;
     }
-    if (empty_slot != (zvp_color_mat_cache_t *)0) {
-        return empty_slot;
+
+    if (empty_idx < ZVP_COLOR_MAT_CACHE_TOTAL_CNT) {
+        shm->mat_cache_lru[empty_idx] = ++shm->mat_cache_clock;
+        return zvp_mat_cache_slot(shm, empty_idx);
     }
-    return &shm->mat_cache[(coord_va >> 4) & (ZVP_COLOR_MAT_CACHE_CNT - 1U)];
+
+    /* 全满时按最久未用 (LRU) 淘汰，并避开当前主 LiveView 实例防止双缓冲互相踩踏 */
+    uint32_t victim_idx = 0U;
+    uint32_t victim_set = 0U;
+    uint32_t min_lru = 0U;
+    for (i = 0U; i < ZVP_COLOR_MAT_CACHE_TOTAL_CNT; ++i) {
+        zvp_color_mat_cache_t *c = zvp_mat_cache_slot(shm, i);
+        if (shm->diag_inited != 0U && c->coord_va == shm->diag_prev_coord_va) {
+            continue;
+        }
+        uint32_t lru = shm->mat_cache_lru[i];
+        if (victim_set == 0U || (int32_t)(lru - min_lru) < 0) {
+            victim_idx = i;
+            min_lru = lru;
+            victim_set = 1U;
+        }
+    }
+    shm->mat_cache_lru[victim_idx] = ++shm->mat_cache_clock;
+    {
+        zvp_color_mat_cache_t *victim = zvp_mat_cache_slot(shm, victim_idx);
+        victim->valid = 0U;
+        return victim;
+    }
 }
 
 typedef struct zvp_pre_state {
@@ -365,6 +400,7 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
     uint32_t ev_triggers = 0U;
     uint8_t do_write = 0U;
     uint8_t mat_skipped = 0U;
+    int16_t stock_mat_copy[9];
     int16_t post_mat[9];
 
     if (shm->magic != ZVP_COLOR_MAGIC) {
@@ -406,13 +442,15 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
     coord_va = (uint32_t)(uintptr_t)coord_out;
     shm->last_coord_out = coord_va;
 
-    /* 回采原厂参数快照，供诊断与后续标定读取 */
+    /* 回采原厂参数快照，供诊断与后续标定读取；stock_mat 同时保留在栈上避免多任务并发覆盖 */
     {
         const volatile int16_t *sm = (const volatile int16_t *)(coord_out + ZVP_CC_OFF_MAT3X3);
         const volatile int16_t *sc = (const volatile int16_t *)(coord_out + ZVP_CC_OFF_COEF8);
         for (i = 0U; i < 9U; ++i) {
-            shm->sampled_stock_mat[i] = sm[i];
-            post_mat[i] = sm[i];
+            int16_t v = sm[i];
+            stock_mat_copy[i] = v;
+            shm->sampled_stock_mat[i] = v;
+            post_mat[i] = v;
         }
         for (i = 0U; i < 8U; ++i) {
             shm->sampled_stock_coef[i] = sc[i];
@@ -444,7 +482,7 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
             zvp_apply_matrix(coord_out, param2, bank, is_capture, post_mat);
             if ((bank->flags & ZVP_COLOR_FLAG_MATRIX_MUL) != 0U) {
                 for (i = 0U; i < 9U; ++i) {
-                    cache->stock_mat[i] = shm->sampled_stock_mat[i];
+                    cache->stock_mat[i] = stock_mat_copy[i];
                     cache->post_mat[i] = post_mat[i];
                 }
                 cache->valid = 2U;
@@ -575,7 +613,7 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
         ev->flags = meta;
         ev->coord_va = coord_va;
         ev->stock_lut_ptr = shm->sampled_stock_lut_ptr;
-        ev->stock_mat0 = shm->sampled_stock_mat[0];
+        ev->stock_mat0 = stock_mat_copy[0];
         ev->post_mat0 = post_mat[0];
         ev->live_gen = bank->generation;
         shm->diag_seq = seq + 1U;

@@ -75,15 +75,13 @@ def compute_p1_dyn_chroma_params(
     photo_coef: list[int] | tuple[int, ...],
 ) -> tuple[list[int], list[int], list[int], list[float]]:
     """复刻 src/zvp_lut.c::decode_slot_packet() 的 P1 分象限比例自适应缩放。"""
-    sum_pkt_cross = sum(abs(float(photo_coef[i])) for i in range(4))
-    sum_st_cross = sum(abs(float(K_ST_COEF8_6500K[i])) for i in range(4))
     ratio_diag = [
         min(max(float(photo_coef[4 + i]) / float(K_ST_COEF8_6500K[4 + i]), 0.25), 1.85)
         for i in range(4)
     ]
     r_diag_mean = sum(ratio_diag) * 0.25
-    r_cross_raw = (sum_pkt_cross / sum_st_cross) if sum_st_cross > 1e-6 else 1.0
-    r_cross = min(max(0.5 * (r_cross_raw + r_diag_mean), 0.35), 1.25)
+    # 交叉项温漂仅跟随对角饱和度均值并保底 0.75，避免低交叉项滤镜在非 6500K 光源下温漂补偿腰斩
+    r_cross = min(max(r_diag_mean, 0.75), 1.25)
 
     scales = [r_cross if i < 4 else ratio_diag[i - 4] for i in range(8)]
     d1 = [max(-128, min(127, round_i32_c(float(K_ST_CHROMA_D1[i]) * scales[i]))) for i in range(8)]
@@ -692,13 +690,26 @@ def forward_hw_stock_srgb(x_in_np: np.ndarray, calib_data: dict[str, Any]) -> np
     return np.clip(out.cpu().numpy(), 0.0, 1.0).astype(np.float32)
 
 
+# 由真机 6500K 原厂 Standard 96 色卡 (DSC00299 ARW<->JPG) 实测拟合的 Linear sRGB -> 硬件 pre-EC 线性空间矩阵
+# 严格按行归一化至 1.0000，确保灰轴恒等不变且与后级 stock_coef8 (1.4x~2.2x 饱和增益) 色域匹配
+K_SRGB_TO_PRE_EC_MAT = np.array(
+    [
+        [0.69879, 0.11170, 0.18951],
+        [0.08449, 0.81766, 0.09785],
+        [0.22635, -0.03706, 0.81071],
+    ],
+    dtype=np.float64,
+)
+
+
 def build_scene_linear_samples(
     lut_path: Path,
     anchor_lut_path: Path,
     calib_data: dict[str, Any],
     warm_lut_path: Path | None = None,
+    pre_ec_matrix: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None, np.ndarray, str, float, float]:
-    """场景线性 ProPhoto(1.8) 硬件直映采样：绕过 srgb_to_pre_ec_linear，彻底消除双倍 S 曲线。"""
+    """场景线性 ProPhoto(1.8) 硬件直映采样：使用真机校准 pre-EC 空间矩阵，消除双倍 S 曲线与色域失配。"""
     ev_hw, ev_lut = solve_scene_linear_ev_pair(calib_data, anchor_lut_path)
     tgt_table, tmin, tmax, title = load_any_lut(lut_path)
     warm_table, wmin, wmax = (None, None, None)
@@ -733,9 +744,10 @@ def build_scene_linear_samples(
     is_gray = np.zeros(len(lin_all), dtype=bool)
     is_gray[len(lin_color) + len(lin_extra) :] = True
 
-    # 3) 硬件前向输入 x_in = lin_srgb * (4096 * 2^ev_hw) 与原厂直出对照 src_srgb
+    # 3) 硬件前向输入：经真机校准 M_sRGB_to_preEC 转至硬件 pre-EC 线性空间（灰轴因行和=1.0 保持恒等）
+    m_pre = K_SRGB_TO_PRE_EC_MAT if pre_ec_matrix is None else np.asarray(pre_ec_matrix, dtype=np.float64)
     scale_hw = 4096.0 * (2.0 ** ev_hw)
-    x_in_np = np.clip(lin_all * scale_hw, 0.0, 8192.0).astype(np.float32)
+    x_in_np = np.clip((lin_all @ m_pre.T) * scale_hw, 0.0, 8192.0).astype(np.float32)
     src_srgb = forward_hw_stock_srgb(x_in_np, calib_data)
 
     # 4) 目标 LUT 查找：同一家族共享 Anchor LUT 的 ev_lut
@@ -1977,7 +1989,12 @@ def compute_loss(
     loss_reg = loss_mat_bal + loss_mat_sum + loss_mat_off
     if use_coef8:
         coef_q = aux["coef_q"]
-        if max_cross_eff > 0.0:
+        if max_cross_eff > 32.0 and stock_coef8 is not None:
+            # 完整原厂基准锚定模式：交叉项围绕原厂 stock_coef8[:4] (-30,-45,-107,+11) 温和正则，
+            # 避免强行归零把原厂色相基准全部甩给 3x3 Matrix 导致矩阵畸变
+            dc_cross = coef_q[:4] - stock_coef8[:4]
+            loss_reg = loss_reg + torch.mean((dc_cross / 24.0) ** 2) * 0.06
+        elif max_cross_eff > 0.0:
             c_cross = coef_q[:4]
             # 对受控释放的交叉耦合项施加幅度约束与相对象限连续性正则，避免 Cb=0/Cr=0 轴折痕
             loss_reg = loss_reg + torch.mean((c_cross / 16.0) ** 2) * 0.08
@@ -2196,13 +2213,19 @@ def _run_stage3_wb_optimization(
     sw_sum = torch.sum(sw_t) + 1e-8
 
     r1_65, _w0_65, w1_65, w2_65, b_65 = [float(v) for v in w_6500]
-    opt3 = torch.optim.Adam([d1_param, d2_param], lr=1.5)
+    d1_lo_t = torch.clamp(d1_init_t - 12.0, -128.0, 127.0)
+    d1_hi_t = torch.clamp(d1_init_t + 12.0, -128.0, 127.0)
+    d2_lo_t = torch.clamp(d2_init_t - 12.0, -128.0, 127.0)
+    d2_hi_t = torch.clamp(d2_init_t + 12.0, -128.0, 127.0)
+    opt3 = torch.optim.Adam([d1_param, d2_param], lr=1.2)
     sch3 = torch.optim.lr_scheduler.CosineAnnealingLR(opt3, T_max=max(1, steps_stage3_wb), eta_min=0.05)
 
     for _ in range(max(1, steps_stage3_wb)):
         opt3.zero_grad()
-        d1_q = ste_round_clamp(d1_param, -128.0, 127.0)
-        d2_q = ste_round_clamp(d2_param, -128.0, 127.0)
+        d1_c = torch.maximum(torch.minimum(d1_param, d1_hi_t), d1_lo_t)
+        d2_c = torch.maximum(torch.minimum(d2_param, d2_hi_t), d2_lo_t)
+        d1_q = ste_round_clamp(d1_c, -128.0, 127.0)
+        d2_q = ste_round_clamp(d2_c, -128.0, 127.0)
 
         a_65 = ste_asr8(d1_q * r1_65)
         b_65_t = ste_asr8(d1_q * w2_65 + d2_q * w1_65)
@@ -2230,26 +2253,57 @@ def _run_stage3_wb_optimization(
             loss_pts = loss_pts + loss_de_k + loss_mse_k
 
         loss_pts = loss_pts / float(len(active_pts))
+        # 软约束 + 硬边界：防止 d1/d2 反向拉扯导致 FL_CoolWhite/3200K 相对 P1 漂移超过安全门禁 (<=20 LSB)
+        d1_diff = d1_q - d1_init_t
+        d2_diff = d2_q - d2_init_t
+        fl_swing = torch.abs(d2_diff - d1_diff * (r1_65 / 256.0))
+        loss_gate = torch.sum(F.relu(fl_swing - 18.0) ** 2) * 0.5
         loss_reg = wb_reg * (
-            torch.mean(((d1_q - d1_init_t) / 16.0) ** 2)
-            + torch.mean(((d2_q - d2_init_t) / 16.0) ** 2)
-        )
+            torch.mean((d1_diff / 12.0) ** 2)
+            + torch.mean((d2_diff / 12.0) ** 2)
+        ) + loss_gate
         total3 = loss_pts + loss_reg
         total3.backward()
         opt3.step()
         sch3.step()
         with torch.no_grad():
-            d1_param.clamp_(-128.0, 127.0)
-            d2_param.clamp_(-128.0, 127.0)
+            d1_param.copy_(torch.maximum(torch.minimum(d1_param, d1_hi_t), d1_lo_t))
+            d2_param.copy_(torch.maximum(torch.minimum(d2_param, d2_hi_t), d2_lo_t))
 
     with torch.no_grad():
-        d1_cand = [max(-128, min(127, int(round(v)))) for v in d1_param.cpu().numpy().tolist()]
-        d2_cand = [max(-128, min(127, int(round(v)))) for v in d2_param.cpu().numpy().tolist()]
+        d1_cand = [
+            max(-128, min(127, max(d1_init[i] - 12, min(d1_init[i] + 12, int(round(v))))))
+            for i, v in enumerate(d1_param.cpu().numpy().tolist())
+        ]
+        d2_cand = [
+            max(-128, min(127, max(d2_init[i] - 12, min(d2_init[i] + 12, int(round(v))))))
+            for i, v in enumerate(d2_param.cpu().numpy().tolist())
+        ]
         interp_65 = eval_dyn_interp_int(d1_cand, d2_cand, w_6500)
         ref_cand = [int(corr_6500[i] + interp_65[i]) for i in range(8)]
 
+    # 7 色温点安全硬门禁：相对 P1 物理基准的额外温漂偏移 <= 20 LSB（防止 3200K/荧光灯下黄轴 c[5] 暴涨或交叉项破界）
+    c65_cand = eval_dyn_coef8_int(photo_coef, corr_6500, w_6500, d1_cand, d2_cand, ref_cand)
+    c65_p1 = eval_dyn_coef8_int(photo_coef, corr_6500, w_6500, d1_init, d2_init, ref_init)
+    max_drift_vs_p1 = 0
+    max_drift_vs_stock = 0
+    for pt in samples:
+        pt_corr = [int(v) for v in pt["sampled_chroma_corr"]]
+        pt_w = [int(v) for v in pt["sampled_chroma_weights"]]
+        ck = eval_dyn_coef8_int(photo_coef, pt_corr, pt_w, d1_cand, d2_cand, ref_cand)
+        ck_p1 = eval_dyn_coef8_int(photo_coef, pt_corr, pt_w, d1_init, d2_init, ref_init)
+        st_k = [int(v) for v in pt["sampled_stock_coef"]]
+        for ch in range(8):
+            drift_p1 = abs((ck[ch] - c65_cand[ch]) - (ck_p1[ch] - c65_p1[ch]))
+            if drift_p1 > max_drift_vs_p1:
+                max_drift_vs_p1 = drift_p1
+            drift_st = abs((ck[ch] - st_k[ch]) - (c65_cand[ch] - base_stock_coef[ch]))
+            if drift_st > max_drift_vs_stock:
+                max_drift_vs_stock = drift_st
+
     opt_by_pt, opt_mean, opt_drift = _eval_int_wb(d1_cand, d2_cand, ref_cand)
-    accepted = (opt_drift <= 1) and (opt_mean < init_mean - 1e-4)
+    safety_ok = (max_drift_vs_p1 <= 20)
+    accepted = safety_ok and (opt_drift <= 1) and (opt_mean < init_mean - 1e-4)
 
     if accepted:
         recipe["dyn_chroma"] = {
@@ -2260,6 +2314,9 @@ def _run_stage3_wb_optimization(
 
     return {
         "accepted": bool(accepted),
+        "safety_gate_ok": bool(safety_ok),
+        "max_drift_vs_p1_lsb": int(max_drift_vs_p1),
+        "max_drift_vs_stock_lsb": int(max_drift_vs_stock),
         "weighted_mean_p1": round(init_mean, 4),
         "weighted_mean_stage3": round(opt_mean if accepted else init_mean, 4),
         "candidate_mean_stage3": round(opt_mean, 4),

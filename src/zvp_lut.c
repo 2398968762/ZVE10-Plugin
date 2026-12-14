@@ -415,19 +415,15 @@ static void decode_slot_packet(const uint8_t *e,
             }
             pkt->flags |= ZVP_COLOR_FLAG_DYN_CHROMA;
         } else {
-            double sum_pkt_cross = 0.0;
-            double sum_st_cross  = 0.0;
-            double r_diag_sum    = 0.0;
+            double r_diag_sum = 0.0;
             double ratio_diag[4];
             for (uint32_t i = 0u; i < 4u; i++) {
-                sum_pkt_cross += fabs_d((double)pkt->photo_coef[i]);
-                sum_st_cross  += fabs_d((double)k_stock_coef8_6500k[i]);
                 ratio_diag[i] = clamp_d((double)pkt->photo_coef[4u + i] / (double)k_stock_coef8_6500k[4u + i], 0.25, 1.85);
                 r_diag_sum += ratio_diag[i];
             }
+            /* 交叉项温漂仅跟随对角饱和度均值缩放并保底 0.75，避免低交叉项滤镜在 3200K/荧光灯下温漂补偿腰斩 */
             double r_diag_mean = r_diag_sum * 0.25;
-            double r_cross_raw = (sum_st_cross > 1e-6) ? (sum_pkt_cross / sum_st_cross) : 1.0;
-            double r_cross = clamp_d(0.5 * (r_cross_raw + r_diag_mean), 0.35, 1.25);
+            double r_cross = clamp_d(r_diag_mean, 0.75, 1.25);
             for (uint32_t i = 0u; i < 8u; i++) {
                 double s_i = (i < 4u) ? r_cross : ratio_diag[i - 4u];
                 pkt->dyn_d1[i] = (int16_t)round_i32((double)k_st_chroma_d1[i] * s_i);

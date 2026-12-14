@@ -33,6 +33,8 @@ extern "C" {
 #define ZVP_COLOR_LIVE_HOOK_CNT     11U
 #define ZVP_COLOR_EC_DIR_CNT        72U
 #define ZVP_COLOR_MAT_CACHE_CNT     4U
+#define ZVP_COLOR_MAT_CACHE_EXT_CNT 12U
+#define ZVP_COLOR_MAT_CACHE_TOTAL_CNT (ZVP_COLOR_MAT_CACHE_CNT + ZVP_COLOR_MAT_CACHE_EXT_CNT)
 #define ZVP_COLOR_DIAG_EVENTS_MAX   64U
 
 /* 固件已确认 VTable / 目录基址 */
@@ -202,6 +204,11 @@ typedef struct zvp_color_shm {
     volatile int16_t  sampled_dyn_coef[8];
     volatile uint32_t dyn_chroma_writes;
     volatile uint32_t dyn_chroma_fallback;
+
+    /* 矩阵防连乘缓存扩展槽与全相联 LRU 状态（置于既有结构尾部，保持前 7620B 偏移不变） */
+    zvp_color_mat_cache_t mat_cache_ext[ZVP_COLOR_MAT_CACHE_EXT_CNT];
+    volatile uint32_t     mat_cache_lru[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    volatile uint32_t     mat_cache_clock;
 } zvp_color_shm_t;
 
 /* LIRO Hook 二进制固定头部（位于 0x64724000） */
@@ -221,6 +228,7 @@ _Static_assert(sizeof(zvp_ec_gamma_rec_t) == 436U, "zvp_ec_gamma_rec_t 必须严
 _Static_assert(sizeof(zvp_color_bank_t) == 2640U, "zvp_color_bank_t 必须保持 2640 字节兼容布局");
 _Static_assert(sizeof(zvp_color_mat_cache_t) == 44U, "zvp_color_mat_cache_t 必须严格为 44 字节");
 _Static_assert(sizeof(zvp_color_diag_event_t) == 24U, "zvp_color_diag_event_t 必须严格为 24 字节");
+_Static_assert(__builtin_offsetof(zvp_color_shm_t, dyn_chroma_fallback) == 7616U, "前 7620B 既有 SHM 偏移必须保持不变");
 _Static_assert(sizeof(zvp_color_shm_t) <= ZVP_COLOR_SHM_SIZE, "zvp_color_shm_t 超出 16 KiB SHM 预算");
 _Static_assert((sizeof(zvp_color_header_t) % 4U) == 0U, "zvp_color_header_t 必须 4 字节对齐");
 #endif
