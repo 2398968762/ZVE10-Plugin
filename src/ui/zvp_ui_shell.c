@@ -59,6 +59,9 @@ void zvp_ui_build(zvp_ui_t *ui)
     /* 最底层：纵横比实时取景遮罩与构图线画布 (640x480 全屏，无任何交互) */
     zvp_ui_overlay_aspect_build(ui, ui->scr);
 
+    /* 回放对焦框：位于菜单之下、取景之上 */
+    zvp_ui_overlay_pb_focus_build(ui, ui->scr);
+
     /* 左侧一级菜单栏：保持 96x464 紧凑外框，选项扩大至 85x48 防触控误触 */
     ui->left_nav = lv_obj_create(ui->scr);
     lv_obj_set_pos(ui->left_nav, 8, 8);
@@ -320,14 +323,27 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #else
     bool show_safety_toast = false;
 #endif
-    bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_aspect || show_safety_toast;
+    int pbf_x = 0, pbf_y = 0, pbf_w = 0, pbf_h = 0;
+    bool show_pb_focus = (!show_menu && !show_drawer) &&
+                         zvp_pb_focus_screen_rect(&pbf_x, &pbf_y, &pbf_w, &pbf_h);
+    bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_aspect ||
+                        show_safety_toast || show_pb_focus;
 
     static bool s_was_overlay = false;
 
     if (need_overlay) {
-        if (zvp_bridge_ensure_canvas(&rt->bridge) == 0 && !rt->lvgl.initialized) {
-            if (zvp_lvgl_port_init(&rt->lvgl, &rt->bridge) == 0) {
-                zvp_ui_build(ui);
+        if (zvp_bridge_ensure_canvas(&rt->bridge) == 0) {
+            if (!rt->lvgl.initialized) {
+                (void)zvp_lvgl_port_init(&rt->lvgl, &rt->bridge);
+            }
+            if (rt->lvgl.initialized && !ui->built) {
+                if (show_menu || show_drawer || show_mini || show_pal ||
+                    show_aspect || show_safety_toast) {
+                    zvp_ui_build(ui);
+                } else {
+                    /* 仅回放对焦框：不构建整页 UI，避免回放时触发音量扫描等副作用 */
+                    zvp_ui_overlay_pb_focus_build(ui, lv_screen_active());
+                }
             }
         }
         if (ui->built) {
@@ -347,6 +363,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             zvp_ui_overlay_mini_sync(ui, show_mini);
             zvp_ui_overlay_palette_sync(ui, show_pal, show_pal_picker);
             zvp_ui_overlay_aspect_sync(ui, rt, show_aspect);
+            zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pbf_x, pbf_y, pbf_w, pbf_h);
             zvp_ui_overlay_lut_drawer_sync(ui, rt, show_drawer);
 #if ZVP_FEAT_SAFETY_SHUTTER
             zvp_ui_show_safety_toast(ui, rt);
@@ -362,6 +379,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             if (!s_was_overlay && ui->scr) {
                 lv_obj_invalidate(ui->scr);
             }
+        } else {
+            /* 未构建整页 UI 时只同步回放对焦框 */
+            zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pbf_x, pbf_y, pbf_w, pbf_h);
         }
         zvp_input_set_mini_widget(&rt->input,
                                   show_mini,
@@ -398,10 +418,13 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             zvp_ui_overlay_mini_sync(ui, false);
             zvp_ui_overlay_palette_sync(ui, false, false);
             zvp_ui_overlay_lut_drawer_sync(ui, rt, false);
+            zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
 #if ZVP_FEAT_SAFETY_SHUTTER
             zvp_ui_safety_toast_hide(ui);
 #endif
             zvp_ui_overlay_aspect_sync(ui, rt, false);
+        } else {
+            zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
         }
         if (s_was_overlay) {
             zvp_bridge_clear_canvas(&rt->bridge);

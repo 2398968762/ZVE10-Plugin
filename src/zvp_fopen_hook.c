@@ -17,6 +17,7 @@ extern void zvp_capture_probe_on_osal(uintptr_t lr, const char *tag,
 extern bool zvp_sound_has_active_remap(void);
 extern const char *zvp_sound_remap_fopen_path(const char *path);
 extern bool zvp_runtime_is_bypassed(void);
+extern void zvp_pb_focus_note_open(const char *path);
 
 /* 不包含 <stdio.h>，避免 glibc 的 __REDIRECT 将 fopen 改名为 fopen64 */
 typedef void *(*zvp_fn_fopen_t)(const char *path, const char *mode);
@@ -126,6 +127,9 @@ void *fopen(const char *path, const char *mode)
     if (remap && path && actual != path && fp != NULL) {
         __atomic_store_n(&g_zvp_pending_adf_load, 1u, __ATOMIC_RELEASE);
     }
+    if (fp) {
+        zvp_pb_focus_note_open(path);
+    }
     log_sound_fopen("fopen", path, actual, mode, fp);
     return fp;
 }
@@ -142,6 +146,9 @@ void *fopen64(const char *path, const char *mode)
     void *fp = fn ? fn(actual, mode) : NULL;
     if (remap && path && actual != path && fp != NULL) {
         __atomic_store_n(&g_zvp_pending_adf_load, 1u, __ATOMIC_RELEASE);
+    }
+    if (fp) {
+        zvp_pb_focus_note_open(path);
     }
     log_sound_fopen("fopen64", path, actual, mode, fp);
     return fp;
@@ -363,5 +370,51 @@ int _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj(void *self, unsigned int msg_id,
     (void)fixed_vol;
     (void)fixed_adf;
 #endif
+    return rc;
+}
+
+/* ============================================================================
+ * Sony InfraFsys 打开钩子：回放时播放器通过 Fsys_Open 读取 JPEG，
+ * 在此记录路径，供回放对焦框模块解析该图的 MakerNote。
+ * 签名由 libInfraFsys.so 反汇编确认：int Fsys_Open(const char *path, int *out_fh, int mode)
+ *
+ * 注意：
+ *  - 本函数导出为全局符号（GLOBAL），插件内部读取 SD 文件时必须用
+ *    dlsym(RTLD_NEXT) 绕过它，否则会重入回放对焦框状态机（见 hal_fsys.c）。
+ *  - 打开 .ARW / .MP4 等非 JPEG 媒体时也会上报，由 zvp_pb_focus 主动清空残留框。
+ * ========================================================================== */
+typedef int (*zvp_fn_fsys_open_t)(const char *path, int *out_fh, int mode);
+
+int Fsys_Open(const char *path, int *out_fh, int mode)
+{
+    static zvp_fn_fsys_open_t real_fn = NULL;
+    zvp_fn_fsys_open_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (zvp_fn_fsys_open_t)dlsym(RTLD_NEXT, "Fsys_Open");
+        if (!fn) {
+            /* RTLD_NEXT 在部分加载顺序下看不到 libInfraFsys，用 NOLOAD 取已有句柄 */
+            void *h = dlopen("libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+            if (!h) {
+                h = dlopen("/usr/lib/libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+            }
+            if (h) {
+                fn = (zvp_fn_fsys_open_t)dlsym(h, "Fsys_Open");
+            }
+        }
+        if (fn) {
+            __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+        }
+    }
+    if (!fn) {
+        return -1;
+    }
+    /* 旁路态（如关机/升级流程）下不介入任何 I/O，直接透传 */
+    if (zvp_runtime_is_bypassed()) {
+        return fn(path, out_fh, mode);
+    }
+    int rc = fn(path, out_fh, mode);
+    if (rc == 0) {
+        zvp_pb_focus_note_open(path);
+    }
     return rc;
 }

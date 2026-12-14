@@ -23,6 +23,7 @@
     _ZN20LayoutableWidgetBase12setDispStateEb;
     fopen;
     fopen64;
+    Fsys_Open;
     _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj;
     _ZN14GlobalAccessor16SetObjCategoryIDEj;
     _ZN14GlobalAccessor13RegistSwBlockEjPv;

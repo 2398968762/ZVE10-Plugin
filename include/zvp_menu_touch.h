@@ -107,6 +107,19 @@ void zvp_menu_touch_get_stats(zvp_menu_touch_stats_t *out_stats);
 void zvp_menu_touch_cache_bases(uintptr_t (*find_module_base)(const char *soname));
 bool zvp_menu_touch_is_fn_open_fast(void);
 
+/* 真机运行期只读查询：当前是否处于「单张照片回放预览」。
+ *
+ * 判据（自顶向下走 ViewManager 真实图层数组）：
+ *   1. ViewSinglePb 必须命中，且命中位置就是最顶层图层；
+ *   2. 其上方不得有 ViewZoomPb（放大）或 PAS_SetMenu（原生菜单）。
+ * 满足时返回 true；网格/索引视图、放大、菜单、以及 ViewManager 结构异常时
+ * 一律返回 false（Fail-Closed，宁可不画框也不画错位置）。
+ *
+ * 该函数不依赖原厂菜单触控是否启用——只要 zvp_menu_touch_cache_bases()
+ * 缓存过 viewUnified2.so 与 libObj.so 基址即可调用。
+ * 宿主测试构建下恒为 false。 */
+bool zvp_menu_touch_is_single_pb_preview(void);
+
 #ifdef __cplusplus
 }
 #endif

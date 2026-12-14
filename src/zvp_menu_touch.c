@@ -1671,9 +1671,67 @@ void zvp_menu_touch_cache_bases(uintptr_t (*find_module_base)(const char *soname
     if (!find_module_base) {
         return;
     }
+    /* libObj.so 必须一并缓存：get_view_mgr() 解析 pViewManager 时以它为兜底基准，
+     * 而回放对焦框的单图预览判定需要在原厂菜单触控关闭时也能工作。 */
+    if (!s_mtf.lib_base) {
+        s_mtf.lib_base = (uint32_t)find_module_base("libObj.so");
+    }
     if (!s_mtf.view2_base) {
         s_mtf.view2_base = (uint32_t)find_module_base("viewUnified2.so");
     }
+}
+
+/* 判断某个视图对象是否正是 ViewManager 图层栈最顶层图层上的那个视图。
+ * target 既可能是 layer 条目里的 wrap，也可能是 wrap 内层对象（见 match_view_vtv）。 */
+static bool is_topmost_layer_view(uint32_t target)
+{
+    uint32_t vm = get_view_mgr();
+    if (!vm || !is_valid_ptr(target)) {
+        return false;
+    }
+    int cnt = (int)rd32(vm, 0u);
+    uint32_t entries = rd32(vm, 0x20u);
+    uint32_t layer_mgr = rd32(vm, 0x14u);
+    uint32_t layers_arr = rd32(vm, 0x68u);
+    int num_layers = is_valid_ptr(layer_mgr) ? (int)rd32(layer_mgr, 0u) : 0;
+    if (cnt <= 0 || cnt > 128 || !is_valid_ptr(entries) ||
+        num_layers <= 0 || num_layers > 64 || !is_valid_ptr(layers_arr)) {
+        return false;
+    }
+    for (int l = num_layers - 1; l >= 0; l--) {
+        uint32_t lnode = rd32(layers_arr, (uint32_t)l * 4u);
+        if (!is_valid_ptr(lnode)) {
+            continue;
+        }
+        int cur_idx = (int)rd32(lnode, 0u);
+        if (cur_idx < 0 || cur_idx >= cnt) {
+            continue;
+        }
+        uint32_t vwrap = rd32(entries + (uint32_t)cur_idx * 16u, 4u);
+        if (!is_valid_ptr(vwrap)) {
+            continue;
+        }
+        /* 只认最上面这一层：它必须就是目标视图本身（或它的内层对象）。
+         * 网格 / 索引 / 弹层等任何其它视图压在上面时直接判否。 */
+        return (vwrap == target) || (rd32(vwrap, 0x18u) == target);
+    }
+    return false;
+}
+
+bool zvp_menu_touch_is_single_pb_preview(void)
+{
+    uint32_t v2 = s_mtf.view2_base;
+    if (!v2) {
+        return false;
+    }
+    uint32_t single_vtv = v2 + MTF_OFF_VTV_SINGLE_PB;
+    /* get_topmost_pb_view() 已经处理了「放大 / 原生菜单在上方 → 返回 0」，
+     * 这里再补一道最顶层校验，把网格与索引视图也排除掉。 */
+    uint32_t hit = get_topmost_pb_view(single_vtv);
+    if (!hit) {
+        return false;
+    }
+    return is_topmost_layer_view(hit);
 }
 
 bool zvp_menu_touch_is_fn_open_fast(void)
@@ -1724,6 +1782,11 @@ void zvp_menu_touch_cache_bases(uintptr_t (*find_module_base)(const char *soname
 }
 
 bool zvp_menu_touch_is_fn_open_fast(void)
+{
+    return false;
+}
+
+bool zvp_menu_touch_is_single_pb_preview(void)
 {
     return false;
 }

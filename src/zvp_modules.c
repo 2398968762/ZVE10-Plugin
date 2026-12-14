@@ -1,4 +1,5 @@
 #include "zvp_module.h"
+#include "zvp_pb_focus.h"
 #include "zvp_runtime.h"
 
 /* ============================================================================
@@ -716,6 +717,9 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_auto_flip(&rt->input, true);
     rt->native_menu_touch_enabled = false;
     zvp_menu_touch_uninstall();
+    rt->pb_focus_enabled = true;
+    zvp_pb_focus_set_enabled(true);
+    zvp_pb_focus_uninstall_hook();
     return zoom_rc;
 }
 

@@ -2,6 +2,7 @@
 #include "zvp_hal.h"
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -9,6 +10,11 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#if defined(__arm__)
+__asm__(".symver dlopen, dlopen@GLIBC_2.4");
+__asm__(".symver dlsym, dlsym@GLIBC_2.4");
+#endif
 
 typedef uint32_t (*zvp_fn_fsys_mounts_t)(void);
 typedef int      (*zvp_fn_fsys_find_first_t)(const char *pattern, uint32_t attr_mask, void *find_info);
@@ -42,12 +48,40 @@ static zvp_fn_fsys_remove_t     s_fsys_remove     = NULL;
 static zvp_fn_mcmn_set_dir_t    s_mcmn_set        = NULL;
 static zvp_fn_mcmn_clr_dir_t    s_mcmn_clr        = NULL;
 
+/* Fsys_Open 必须解析到 libInfraFsys 的原始实现，不能用 zvp_hal_find_sym(RTLD_DEFAULT)：
+ * 插件自身导出了同名钩子（zvp_fopen_hook.c），走 RTLD_DEFAULT 会命中钩子，
+ * 于是 zvp_hal_read_sd_head() -> Fsys_Open(钩子) -> zvp_pb_focus_note_open()
+ * 会把「插件自己读头」当成一次回放打开，重入回放对焦框状态机。 */
+static zvp_fn_fsys_open_t s_fsys_open_raw = NULL;
+
+static zvp_fn_fsys_open_t resolve_fsys_open_raw(void)
+{
+    zvp_fn_fsys_open_t fn = __atomic_load_n(&s_fsys_open_raw, __ATOMIC_ACQUIRE);
+    if (fn) {
+        return fn;
+    }
+    fn = (zvp_fn_fsys_open_t)dlsym(RTLD_NEXT, "Fsys_Open");
+    if (!fn) {
+        void *h = dlopen("libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+        if (!h) {
+            h = dlopen("/usr/lib/libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+        }
+        if (h) {
+            fn = (zvp_fn_fsys_open_t)dlsym(h, "Fsys_Open");
+        }
+    }
+    if (fn) {
+        __atomic_store_n(&s_fsys_open_raw, fn, __ATOMIC_RELEASE);
+    }
+    return fn;
+}
+
 static void resolve_fsys_syms(void)
 {
     if (!s_fsys_mounts)     s_fsys_mounts     = (zvp_fn_fsys_mounts_t)zvp_hal_find_sym("Fsys_GetMountDrives", NULL);
     if (!s_fsys_find_first) s_fsys_find_first = (zvp_fn_fsys_find_first_t)zvp_hal_find_sym("Fsys_FindFirst", NULL);
     if (!s_fsys_find_next)  s_fsys_find_next  = (zvp_fn_fsys_find_next_t)zvp_hal_find_sym("Fsys_FindNext", NULL);
-    if (!s_fsys_open)       s_fsys_open       = (zvp_fn_fsys_open_t)zvp_hal_find_sym("Fsys_Open", NULL);
+    if (!s_fsys_open)       s_fsys_open       = resolve_fsys_open_raw();
     if (!s_fsys_read)       s_fsys_read       = (zvp_fn_fsys_read_t)zvp_hal_find_sym("Fsys_Read", NULL);
     if (!s_fsys_close)      s_fsys_close      = (zvp_fn_fsys_close_t)zvp_hal_find_sym("Fsys_Close", NULL);
     if (!s_fsys_write)      s_fsys_write      = (zvp_fn_fsys_write_t)zvp_hal_find_sym("Fsys_Write", NULL);
@@ -61,7 +95,7 @@ static void resolve_fsys_syms(void)
 
 static bool is_fsys_drive_path(const char *p)
 {
-    return p && (p[0] >= 'A' && p[0] <= 'Z') && p[1] == ':' && p[2] == '/';
+    return zvp_hal_is_fsys_drive_path(p);
 }
 
 uint32_t zvp_hal_get_mount_drives(void)
@@ -407,6 +441,81 @@ int zvp_hal_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_le
 int zvp_bridge_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_len)
 {
     return zvp_hal_read_sd_file(path, buf, cap, out_len);
+}
+
+/* 读取文件头部（最多 cap 字节）：JPEG 的 EXIF 位于文件开头，不需要整文件读取。
+ * 与 zvp_hal_read_sd_file 的区别：文件更大时不返回 -EFBIG，而是正常返回已读长度。 */
+int zvp_hal_read_sd_head(const char *path, void *buf, size_t cap, size_t *out_len)
+{
+    if (!path || !buf || cap == 0u) {
+        return -EINVAL;
+    }
+    if (out_len) {
+        *out_len = 0u;
+    }
+    if (is_fsys_drive_path(path)) {
+        resolve_fsys_syms();
+        if (!s_fsys_open || !s_fsys_read || !s_fsys_close) {
+            return -ENOSYS;
+        }
+        int fh = -1;
+        int rc = s_fsys_open(path, &fh, 0);
+        if (rc != 0 || fh < 0) {
+            return rc ? rc : -ENOENT;
+        }
+        size_t total = 0u;
+        int err = 0;
+        while (total < cap) {
+            size_t want = cap - total;
+            if (want > 16384u) want = 16384u;
+            int rd = s_fsys_read(fh, (uint8_t *)buf + total, (uint32_t)want);
+            if (rd < 0) {
+                err = rd;
+                break;
+            }
+            if (rd == 0) {
+                break;
+            }
+            total += (size_t)rd;
+        }
+        (void)s_fsys_close(fh);
+        if (err != 0) {
+            return err;
+        }
+        if (out_len) {
+            *out_len = total;
+        }
+        return 0;
+    }
+
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return -(errno > 0 ? errno : ENOENT);
+    }
+    size_t total = 0u;
+    int err = 0;
+    while (total < cap) {
+        ssize_t n = read(fd, (uint8_t *)buf + total, cap - total);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            err = -(errno > 0 ? errno : EIO);
+            break;
+        }
+        if (n == 0) {
+            break;
+        }
+        total += (size_t)n;
+    }
+    close(fd);
+    if (err != 0) {
+        return err;
+    }
+    if (out_len) {
+        *out_len = total;
+    }
+    return 0;
 }
 
 static bool ends_with_zplook_ci(const char *name)

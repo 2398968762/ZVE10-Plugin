@@ -21,6 +21,10 @@ typedef struct zvp_settings_ui_ctx {
     lv_obj_t *badge_palette;
     lv_obj_t *lbl_palette_badge;
     lv_obj_t *lbl_palette_state;
+    lv_obj_t *btn_pb_focus_card;
+    lv_obj_t *badge_pb_focus;
+    lv_obj_t *lbl_pb_focus_badge;
+    lv_obj_t *lbl_pb_focus_state;
     lv_obj_t *btn_recovery;
     lv_obj_t *lbl_recovery;
     lv_obj_t *lbl_gate_info;
@@ -83,6 +87,22 @@ static void trigger_native_touch_toggle(zvp_runtime_t *rt, const char *src)
     zvp_menu_touch_set_enabled(next);
     zvp_runtime_save_prefs();
     zvp_logf("ui native_menu_touch -> %d src=%s", next ? 1 : 0, src ? src : "?");
+    zvp_ui_refresh(&rt->ui);
+}
+
+/* 回放对焦框总开关：关闭时立刻清框并让模块短路 SD 读头，
+ * 这里同步刷新浮层，保证卡片一按下去框就消失，不用等下一次切图。 */
+static void trigger_pb_focus_toggle(zvp_runtime_t *rt, const char *src)
+{
+    if (!rt) return;
+    bool next = !rt->pb_focus_enabled;
+    rt->pb_focus_enabled = next;
+    zvp_pb_focus_set_enabled(next);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui pb_focus -> %d src=%s (tp=(%d,%d) key=0x%x)",
+             next ? 1 : 0, src ? src : "?",
+             (int)rt->diag_last_tp_x, (int)rt->diag_last_tp_y, (unsigned)rt->diag_last_key_w0);
+    zvp_ui_sync_overlay(&rt->ui);
     zvp_ui_refresh(&rt->ui);
 }
 
@@ -185,6 +205,23 @@ static void on_palette_badge_clicked(lv_event_t *e)
     zvp_ui_toggle_palette(&rt->ui, "touch_badge");
 }
 
+static void on_pb_focus_card_clicked(lv_event_t *e)
+{
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return;
+    zvp_ui_set_focus_obj(&rt->ui, lv_event_get_target_obj(e));
+    trigger_pb_focus_toggle(rt, "touch_card");
+}
+
+static void on_pb_focus_badge_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return;
+    zvp_ui_set_focus_obj(&rt->ui, s_set.btn_pb_focus_card);
+    trigger_pb_focus_toggle(rt, "touch_badge");
+}
+
 static void on_recovery_clicked(lv_event_t *e)
 {
     zvp_runtime_t *rt = zvp_runtime_get();
@@ -274,7 +311,27 @@ static void settings_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_add_flag(s_set.badge_palette, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_set.badge_palette, on_palette_badge_clicked, LV_EVENT_CLICKED, NULL);
 
-    /* 5. 5GHz Wi-Fi（固定中国地区 XR76/143）开关卡片 */
+    /* 5. 回放对焦框总开关卡片 */
+    s_set.btn_pb_focus_card = zvp_ui_create_click_card(page, 430, 82);
+    lv_obj_set_flex_flow(s_set.btn_pb_focus_card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_set.btn_pb_focus_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(s_set.btn_pb_focus_card, on_pb_focus_card_clicked, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *pbf_txt = lv_obj_create(s_set.btn_pb_focus_card);
+    lv_obj_remove_style_all(pbf_txt);
+    lv_obj_set_size(pbf_txt, 274, 60);
+    lv_obj_set_flex_flow(pbf_txt, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(pbf_txt, 2, 0);
+    lv_obj_clear_flag(pbf_txt, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(pbf_txt, LV_OBJ_FLAG_SCROLLABLE);
+    zvp_ui_make_label(pbf_txt, ZVP_TR("回放对焦框", "Playback Focus Box", "Khung lấy nét xem lại"), &zvp_font_zh24, ZVP_COLOR_WHITE);
+    s_set.lbl_pb_focus_state = zvp_ui_make_label(pbf_txt, ZVP_TR("回放单图 · 标记对焦点", "Single image · Mark focus point", "Ảnh đơn · Đánh dấu điểm nét"), &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+
+    s_set.badge_pb_focus = zvp_ui_make_state_badge(s_set.btn_pb_focus_card, 114, 48, ZVP_TR("已开启", "ON", "Bật"), &s_set.lbl_pb_focus_badge);
+    lv_obj_add_flag(s_set.badge_pb_focus, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_set.badge_pb_focus, on_pb_focus_badge_clicked, LV_EVENT_CLICKED, NULL);
+
+    /* 6. 5GHz Wi-Fi（固定中国地区 XR76/143）开关卡片 */
     s_set.btn_wifi_card = zvp_ui_create_click_card(page, 430, 82);
     lv_obj_set_flex_flow(s_set.btn_wifi_card, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_set.btn_wifi_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -294,7 +351,7 @@ static void settings_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_add_flag(s_set.badge_wifi5g, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_set.badge_wifi5g, on_wifi_badge_clicked, LV_EVENT_CLICKED, NULL);
 
-    /* 6. 安全复位大卡片 */
+    /* 7. 安全复位大卡片 */
     lv_obj_t *rec_card = zvp_ui_create_card(page, 430, 116);
     lv_obj_set_flex_flow(rec_card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(rec_card, 6, 0);
@@ -308,7 +365,7 @@ static void settings_build(zvp_ui_t *ui, lv_obj_t *page)
 
     s_set.lbl_recovery = zvp_ui_make_label(rec_card, ZVP_TR("就绪", "Ready", "Sẵn sàng"), &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
 
-    /* 7. 卡控熔断门禁简况与开源声明 */
+    /* 8. 卡控熔断门禁简况与开源声明 */
     s_set.lbl_gate_info = zvp_ui_make_label(page, ZVP_TR("卡控: 已插卡激活 · B:/ZVP_OFF 可禁用", "SD Gate: Active · B:/ZVP_OFF disables", "Thẻ đang bật · B:/ZVP_OFF để tắt"), &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
     zvp_ui_make_label(page, ZVP_TR("免费开源 · 严禁倒卖", "Free & Open Source · Not for Resale", "Mã nguồn mở miễn phí · Cấm bán lại"), &zvp_font_zh18, ZVP_COLOR_WHITE);
 }
@@ -365,9 +422,21 @@ static bool settings_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
         } else if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
             zvp_ui_set_focus_obj(ui, s_set.btn_native_touch);
         } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
-            zvp_ui_set_focus_obj(ui, s_set.btn_wifi_card);
+            zvp_ui_set_focus_obj(ui, s_set.btn_pb_focus_card);
         } else if (act_mask & ZVP_ACT_NAV_ENTER) {
             zvp_ui_toggle_palette(ui, "key");
+        }
+        return true;
+    }
+    if (cur == s_set.btn_pb_focus_card) {
+        if (act_mask & ZVP_ACT_NAV_LEFT) {
+            zvp_ui_set_focus_obj(ui, ui->nav_btns[ZVP_PAGE_SETTINGS]);
+        } else if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
+            zvp_ui_set_focus_obj(ui, s_set.btn_palette_card);
+        } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
+            zvp_ui_set_focus_obj(ui, s_set.btn_wifi_card);
+        } else if (act_mask & ZVP_ACT_NAV_ENTER) {
+            trigger_pb_focus_toggle(rt, "key");
         }
         return true;
     }
@@ -375,7 +444,7 @@ static bool settings_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
         if (act_mask & ZVP_ACT_NAV_LEFT) {
             zvp_ui_set_focus_obj(ui, ui->nav_btns[ZVP_PAGE_SETTINGS]);
         } else if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
-            zvp_ui_set_focus_obj(ui, s_set.btn_palette_card);
+            zvp_ui_set_focus_obj(ui, s_set.btn_pb_focus_card);
         } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
             zvp_ui_set_focus_obj(ui, s_set.btn_recovery);
         } else if (act_mask & ZVP_ACT_NAV_ENTER) {
@@ -457,6 +526,18 @@ static void settings_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
                 lv_label_set_text(s_set.lbl_palette_state,
                                   ZVP_TR("左下角常驻 · 调色盘/白平衡", "Bottom-left float · Style/WB", "Góc dưới trái · Tông/WB"));
             }
+        }
+    }
+
+    if (s_set.btn_pb_focus_card) {
+        bool pbf_on = rt->pb_focus_enabled;
+        zvp_ui_set_badge_checked(s_set.badge_pb_focus, s_set.lbl_pb_focus_badge,
+                                 pbf_on, pbf_on ? ZVP_TR("已开启", "ON", "Bật") : ZVP_TR("已关闭", "OFF", "Tắt"));
+        if (s_set.lbl_pb_focus_state) {
+            lv_label_set_text(s_set.lbl_pb_focus_state,
+                              pbf_on
+                                  ? ZVP_TR("回放单图 · 标记对焦点", "Single image · Mark focus point", "Ảnh đơn · Đánh dấu điểm nét")
+                                  : ZVP_TR("已关闭 · 不读取对焦点", "OFF · Focus point not read", "Tắt · Không đọc điểm nét"));
         }
     }
 

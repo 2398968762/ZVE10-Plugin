@@ -12,7 +12,7 @@ Plugin bổ sung bảng chỉnh màu, điều khiển cảm ứng, khung bố c�
 - Trong **Màu**, cân chỉnh màn hình LCD. Hai nhãn thu gọn **BH** và **TP** trên thanh chỉnh là độ bão hòa và độ tương phản. Các điều chỉnh ở trang này chỉ tác động đến màn hình.
 - Trong **Lấy mẫu**, chọn chế độ lấy mẫu vượt mức **4.9K** (máy đặt `4K 30p`) hoặc **Gộp 3x3 1080p toàn khung** (`Full-FOV Binning`, máy đặt `HD 24p/25p/30p` — dùng gộp điểm ảnh phần cứng 12-bit `3×3` để giữ góc nhìn APS-C 1.00× và giảm đáng kể hiện tượng méo hình rolling shutter; hỗ trợ `8bit 420 100–200M` và `8/10bit 422 50–200M`). Lưu ý: phát lại xem trước trên máy ảnh hiện chỉ hỗ trợ `8bit 420`, các chế độ `422` cần xem trên máy tính.
 - Trong **Cần zoom**, gán chức năng riêng cho hai hướng W và T, chẳng hạn phóng đại lấy nét hoặc khóa AE.
-- Trong **Âm**, chọn hoặc nghe thử tiếng màn trập. Trong **Cài đặt**, có thể bật cảm ứng cho menu gốc và chọn cách mở plugin.
+- Trong **Âm**, chọn hoặc nghe thử tiếng màn trập. Trong **Cài đặt**, có thể bật/tắt cảm ứng cho menu gốc, bật/tắt **Khung lấy nét xem lại** (tự đọc MakerNote `0x2027`/`0x2037` trên ảnh đơn JPG, theo dõi xoay ngang/dọc, tự ẩn khi phóng to hoặc xem lưới nhiều ảnh) và chọn cách mở plugin.
 
 ## Biên dịch bản tiếng Việt
 

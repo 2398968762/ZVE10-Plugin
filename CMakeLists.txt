@@ -47,6 +47,7 @@ set(ZVP_LOGIC_SOURCES
     src/zvp_color_cal.c
     src/zvp_palette.c
     src/zvp_menu_touch.c
+    src/zvp_pb_focus.c
 )
 if(ZVP_FEAT_CRAW)
     list(APPEND ZVP_LOGIC_SOURCES
@@ -127,6 +128,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         ${ZVP_LOGIC_SOURCES}
         src/zvp_mtf_trampoline.S
         src/zvp_hires_trampoline.S
+        src/zvp_e49750_trampoline.S
         ${ZVP_FONT_SOURCES}
         src/hal/hal_log.c
         src/hal/hal_phys.c
@@ -147,6 +149,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/ui/page_settings.c
         src/ui/overlay_palette.c
         src/ui/overlay_mini_shutter.c
+        src/ui/overlay_pb_focus.c
         src/zvp_fopen_hook.c
         src/zvp_capture_probe.c
         src/zvp_modules.c

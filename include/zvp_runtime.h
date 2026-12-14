@@ -320,6 +320,7 @@ typedef struct zvp_runtime {
     bool shutter_sound_enabled;
     bool mini_widget_enabled;
     bool native_menu_touch_enabled;
+    bool pb_focus_enabled;   /* 回放对焦框总开关（默认开启，随 prefs 持久化） */
     uint64_t last_shutter_trig_ms;
     zvp_shutter_burst_tracker_t shutter_burst;
     volatile bool     power_off_seen;

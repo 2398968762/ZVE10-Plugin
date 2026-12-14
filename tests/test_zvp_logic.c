@@ -16,6 +16,7 @@
 #include "zvp_color_blob.h"
 #include "zvp_zplook_builtins.h"
 #include "zvp_palette.h"
+#include "zvp_pb_focus.h"
 #if ZVP_FEAT_CRAW
 #include "zvp_usb_rec.h"
 #include "zvp_usb_host_probe.h"
@@ -7030,6 +7031,512 @@ static void test_lut_drawer_swipe_gates_and_keys(void)
     assert(!st.lut_drawer_open);
 }
 
+static void pbf_put16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)(v >> 8);
+}
+
+static void pbf_put32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static void pbf_tiff_entry(uint8_t *p, uint16_t tag, uint16_t type, uint32_t count, uint32_t value)
+{
+    pbf_put16(p, tag);
+    pbf_put16(p + 2, type);
+    pbf_put32(p + 4, count);
+    pbf_put32(p + 8, value);
+}
+
+/* 构造 Sony MakerNote：SONY DSC 头 + TIFF IFD(0x2027/0x2037) */
+static size_t pbf_build_mn(uint8_t *b)
+{
+    memcpy(b, "SONY DSC \0\0\0", 12);
+    uint8_t *t = b + 12;
+    t[0] = 'I'; t[1] = 'I'; t[2] = 0x2A; t[3] = 0x00;
+    pbf_put32(t + 4, 8);
+
+    size_t ifd = 8;
+    pbf_put16(t + ifd, 2);
+    uint8_t *e1 = t + ifd + 2;
+    uint8_t *e2 = e1 + 12;
+    pbf_put32(e2 + 12, 0);   /* next IFD */
+
+    size_t data = ifd + 2u + 24u + 4u;   /* 38 */
+    pbf_tiff_entry(e1, 0x2027u, 3u, 4u, (uint32_t)data);
+    pbf_tiff_entry(e2, 0x2037u, 3u, 3u, (uint32_t)(data + 8u));
+
+    pbf_put16(t + data + 0u, 6000u);
+    pbf_put16(t + data + 2u, 4000u);
+    pbf_put16(t + data + 4u, 1500u);
+    pbf_put16(t + data + 6u, 1000u);
+    pbf_put16(t + data + 8u, 400u);
+    pbf_put16(t + data + 10u, 300u);
+    pbf_put16(t + data + 12u, 257u);
+    return 12u + data + 14u;
+}
+
+/* 构造 ZV-E10 风格的裸 IFD MakerNote：没有 II*\0 子 TIFF 头，
+ * 条目数据偏移相对【外层 EXIF TIFF 头】，因此必须知道 MakerNote 在 EXIF 内的偏移。 */
+static size_t pbf_build_mn_bare(uint8_t *mn, size_t mn_off, bool sony_prefix)
+{
+    size_t base = sony_prefix ? 12u : 0u;
+    if (sony_prefix) {
+        memcpy(mn, "SONY DSC \0\0\0", 12);
+    }
+    uint8_t *p = mn + base;
+    pbf_put16(p, 2);                        /* IFD 条目数 */
+    uint8_t *e1 = p + 2;
+    uint8_t *e2 = e1 + 12;
+    pbf_put32(e2 + 12, 0);                  /* next IFD */
+
+    size_t data_local = base + 2u + 24u + 4u;   /* 相对 MakerNote 起始 */
+    pbf_tiff_entry(e1, 0x2027u, 3u, 4u, (uint32_t)(mn_off + data_local));
+    pbf_tiff_entry(e2, 0x2037u, 3u, 3u, (uint32_t)(mn_off + data_local + 8u));
+
+    pbf_put16(mn + data_local + 0u, 6000u);
+    pbf_put16(mn + data_local + 2u, 4000u);
+    pbf_put16(mn + data_local + 4u, 1500u);
+    pbf_put16(mn + data_local + 6u, 1000u);
+    pbf_put16(mn + data_local + 8u, 400u);
+    pbf_put16(mn + data_local + 10u, 300u);
+    pbf_put16(mn + data_local + 12u, 257u);
+    return data_local + 14u;
+}
+
+/* 构造 EXIF TIFF：IFD0(Orientation/ExifIFD) + ExifIFD(PixelX/Y/MakerNote) */
+static size_t pbf_build_exif_core(uint8_t *b, const uint8_t *mn, size_t mn_len, size_t *out_mn_off)
+{
+    b[0] = 'I'; b[1] = 'I'; b[2] = 0x2A; b[3] = 0x00;
+    pbf_put32(b + 4, 8);
+
+    size_t ifd0 = 8;
+    pbf_put16(b + ifd0, 3);
+    uint8_t *e = b + ifd0 + 2;
+    size_t exif_ifd = ifd0 + 2u + 3u * 12u + 4u;   /* 50 */
+    pbf_tiff_entry(e + 0, 0x0112u, 3u, 1u, 1u);
+    pbf_tiff_entry(e + 12, 0x8769u, 4u, 1u, (uint32_t)exif_ifd);
+    pbf_tiff_entry(e + 24, 0x0100u, 4u, 1u, 6000u);
+    pbf_put32(b + ifd0 + 2u + 36u, 0);
+
+    pbf_put16(b + exif_ifd, 3);
+    uint8_t *f = b + exif_ifd + 2;
+    size_t mn_off = exif_ifd + 2u + 3u * 12u + 4u;   /* 92 */
+    pbf_tiff_entry(f + 0, 0xA002u, 4u, 1u, 6000u);
+    pbf_tiff_entry(f + 12, 0xA003u, 4u, 1u, 4000u);
+    pbf_tiff_entry(f + 24, 0x927Cu, 7u, (uint32_t)mn_len, (uint32_t)mn_off);
+    pbf_put32(b + exif_ifd + 2u + 36u, 0);
+
+    memcpy(b + mn_off, mn, mn_len);
+    if (out_mn_off) {
+        *out_mn_off = mn_off;
+    }
+    return mn_off + mn_len;
+}
+
+static size_t pbf_build_exif(uint8_t *b, const uint8_t *mn, size_t mn_len)
+{
+    return pbf_build_exif_core(b, mn, mn_len, NULL);
+}
+
+static size_t pbf_build_jpeg(uint8_t *b, const uint8_t *exif, size_t exif_len)
+{
+    size_t n = 0;
+    b[n++] = 0xFF; b[n++] = 0xD8;
+    b[n++] = 0xFF; b[n++] = 0xC0;
+    size_t lenpos = n;
+    n += 2;
+    b[n++] = 8;
+    b[n++] = 0x0F; b[n++] = 0xA0;   /* 4000 */
+    b[n++] = 0x17; b[n++] = 0x70;   /* 6000 */
+    b[n++] = 3;
+    for (int i = 0; i < 3; ++i) {
+        b[n++] = (uint8_t)(i + 1);
+        b[n++] = 0x11;
+        b[n++] = 0x00;
+    }
+    uint16_t seg = (uint16_t)(n - lenpos);
+    b[lenpos] = (uint8_t)(seg >> 8);
+    b[lenpos + 1] = (uint8_t)(seg & 0xFFu);
+
+    b[n++] = 0xFF; b[n++] = 0xE1;
+    size_t l2 = n;
+    n += 2;
+    memcpy(b + n, "Exif\0\0", 6);
+    n += 6;
+    memcpy(b + n, exif, exif_len);
+    n += exif_len;
+    uint16_t seg2 = (uint16_t)(n - l2);
+    b[l2] = (uint8_t)(seg2 >> 8);
+    b[l2 + 1] = (uint8_t)(seg2 & 0xFFu);
+
+    b[n++] = 0xFF; b[n++] = 0xD9;
+    return n;
+}
+
+static void test_pb_focus_makernote(void)
+{
+    uint8_t mn[256];
+    uint8_t exif[512];
+    uint8_t jpg[1024];
+    size_t mn_len = pbf_build_mn(mn);
+    size_t exif_len = pbf_build_exif(exif, mn, mn_len);
+    size_t jpg_len = pbf_build_jpeg(jpg, exif, exif_len);
+
+    zvp_pb_focus_info_t info;
+    assert(zvp_pb_focus_parse_jpeg(jpg, jpg_len, &info) == 0);
+    assert(info.valid);
+    assert(info.img_w == 6000 && info.img_h == 4000);
+    assert(info.ref_w == 6000 && info.ref_h == 4000);
+    assert(info.cx == 1500 && info.cy == 1000);
+    assert(info.fw == 400 && info.fh == 300);
+    assert(info.orientation == 1);
+
+    int x = 0, y = 0, w = 0, h = 0;
+    assert(zvp_pb_focus_map_screen(&info, 640, 480, &x, &y, &w, &h));
+    assert(x == 139 && y == 118 && w == 42 && h == 31);
+
+    /* 屏幕翻折 180°：矩形整体倒置 */
+    assert(zvp_pb_focus_map_screen_ex(&info, 640, 480, true, &x, &y, &w, &h));
+    assert(x == 459 && y == 331 && w == 42 && h == 31);
+
+    /* 竖拍：Orientation 6 需要交换显示宽高并旋转坐标 */
+    zvp_pb_focus_info_t rot = info;
+    rot.orientation = 6;
+    assert(zvp_pb_focus_map_screen(&rot, 640, 480, &x, &y, &w, &h));
+    assert(x == 388 && y == 104 && w == 24 && h == 32);
+    /* 竖拍框宽高比必须与原图一致：旧实现两轴用错分母会把框拉变形 */
+    assert((int64_t)w * rot.fw == (int64_t)h * rot.fh);
+
+    /* 竖拍 + 翻折 180° */
+    assert(zvp_pb_focus_map_screen_ex(&rot, 640, 480, true, &x, &y, &w, &h));
+    assert(x == 640 - 388 - 24 && y == 480 - 104 - 32 && w == 24 && h == 32);
+
+    /* 无 EXIF / 非 JPEG 必须安全失败 */
+    assert(zvp_pb_focus_parse_jpeg((const uint8_t *)"hello", 5u, &info) != 0);
+    assert(!info.valid);
+}
+
+/* 显示角 ↔ EXIF Orientation 的互转，以及 0/90/180/270 四档映射。
+ * 这两张表必须严格同源：map_screen() 用 Orientation 分支，
+ * 平台层日志与变化检测用角度，任何一张表改动都会让两者失配。 */
+static void test_pb_focus_display_deg(void)
+{
+    /* 1. Orientation → 角度 */
+    const uint8_t orients[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    const int expect_deg[8] = { 0, 0, 180, 180, 270, 90, 90, 270 };
+    for (int i = 0; i < 8; ++i) {
+        assert(zvp_pb_focus_orient_to_deg(orients[i]) == expect_deg[i]);
+    }
+    assert(zvp_pb_focus_orient_to_deg(0) == 0);
+    assert(zvp_pb_focus_orient_to_deg(9) == 0);
+    assert(zvp_pb_focus_orient_to_deg(255) == 0);
+
+    /* 2. 角度 → Orientation，并对四个合法档位往返闭合 */
+    assert(zvp_pb_focus_deg_to_orient(0) == 1);
+    assert(zvp_pb_focus_deg_to_orient(90) == 6);
+    assert(zvp_pb_focus_deg_to_orient(180) == 3);
+    assert(zvp_pb_focus_deg_to_orient(270) == 8);
+    assert(zvp_pb_focus_deg_to_orient(360) == 1);
+    assert(zvp_pb_focus_deg_to_orient(720) == 1);
+    assert(zvp_pb_focus_deg_to_orient(-90) == 8);
+    assert(zvp_pb_focus_deg_to_orient(-180) == 3);
+    assert(zvp_pb_focus_deg_to_orient(-270) == 6);
+    /* 非 90 倍数就近归一到最近的 90° 档 */
+    assert(zvp_pb_focus_deg_to_orient(44) == 1);
+    assert(zvp_pb_focus_deg_to_orient(46) == 6);
+    assert(zvp_pb_focus_deg_to_orient(134) == 6);
+    assert(zvp_pb_focus_deg_to_orient(226) == 8);
+    assert(zvp_pb_focus_deg_to_orient(224) == 3);
+    assert(zvp_pb_focus_deg_to_orient(316) == 1);
+
+    const int degs[4] = { 0, 90, 180, 270 };
+    for (int i = 0; i < 4; ++i) {
+        uint8_t o = zvp_pb_focus_deg_to_orient(degs[i]);
+        assert(zvp_pb_focus_orient_to_deg(o) == degs[i]);
+    }
+
+    /* 3. 四档角度对应的屏幕矩形（同一份 6000x4000 对焦数据，640x480 屏幕）
+     *    - 0°   ：横向铺满，框 42x31
+     *    - 90°  ：竖向居中，框 24x32（宽高比与原图一致）
+     *    - 180° ：与 0° 的 rot180 结果完全重合
+     *    - 270° ：与 90° 镜像位置 */
+    uint8_t mn[256];
+    uint8_t exif[512];
+    uint8_t jpg[1024];
+    size_t mn_len = pbf_build_mn(mn);
+    size_t exif_len = pbf_build_exif(exif, mn, mn_len);
+    size_t jpg_len = pbf_build_jpeg(jpg, exif, exif_len);
+
+    zvp_pb_focus_info_t base;
+    assert(zvp_pb_focus_parse_jpeg(jpg, jpg_len, &base) == 0);
+
+    const int ex_x[4] = { 139, 388, 459, 228 };
+    const int ex_y[4] = { 118, 104, 331, 344 };
+    const int ex_w[4] = {  42,  24,  42,  24 };
+    const int ex_h[4] = {  31,  32,  31,  32 };
+
+    int x = 0, y = 0, w = 0, h = 0;
+    for (int i = 0; i < 4; ++i) {
+        zvp_pb_focus_info_t info = base;
+        info.orientation = zvp_pb_focus_deg_to_orient(degs[i]);
+        assert(zvp_pb_focus_map_screen(&info, 640, 480, &x, &y, &w, &h));
+        assert(x == ex_x[i] && y == ex_y[i] && w == ex_w[i] && h == ex_h[i]);
+        /* 框的显示宽高比必须跟随原图：横拍 w/h == fw/fh，竖拍轴交换后
+         * w/h == fh/fw。允许 5% 误差以覆盖整数截断。 */
+        bool swap = (info.orientation >= 5 && info.orientation <= 8);
+        int64_t lhs = swap ? ((int64_t)w * info.fw) : ((int64_t)w * info.fh);
+        int64_t rhs = swap ? ((int64_t)h * info.fh) : ((int64_t)h * info.fw);
+        int64_t diff = (lhs > rhs) ? (lhs - rhs) : (rhs - lhs);
+        assert(diff * 100 <= rhs * 5);
+    }
+
+    /* 4. 180° 与「0° + 整屏倒置」必须是同一个矩形（两条路径不得分叉） */
+    {
+        zvp_pb_focus_info_t info = base;
+        info.orientation = 1;
+        assert(zvp_pb_focus_map_screen_ex(&info, 640, 480, true, &x, &y, &w, &h));
+        assert(x == ex_x[2] && y == ex_y[2] && w == ex_w[2] && h == ex_h[2]);
+    }
+
+    /* 5. 90° 与 270° 必须落在屏幕的对角象限（互为 180° 镜像），不能重合 */
+    assert(ex_x[1] + ex_w[1] / 2 > 320 && ex_y[1] + ex_h[1] / 2 < 240);
+    assert(ex_x[3] + ex_w[3] / 2 < 320 && ex_y[3] + ex_h[3] / 2 > 240);
+}
+
+/* 无 0x2037（真机 frame=0x0）时的默认框必须随显示轴交换：
+ * 横拍 44x32，竖拍 32x44。旧实现竖拍仍画 44x32，等于给竖图套了个横框。 */
+static void test_pb_focus_default_frame_swap(void)
+{
+    uint8_t mn[256];
+    uint8_t exif[512];
+    uint8_t jpg[1024];
+    size_t mn_len = pbf_build_mn(mn);
+    size_t exif_len = pbf_build_exif(exif, mn, mn_len);
+    size_t jpg_len = pbf_build_jpeg(jpg, exif, exif_len);
+
+    zvp_pb_focus_info_t base;
+    assert(zvp_pb_focus_parse_jpeg(jpg, jpg_len, &base) == 0);
+
+    /* 模拟 ZV-E10 实拍：MakerNote 里没有 0x2037 */
+    zvp_pb_focus_info_t info = base;
+    info.fw = 0;
+    info.fh = 0;
+
+    const uint8_t orients[4] = { 1, 3, 6, 8 };
+    const int ex_x[4] = { 138, 458, 384, 224 };
+    const int ex_y[4] = { 117, 330,  98, 338 };
+    const int ex_w[4] = {  44,  44,  32,  32 };
+    const int ex_h[4] = {  32,  32,  44,  44 };
+
+    int x = 0, y = 0, w = 0, h = 0;
+    for (int i = 0; i < 4; ++i) {
+        zvp_pb_focus_info_t t = info;
+        t.orientation = orients[i];
+        assert(zvp_pb_focus_map_screen(&t, 640, 480, &x, &y, &w, &h));
+        assert(x == ex_x[i] && y == ex_y[i] && w == ex_w[i] && h == ex_h[i]);
+
+        bool swap = (orients[i] >= 5 && orients[i] <= 8);
+        if (swap) {
+            /* 竖拍必须是竖框 */
+            assert(h > w);
+            assert(w == ZVP_PB_FOCUS_DEF_FRAME_H && h == ZVP_PB_FOCUS_DEF_FRAME_W);
+        } else {
+            /* 横拍必须是横框 */
+            assert(w > h);
+            assert(w == ZVP_PB_FOCUS_DEF_FRAME_W && h == ZVP_PB_FOCUS_DEF_FRAME_H);
+        }
+    }
+
+    /* 有 0x2037 时仍按记录值缩放，不受默认尺寸交换影响 */
+    {
+        zvp_pb_focus_info_t t = base;
+        t.orientation = 6;
+        assert(zvp_pb_focus_map_screen(&t, 640, 480, &x, &y, &w, &h));
+        assert(w == 24 && h == 32);
+    }
+}
+
+/* 回放对焦框总开关：默认开启，关闭后所有对外接口必须立刻"无框"，
+ * 且 tick()/note_open() 短路（平台侧靠这两处跳过 SD 读头）。 */
+static void test_pb_focus_enabled_gate(void)
+{
+    /* 0. 显示判定的真值表：三个条件任一不成立都不能画框。
+     * 这条是「关掉开关就一定不画框」的唯一实现，平台侧 screen_rect()/
+     * is_active() 都复用它，所以这里压住等于压住整条链路。 */
+    assert(zvp_pb_focus_should_show(true, true, true));
+    assert(!zvp_pb_focus_should_show(false, true, true));   /* 开关关闭 */
+    assert(!zvp_pb_focus_should_show(true, false, true));   /* 没解析到对焦点 */
+    assert(!zvp_pb_focus_should_show(true, true, false));   /* 非单图预览 */
+    assert(!zvp_pb_focus_should_show(false, false, false));
+
+    /* 1. 默认必须是开启（首启无配置文件时的行为） */
+    zvp_pb_focus_set_enabled(true);
+    assert(zvp_pb_focus_is_enabled());
+
+    /* 2. 关闭后对外一律返回「无框」 */
+    zvp_pb_focus_set_enabled(false);
+    assert(!zvp_pb_focus_is_enabled());
+    assert(!zvp_pb_focus_is_active());
+    int x = 1, y = 2, w = 3, h = 4;
+    assert(!zvp_pb_focus_screen_rect(&x, &y, &w, &h));
+    /* 出参不得被写入（关闭状态下调用方拿到的仍是自己的初值） */
+    assert(x == 1 && y == 2 && w == 3 && h == 4);
+    assert(!zvp_pb_focus_tick(1000u));
+    assert(!zvp_pb_focus_tick(2000u));
+    /* 关闭期间记录打开事件也不应产生任何副作用（不读卡） */
+    zvp_pb_focus_note_open("A:\\DCIM\\100MSDCF\\DSC00001.JPG");
+    assert(!zvp_pb_focus_tick(3000u));
+
+    /* 3. 重新开启后恢复可用状态（开关可来回切，不粘滞） */
+    zvp_pb_focus_set_enabled(true);
+    assert(zvp_pb_focus_is_enabled());
+    zvp_pb_focus_reset();
+    assert(!zvp_pb_focus_is_active());
+}
+
+/* 持久化字段解析：v12 之前没有 pb_focus_enabled 字段，必须按默认「开启」，
+ * 不能因为读到 0（结构体 memset 后的残留）就把功能关掉。 */
+static void test_pb_focus_prefs_default(void)
+{
+    /* 旧版配置（文件更短，字段不存在）→ 无论残留值是什么都开启 */
+    assert(zvp_pb_focus_enabled_from_prefs(false, 0u));
+    assert(zvp_pb_focus_enabled_from_prefs(false, 1u));
+    assert(zvp_pb_focus_enabled_from_prefs(false, 0xFFu));
+
+    /* v12 配置：显式写入的值说了算 */
+    assert(zvp_pb_focus_enabled_from_prefs(true, 1u));
+    assert(zvp_pb_focus_enabled_from_prefs(true, 2u));   /* 非 0 一律按开启 */
+    assert(!zvp_pb_focus_enabled_from_prefs(true, 0u));
+}
+
+/* 相机备份区旋转字节 → 显示角索引。算法逐条照搬 libObj.so 0xe49750 的反汇编，
+ * 这里锁定全部分支，避免后续"顺手简化"改坏语义。 */static void test_pb_focus_live_rot_index(void)
+{
+    /* rotate_deg == 0 恒为 0 档，其余输入不影响 */
+    assert(zvp_pb_focus_live_rot_index(0, 0, 0, 0, 0) == 0);
+    assert(zvp_pb_focus_live_rot_index(2, 0, 1, 1, 0) == 0);
+
+    /* disp_deg == 0 直接返回 a = (1 - rotate_deg) & 3 */
+    assert(zvp_pb_focus_live_rot_index(1, 1, 0, 0, 2) == 0);
+    assert(zvp_pb_focus_live_rot_index(1, 2, 0, 0, 2) == 3);
+    assert(zvp_pb_focus_live_rot_index(1, 3, 0, 0, 2) == 2);
+
+    /* idx = (jpeg_deg + a) & 3；jpeg_deg 为 1/3 且 disp_orient != 2 时再 +2 */
+    assert(zvp_pb_focus_live_rot_index(1, 1, 1, 0, 2) == 1);
+    assert(zvp_pb_focus_live_rot_index(1, 1, 1, 0, 0) == 3);
+    assert(zvp_pb_focus_live_rot_index(2, 2, 1, 0, 2) == 1);
+    assert(zvp_pb_focus_live_rot_index(3, 1, 1, 0, 2) == 3);
+    assert(zvp_pb_focus_live_rot_index(3, 1, 1, 0, 1) == 1);
+
+    /* flag_1013 != 0 再叠加 270°（+3） */
+    assert(zvp_pb_focus_live_rot_index(1, 1, 1, 1, 2) == 0);
+    assert(zvp_pb_focus_live_rot_index(0, 2, 1, 1, 2) == 2);
+
+    /* 越界输入必须拒绝，由调用方回退到 EXIF 推导 */
+    assert(zvp_pb_focus_live_rot_index(0, 4, 0, 0, 0) == -1);
+    assert(zvp_pb_focus_live_rot_index(5, 0, 0, 0, 0) == -1);
+    assert(zvp_pb_focus_live_rot_index(255, 255, 255, 255, 255) == -1);
+}
+
+/* ZV-E10 实测形态：0x927C 是裸 IFD（无 II*\0 子 TIFF 头），
+ * 条目数据偏移相对外层 EXIF TIFF 头；另有 "SONY DSC \0\0\0" 前缀变体。 */
+static void test_pb_focus_bare_ifd_makernote(void)
+{
+    uint8_t mn[256];
+    uint8_t exif[512];
+    uint8_t jpg[1024];
+    zvp_pb_focus_info_t info;
+    size_t mn_off = 0u;
+
+    for (int variant = 0; variant < 2; ++variant) {
+        bool prefix = (variant == 1);
+        /* 第一遍只为求 MakerNote 在 EXIF 内的偏移（由 EXIF 结构决定） */
+        size_t mn_len = pbf_build_mn_bare(mn, 0u, prefix);
+        (void)pbf_build_exif_core(exif, mn, mn_len, &mn_off);
+        /* 第二遍用真实偏移重建：数据偏移 = mn_off + 局部偏移 */
+        mn_len = pbf_build_mn_bare(mn, mn_off, prefix);
+        size_t exif_len = pbf_build_exif(exif, mn, mn_len);
+        size_t jpg_len = pbf_build_jpeg(jpg, exif, exif_len);
+
+        memset(&info, 0, sizeof(info));
+        assert(zvp_pb_focus_parse_jpeg(jpg, jpg_len, &info) == 0);
+        assert(info.valid);
+        assert(info.img_w == 6000 && info.img_h == 4000);
+        assert(info.ref_w == 6000 && info.ref_h == 4000);
+        assert(info.cx == 1500 && info.cy == 1000);
+        assert(info.fw == 400 && info.fh == 300);
+        assert(info.orientation == 1);
+    }
+
+    /* 裸 IFD 但偏移写成 MakerNote 局部坐标（错误基准）时不能崩，也不能给出错误框 */
+    size_t mn_len = pbf_build_mn_bare(mn, 0u, false);
+    mn[0] = 0x00;   /* 条目数改成 0：无有效 IFD，应安全失败 */
+    mn[1] = 0x00;
+    size_t exif_len = pbf_build_exif(exif, mn, mn_len);
+    size_t jpg_len = pbf_build_jpeg(jpg, exif, exif_len);
+    memset(&info, 0, sizeof(info));
+    assert(zvp_pb_focus_parse_jpeg(jpg, jpg_len, &info) == -3);
+    assert(!info.valid);
+}
+
+static void test_pb_focus_path_filters_and_companion_raw(void)
+{
+    /* 1. Fsys 盘符路径兼容反斜杠与正斜杠（真机回放传入 A:\DCIM\...） */
+    assert(zvp_hal_is_fsys_drive_path("A:\\DCIM\\100MSDCF\\DSC00294.JPG"));
+    assert(zvp_hal_is_fsys_drive_path("B:/ZVP/LOOKS.ZPLOOK"));
+    assert(!zvp_hal_is_fsys_drive_path("/mnt/sd/DCIM/DSC00294.JPG"));
+    assert(!zvp_hal_is_fsys_drive_path("A:DSC00294.JPG"));
+    assert(!zvp_hal_is_fsys_drive_path("a:\\DCIM\\DSC00294.JPG"));
+    assert(!zvp_hal_is_fsys_drive_path(""));
+    assert(!zvp_hal_is_fsys_drive_path(NULL));
+
+    /* 2. 仅 DCIM 下的 JPG 视为照片；THMBNL 视频缩略图 JPG 直接清框；其余非媒体忽略 */
+    assert(zvp_pb_focus_classify_path("A:\\DCIM\\100MSDCF\\DSC00294.JPG") == ZVP_PBF_MEDIA_PHOTO_JPEG);
+    assert(zvp_pb_focus_classify_path("A:/dcim/101msdcf/img_0001.jpeg") == ZVP_PBF_MEDIA_PHOTO_JPEG);
+    assert(zvp_pb_focus_classify_path("A:\\DCIM\\100MSDCF\\THMBNL.JPG") == ZVP_PBF_MEDIA_PHOTO_JPEG);
+    assert(zvp_pb_focus_classify_path("A:\\PRIVATE\\M4ROOT\\THMBNL\\C0026T01.JPG") == ZVP_PBF_MEDIA_CLEAR);
+    assert(zvp_pb_focus_classify_path("A:/private/m4root/thmbnl/c0027t01.jpg") == ZVP_PBF_MEDIA_CLEAR);
+    assert(zvp_pb_focus_classify_path("A:\\DCIM\\100MSDCF\\DSC00294.ARW") == ZVP_PBF_MEDIA_CLEAR);
+    assert(zvp_pb_focus_classify_path("A:\\PRIVATE\\M4ROOT\\CLIP\\C0026.MP4") == ZVP_PBF_MEDIA_CLEAR);
+    assert(zvp_pb_focus_classify_path("A:\\DCIM_BAK\\DSC00294.JPG") == ZVP_PBF_MEDIA_IGNORE);
+    assert(zvp_pb_focus_classify_path("A:\\PRIVATE\\SONY\\CACHE.JPG") == ZVP_PBF_MEDIA_IGNORE);
+    assert(zvp_pb_focus_classify_path("/usr/share/avsystemsound/beeplist.txt") == ZVP_PBF_MEDIA_IGNORE);
+    assert(zvp_pb_focus_classify_path("") == ZVP_PBF_MEDIA_IGNORE);
+    assert(zvp_pb_focus_classify_path(NULL) == ZVP_PBF_MEDIA_IGNORE);
+
+    /* 3. RAW+JPEG 同名 .ARW 伴生文件不误清框；异名/异目录纯 RAW 或视频触发清框 */
+    assert(zvp_pb_focus_same_stem("A:\\DCIM\\100MSDCF\\DSC00294.JPG",
+                                  "A:\\DCIM\\100MSDCF\\DSC00294.ARW"));
+    assert(zvp_pb_focus_same_stem("A:/dcim/100msdcf/dsc00294.jpg",
+                                  "A:\\DCIM\\100MSDCF\\DSC00294.ARW"));
+    assert(!zvp_pb_focus_same_stem("A:\\DCIM\\100MSDCF\\DSC00294.JPG",
+                                   "A:\\DCIM\\100MSDCF\\DSC00295.ARW"));
+    assert(!zvp_pb_focus_same_stem("A:\\DCIM\\100MSDCF\\DSC00294.JPG",
+                                   "A:\\DCIM\\101MSDCF\\DSC00294.ARW"));
+
+    const char *cur = "A:\\DCIM\\100MSDCF\\DSC00294.JPG";
+    assert(zvp_pb_focus_is_companion_raw("A:\\DCIM\\100MSDCF\\DSC00294.ARW",
+                                         cur, NULL, false));
+    assert(zvp_pb_focus_is_companion_raw("A:\\DCIM\\100MSDCF\\DSC00294.ARW",
+                                         NULL, cur, false));
+    assert(!zvp_pb_focus_is_companion_raw("A:\\DCIM\\100MSDCF\\DSC00294.ARW",
+                                          NULL, cur, true));
+    assert(!zvp_pb_focus_is_companion_raw("A:\\DCIM\\100MSDCF\\DSC00295.ARW",
+                                          cur, cur, false));
+    assert(!zvp_pb_focus_is_companion_raw("A:\\DCIM\\101MSDCF\\DSC00294.ARW",
+                                          cur, cur, false));
+    assert(!zvp_pb_focus_is_companion_raw("A:\\PRIVATE\\M4ROOT\\THMBNL\\C0026T01.JPG",
+                                          cur, cur, false));
+    assert(!zvp_pb_focus_is_companion_raw("A:\\PRIVATE\\M4ROOT\\CLIP\\C0026.MP4",
+                                          cur, cur, false));
+}
+
 int main(void)
 {
     test_gate_logic();
@@ -7084,6 +7591,14 @@ int main(void)
     test_focus_bracket_preset_add_af_switch();
     test_focus_bracket_auto_bracket();
 #endif
+    test_pb_focus_makernote();
+    test_pb_focus_display_deg();
+    test_pb_focus_default_frame_swap();
+    test_pb_focus_enabled_gate();
+    test_pb_focus_prefs_default();
+    test_pb_focus_live_rot_index();
+    test_pb_focus_bare_ifd_makernote();
+    test_pb_focus_path_filters_and_companion_raw();
     printf("[通过] zvp 全部核心逻辑单元测试通过！\n");
     return 0;
 }

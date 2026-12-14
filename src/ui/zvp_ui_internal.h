@@ -3,6 +3,7 @@
 
 #include "zvp_runtime.h"
 #include "zvp_i18n.h"
+#include "zvp_pb_focus.h"
 
 /* 在 src/zvp_font_zh24.c / zh20.c / zh18.c 中导出的全字符集抗锯齿中文字体及 LUT 图标字体 */
 extern const lv_font_t zvp_font_zh24;
@@ -76,6 +77,10 @@ void zvp_ui_lut_trigger_preview_slot(zvp_runtime_t *rt, uint32_t sel, bool flush
 /* 独立悬浮窗与遮罩 */
 void zvp_ui_overlay_aspect_build(zvp_ui_t *ui, lv_obj_t *scr);
 void zvp_ui_overlay_aspect_sync(zvp_ui_t *ui, const zvp_runtime_t *rt, bool show);
+
+/* 回放对焦框 (overlay_pb_focus.c) */
+void zvp_ui_overlay_pb_focus_build(zvp_ui_t *ui, lv_obj_t *scr);
+void zvp_ui_overlay_pb_focus_sync(zvp_ui_t *ui, bool show, int x, int y, int w, int h);
 
 void zvp_ui_overlay_mini_build(zvp_ui_t *ui, lv_obj_t *scr);
 void zvp_ui_overlay_mini_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);

@@ -370,6 +370,13 @@ static inline bool zvp_is_target_im_exe_path(const char *exe_path)
            base[6] == '\0';
 }
 
+/* 判断路径是否为 Sony PrFILE2 盘符路径（同时兼容 '/' 与 '\\' 分隔符） */
+static inline bool zvp_hal_is_fsys_drive_path(const char *p)
+{
+    return p && (p[0] >= 'A' && p[0] <= 'Z') && p[1] == ':' &&
+           (p[2] == '/' || p[2] == '\\');
+}
+
 /* 全局上下文访问与跨模块桥梁（供 UI、LVGL port 与入口层协调） */
 void zvp_logf(const char *fmt, ...);
 uint64_t zvp_monotonic_ms(void);

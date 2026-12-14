@@ -2,6 +2,7 @@
 #include "zvp_runtime.h"
 #include "zvp_module.h"
 #include "zvp_capture_probe.h"
+#include "zvp_pb_focus.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -138,7 +139,8 @@ static const zvp_boot_guard_ops_t s_bg_ops = {
 #define ZVP_PREFS_VERSION_V8 8u
 #define ZVP_PREFS_VERSION_V9 9u
 #define ZVP_PREFS_VERSION_V10 10u
-#define ZVP_PREFS_VERSION    11u
+#define ZVP_PREFS_VERSION_V11 11u
+#define ZVP_PREFS_VERSION    12u
 
 typedef struct zvp_prefs_disk_v1 {
     uint32_t magic;
@@ -382,6 +384,65 @@ typedef struct zvp_prefs_disk_v9 {
     uint8_t  safety_reserved[3];
 } zvp_prefs_disk_v9_t;
 
+/* v11 布局快照：v12 追加 pb_focus_enabled 后必须原样保留，
+ * 否则读取 v11 配置时会因长度不符被判非法，用户设置全部丢失。 */
+typedef struct zvp_prefs_disk_v11 {
+    uint32_t magic;
+    uint32_t version;
+    uint8_t  wifi5g_enabled;
+    uint8_t  selected_channel;
+    uint8_t  c1_mode;
+    uint8_t  auto_flip;
+    uint8_t  orig_saved;
+    uint8_t  orig_nvram_go;
+    uint8_t  orig_nvram_sta;
+    uint8_t  orig_band_menu;
+    uint8_t  orig_ap_ch_band[2];
+    uint8_t  shutter_sound_enabled;
+    uint8_t  mini_widget_enabled;
+    char     sound_name[ZVP_SOUND_NAME_LEN];
+    uint8_t  aspect_enabled;
+    uint8_t  aspect_preset;
+    uint8_t  aspect_style;
+    uint8_t  aspect_guide;
+    uint8_t  aspect_par_mode;
+    uint8_t  aspect_reserved[3];
+    uint8_t  palette_enabled;
+    uint8_t  palette_mode;
+    int16_t  palette_style_x10;
+    int16_t  palette_style_y10;
+    int16_t  palette_wb_x10;
+    int16_t  palette_wb_y10;
+    uint16_t palette_reserved;
+    uint8_t  zoom_w_func;
+    uint8_t  zoom_t_func;
+    uint8_t  zoom_reserved[2];
+    uint8_t  hires_mode;
+    uint8_t  opengate_mode;
+    uint8_t  hires_reserved[2];
+    uint8_t  zoom_bk_saved;
+    uint8_t  zoom_bk_orig[4];
+    uint8_t  zoom_bk_reserved[3];
+    uint8_t  safety_preset;
+    uint8_t  safety_steady_idx;
+    uint8_t  safety_action_idx;
+    uint8_t  safety_manual_focal_idx;
+    uint8_t  safety_mult_idx;
+    uint8_t  safety_crop_15x;
+    uint8_t  safety_unused_movie_en;
+    uint8_t  safety_unused_movie_idx;
+    uint8_t  safety_hotkey;
+    uint8_t  safety_reserved[3];
+    uint16_t fb_shot_count;
+    uint8_t  fb_step_size;
+    uint8_t  fb_direction;
+    uint16_t fb_settle_ms;
+    uint8_t  fb_focus_method;
+    uint8_t  fb_shutter_mode;
+    uint8_t  fb_auto_switch_mf;
+    uint8_t  fb_reserved[3];
+} zvp_prefs_disk_v11_t;
+
 typedef struct zvp_prefs_disk {
     uint32_t magic;
     uint32_t version;
@@ -437,7 +498,14 @@ typedef struct zvp_prefs_disk {
     uint8_t  fb_shutter_mode;
     uint8_t  fb_auto_switch_mf;
     uint8_t  fb_reserved[3];
+    /* --- v12 追加区：只允许在末尾追加，禁止插入或重排 --- */
+    uint8_t  pb_focus_enabled;   /* 回放对焦框总开关，缺省（旧版文件）= 开启 */
+    uint8_t  pb_reserved[3];     /* 对齐到 4 字节，保持后续追加空间 */
 } zvp_prefs_disk_t;
+
+/* v12 只允许在 v11 末尾追加，布局必须严格包含关系（编译期兜底） */
+_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v11_t) + 4u,
+               "v12 prefs must only append 4 bytes after the v11 layout");
 
 static size_t prefs_expected_size_for_version(uint32_t version)
 {
@@ -452,6 +520,7 @@ static size_t prefs_expected_size_for_version(uint32_t version)
         case ZVP_PREFS_VERSION_V8: return sizeof(zvp_prefs_disk_v8_t);
         case ZVP_PREFS_VERSION_V9:  return sizeof(zvp_prefs_disk_v9_t);
         case ZVP_PREFS_VERSION_V10:
+        case ZVP_PREFS_VERSION_V11: return sizeof(zvp_prefs_disk_v11_t);
         case ZVP_PREFS_VERSION:     return sizeof(zvp_prefs_disk_t);
         default:                   return 0u;
     }
@@ -505,6 +574,7 @@ void zvp_runtime_save_prefs(void)
     cfg.orig_ap_ch_band[1] = g_rt.wifi.orig_ap_ch_band[1];
     cfg.shutter_sound_enabled = g_rt.shutter_sound_enabled ? 1u : 0u;
     cfg.mini_widget_enabled = g_rt.mini_widget_enabled ? 1u : 0u;
+    cfg.pb_focus_enabled = g_rt.pb_focus_enabled ? 1u : 0u;
     snprintf(cfg.sound_name, sizeof(cfg.sound_name), "%s", g_rt.sound.selected_name);
     cfg.aspect_enabled = g_rt.aspect.enabled ? 1u : 0u;
     cfg.aspect_preset = g_rt.aspect.preset_idx;
@@ -696,6 +766,10 @@ static void load_prefs_and_apply(void)
             (void)zvp_sound_select_by_name(&g_rt.sound, cfg.sound_name);
         }
     }
+    /* 回放对焦框：v12 才有该字段，更旧的配置按默认「开启」处理 */
+    g_rt.pb_focus_enabled = zvp_pb_focus_enabled_from_prefs(
+        cfg.version >= ZVP_PREFS_VERSION, cfg.pb_focus_enabled);
+    zvp_pb_focus_set_enabled(g_rt.pb_focus_enabled);
     if (cfg.version >= ZVP_PREFS_VERSION_V3) {
         if (cfg.aspect_preset < ZVP_ASPECT_PRESET_COUNT) {
             zvp_aspect_select_preset(&g_rt.aspect, cfg.aspect_preset);
@@ -1011,6 +1085,10 @@ static void ensure_boot_evaluated_ui_thread(uint64_t now)
         }
     }
     g_rt.native_menu_touch_enabled = true;
+    /* 回放对焦框默认开启：必须在 load_prefs_and_apply() 之前落默认值，
+     * 否则没有配置文件（首次开机）时 g_rt 里是 0，会被 save_prefs 写回
+     * 「关闭」，把功能永久关掉。 */
+    g_rt.pb_focus_enabled = true;
     load_prefs_and_apply();
     (void)zvp_runtime_sync_zoom_backup();
     if (!zvp_palette_is_neutral(&g_rt.palette)) {
@@ -1025,6 +1103,9 @@ static void ensure_boot_evaluated_ui_thread(uint64_t now)
         }
     }
     zvp_menu_touch_set_enabled(g_rt.native_menu_touch_enabled);
+
+    /* 回放对焦框：挂 libObj+0xe49750 只读 Hook，拿相机自己的显示旋转档位 */
+    (void)zvp_pb_focus_install_hook();
 
     zvp_bridge_ensure_canvas(&g_rt.bridge);
     (void)is_playback_open_fast();
@@ -1559,6 +1640,11 @@ static void runtime_on_animate_at(uint64_t now)
         aspect_need_sync = true;
     }
 
+    /* 回放对焦框：轮询回放状态，解析当前显示 JPEG 的 Sony MakerNote 对焦点 */
+    if (zvp_pb_focus_tick(now)) {
+        zvp_ui_sync_overlay(&g_rt.ui);
+    }
+
     if (aspect_need_sync) {
         zvp_aspect_recompute(&g_rt.aspect, zvp_input_is_ui_rotated_180(&g_rt.input));
         static uint32_t s_asp_sync_logs = 0u;
@@ -1630,7 +1716,8 @@ static void runtime_on_animate_at(uint64_t now)
 #else
     bool safety_toast_active = false;
 #endif
-    bool overlay_active = zvp_input_has_active_overlay(&g_rt.input) || safety_toast_active;
+    bool overlay_active = zvp_input_has_active_overlay(&g_rt.input) || safety_toast_active ||
+                          zvp_pb_focus_is_active();
     bool aspect_active = zvp_aspect_should_display(&g_rt.aspect, g_rt.input.menu_visible);
     if ((overlay_active || aspect_active) && g_rt.lvgl.initialized) {
         static uint64_t s_last_static_lvgl_ms = 0u;
