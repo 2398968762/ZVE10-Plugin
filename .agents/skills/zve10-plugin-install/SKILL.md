@@ -18,6 +18,10 @@ description: >-
 在向相机执行任何命令前，请先向用户确认以下 3 项条件（缺一则先引导用户准备）：
 
 1. **机型与固件确认**：仅支持第一代 **Sony ZV-E10 (`ILCE-ZV-E10`)**，当前已验证固件为 **2.02（`/version.txt` = `30110_05.2025031501`）** 与 **2.03（`/version.txt` = `30110_06.2026060501`）**。若用户是 ZV-E10 II 或其他型号，**立即拒绝安装**。
+   - **旧固件（2.00 / 1.x）必须先官方升级到最新版再安装**：若 `--check` 的固件字节校验不通过（`libNetService.so@416440` 或 `CautionConfig.so@14121188` 与期望不符），且 `/version.txt` 显示 2.02 之前的构建（例如一代出厂固件 `30110_03.2021111101`，2021-11-11 构建），说明固件过旧，**禁止继续安装**，先引导用户完成官方升级：
+     1. 到 Sony 官网下载最新升级器（如 `Update_ZVE10V203.exe`）；升级前**取出 SD 卡**、电量充足、使用原装数据线，全程勿拔线；
+     2. 升级器要求相机以「大容量存储」模式可见：Windows 下需把 `054C:0D95` 的驱动从 `libusbK` 临时换回系统自带 `USBSTOR`（Zadig 无法安装 USBSTOR，需走设备管理器：更新驱动程序 → 浏览我的电脑 → 让我从计算机的可用驱动程序列表中选取 → 「USB 大容量存储设备」）；
+     3. 升级完成后用 Zadig 给 `054C:0D95` 重新安装 `libusbK`（首次 `--check` 切入服务模式后再给 `054C:0336` 装），重跑 `--check` 确认字节锚点通过后方可继续。
 2. **相机连接与 Windows 驱动状态**：
    - 相机已插入 SD 卡并开机；
    - 相机菜单：`设置 (Setup) -> USB 连接模式 -> 大容量存储 (Mass Storage)`；
@@ -28,6 +32,10 @@ description: >-
    - 必须已安装 [`uv`](https://docs.astral.sh/uv/)；
    - 若需要从源码编译 `.so`，还需具备 WSL2 / Linux 环境下的 `cmake` 与 `arm-linux-gnueabi-gcc` / `arm-linux-gnueabi-g++`；
    - **内置调试与推机工具 `third_party/camtool` 与认证层 `third_party/pmca`**：分别作为 Git Submodule 挂载了 [`Sony-ZVE-10-Camtool`](https://github.com/nolan2628/Sony-ZVE-10-Camtool) 与 [`ma1co/Sony-PMCA-RE`](https://github.com/ma1co/Sony-PMCA-RE)。若对应目录为空，先在仓库根目录执行 `git submodule update --init --recursive` 拉取。`tools/probe_zve10_runtime.py` 会自动注入这两个子模块路径（也可用 `--cam-py` / `ZVP_CAM_PY` / `PMCA_ROOT` 覆盖）。
+   - **Windows 宿主环境常见坑（实机验证）**：
+     - `uv` 拉取依赖报 `invalid peer certificate: UnknownIssuer` 时，先在当前会话执行 `$env:UV_SYSTEM_CERTS="1"`；
+     - PowerShell 输出中文/UTF-8 乱码时，先执行 `[Console]::OutputEncoding=[Text.Encoding]::UTF8`；
+     - 直调 `cam.py` 时须设置 `$env:PMCA_ROOT=<仓库>/third_party/pmca`，并用 `uv run --with pyusb --with libusb-package --with pycryptodomex python third_party/camtool/cam.py ...` 运行；`cam.py sh "<脚本>; echo __CAM_DONE__"` 的脚本末尾必须带 `__CAM_DONE__` 哨兵，否则 25s 超时。
 
 ---
 
@@ -166,8 +174,10 @@ uv run python tools/probe_zve10_runtime.py --reboot; if ($LASTEXITCODE -eq 0) { 
 ## 4. 故障排查与彻底恢复原厂（卸载）
 
 - **用户想要恢复原厂引导 / 彻底卸载插件**：
-  - **推荐（连同 5GHz Wi-Fi / 拨杆重映射等 Backup 键值一并回滚原厂并清除全部配置）**：
-    1. 在相机菜单 `设置与安全` 连续点击两次 `安全复位`，**或**在 SD 卡根目录新建空文件 `ZVP_UNINSTALL`（无后缀名）并正常开机一次（插件门禁会自动回滚 NVRAM Backup 键值、删除 `/tmp/zvp_prefs.bin`、`/setting/zvc/cal.cfg`、`/setting/zvp/`、`/tmp/zvp_boot_guard`、`/log/libzve10plugin.so` 与日志，并恢复 `dmode=3`、清空 `preload`；随后删掉 SD 卡上的 `ZVP_UNINSTALL`）。
+  - **仅机内恢复默认配置（保留插件注入与 `.so` 本体，不会卸载插件）**：
+    - 在相机菜单 `设置与安全` 连续点击两次 `安全复位`：会立即还原全部运行时开关、5GHz Wi-Fi / 拨杆重映射等 NVRAM Backup 键值并清除偏好配置；**刻意保留 `dmode=3p`、`preload`、`/tmp/zvp_boot_guard` 与 `/log/libzve10plugin.so`**，便于重置异常设置后继续使用插件（若准备改用 USB `--uninstall` 彻底卸载，也可先执行一次机内 `安全复位` 以确保 NVRAM Backup 键值回滚）。
+  - **SD 卡零电脑一键彻底卸载（连同 NVRAM Backup 回滚与 `.so` 删除）**：
+    - 在 SD 卡根目录新建空文件 `ZVP_UNINSTALL`（无后缀名；Windows 若误带 `.txt` 后缀也兼容）并插卡正常开机一次：插件门禁会自动回滚 NVRAM Backup 键值、删除 `/tmp/zvp_prefs.bin`、`/setting/zvc/cal.cfg`、`/setting/zvp/` 配置、`/tmp/zvp_boot_guard`、`/log/libzve10plugin.so` 与运行调试日志，并恢复 `dmode=3`、清空 `preload`；生效后删掉 SD 卡上的 `ZVP_UNINSTALL` 即可（如曾启用过 `--enable-coldboot` 且希望改回出厂暖启动，可再通过 USB 运行一次 `--restore-warmboot`）。
   - **USB 一键彻底卸载（恢复原厂引导并清除私有配置、看门狗与日志）**：
     ```powershell
     uv run python tools/probe_zve10_runtime.py --uninstall
@@ -191,6 +201,8 @@ uv run python tools/probe_zve10_runtime.py --reboot; if ($LASTEXITCODE -eq 0) { 
 - **冷启与暖启动（WARMBOOT / WBI）判据**：
   - 使用 `--preload-status` 或 `cam.py sh` 检查 `/proc/ssboot/state` 与 `dmesg | grep -i warmboot`：
   - 若 `ssboot_state=snapshot`、`dmesg` 出现 `WARMBOOT` 或多次开关机后 `IM_PID` 恒定不变且 `LD_PRELOAD=NONE`，说明机身仍在恢复 WBI 内存快照，未执行 `bootin.elf` / `preload`。需执行 `--enable-coldboot`（或 `echo 1 > /sys/power/image_drop` 后拔电池冷启一次）使 `ssboot_state=idle`；
+  - **注意（实机验证）**：即使 `kemco.txt` 已成功改为 `warm.mode=0`，`--reboot` 的软重启（`sync; reboot`）仍可能恢复此前保存的 WBI 快照（表现为重启后 `ssboot_state=snapshot`、`/proc/cmdline` 仍含 `warm.mode=2`、`LD_PRELOAD=NONE`）。此时执行 `echo 1 > /sys/power/image_drop; sync; reboot`（或直接关机再开机）即可触发真冷启动；成功后 `--preload-status` 显示 `ssboot_state=idle`、`cmdline` 含 `warm.mode=0`。
+  - 2.03 单台设备实测（macOS 操作规则、`image_drop` 需先用电源开关正常关机再拔电池 10 秒；在该机上电源开关关机只是 suspend，需拔电池才是真冷启动；未验证项）见 [`docs/fw203-snapshot-exit-macos-notes.md`](../../../docs/fw203-snapshot-exit-macos-notes.md)；
   - 正常冷启加载成功后，`/proc/<IM_PID>/maps` 应可见 `/log/libzve10plugin.so` 映射段，`/log/zve10plugin.log` 出现新增运行日志。
 - **配置 `dmode=3p` / `preload` 重启后被清空**：
   - 检查日志是否出现 `开机看门狗自熔断触发: ... 已自动还原mode3并清空preload`。当连续 2 次启动未能健康驻留时，插件看门狗会自动清除 `dmode`/`preload` 防止死循环；排查并解决异常后，需**先执行 `--reset-boot-guard` 清零计数器，再重新执行 `--enable-preload`**。
@@ -199,6 +211,9 @@ uv run python tools/probe_zve10_runtime.py --reboot; if ($LASTEXITCODE -eq 0) { 
   - **绝对禁止**手动或由 AI 将 `/log/libzve10plugin.so` 或其他 `.so` 写入 `/etc/ld.so.preload`：该文件会无差别注入全系统所有进程且**不受 `zvp_boot_guard` 自熔断保护**，一旦插件异常或 ABI 不匹配将导致系统关键进程崩溃甚至无法通过 USB 恢复。
 - **日志显示 `NO_LOG`**：
   - 使用 `--preload-status` 检查是否仍为 `warm.mode=2` / `ssboot_state=snapshot`（需运行 `--enable-coldboot` 或 `image_drop` 拔电池冷启），或是否缺少 `/log/libzve10plugin.so`、`dmode` 非 `3p`、触发了看门狗自熔断 (`trip_count > 0`)。
+- **2.03 固件禁用了 `0xff01` 读通道（正常现象，勿当故障）**：
+  - 现象：`--check` 中「读不到 `/version.txt`」「`Jiritsu=0x10000006`」「`MOUNT 返回 0x00000000`」均属正常（MOUNT 返回 0 是成功码）；健康检查已改为挂载探测，不影响安装；
+  - 影响：`cam.py backup` / `verify` 依赖 `0xff01` 直读 `/dev` 分区，在 2.03 上不可用（`resp=128`）；此时的安全网为升级前旧固件的全量分区备份、`--enable-coldboot` 的 `kemco.txt` 自动备份（`backups/kemco/`），以及索尼官方升级器可随时重刷原厂固件。
 - **日志显示 `卡控门禁拦截启动`**：
   - `DISABLED_NO_CARD`：请插入 SD 卡后再开机；
   - `DISABLED_KILL_FILE`：SD 卡根目录或 `/tmp/` 存在 `ZVP_OFF` 文件，删除后重启即可恢复。
