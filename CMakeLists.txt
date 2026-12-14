@@ -9,7 +9,6 @@ option(ZVP_BUILD_HOST_TESTS "构建主机端单元测试" OFF)
 option(ZVP_LANG_EN "构建英文版 UI 插件" OFF)
 option(ZVP_LANG_VI "Build the Vietnamese UI" OFF)
 option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD 钩子" OFF)
-option(ZVP_FEAT_CRAW "启用 2K cRAW 与 USB 外录模块" ON)
 option(ZVP_FEAT_FOCUS_BRACKET "启用对焦包围模块" ON)
 option(ZVP_FEAT_SAFETY_SHUTTER "启用自定义安全快门模块" ON)
 if(ZVP_LANG_EN AND ZVP_LANG_VI)
@@ -17,11 +16,6 @@ if(ZVP_LANG_EN AND ZVP_LANG_VI)
 endif()
 
 set(ZVP_FEAT_DEFS "")
-if(ZVP_FEAT_CRAW)
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_CRAW=1)
-else()
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_CRAW=0)
-endif()
 if(ZVP_FEAT_FOCUS_BRACKET)
     list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_FOCUS_BRACKET=1)
 else()
@@ -49,13 +43,6 @@ set(ZVP_LOGIC_SOURCES
     src/zvp_menu_touch.c
     src/zvp_pb_focus.c
 )
-if(ZVP_FEAT_CRAW)
-    list(APPEND ZVP_LOGIC_SOURCES
-        src/zvp_craw.c
-        src/zvp_usb_rec.c
-        src/zvp_usb_host_probe.c
-    )
-endif()
 if(ZVP_FEAT_SAFETY_SHUTTER)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_safety_shutter.c)
 endif()
@@ -114,9 +101,6 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     )
 
     set(ZVP_UI_FEATURE_SOURCES "")
-    if(ZVP_FEAT_CRAW)
-        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_craw.c)
-    endif()
     if(ZVP_FEAT_SAFETY_SHUTTER)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_safety.c)
     endif()
