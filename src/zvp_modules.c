@@ -108,72 +108,6 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
     }
 }
 
-#if ZVP_FEAT_CRAW
-static int mod_craw_init(zvp_runtime_t *rt, uint32_t c1_code)
-{
-    (void)c1_code;
-    zvp_craw_platform_ops_t cops;
-    zvp_bridge_init_craw_ops(&cops);
-    zvp_craw_init(&rt->craw, &cops);
-    zvp_usb_rec_init(&rt->usb_rec, cops.log_msg);
-    zvp_usb_rec_attach_craw(&rt->usb_rec, &rt->craw);
-    zvp_usb_host_probe_init(&rt->usb_host_probe);
-    return 0;
-}
-
-static bool mod_craw_tick(zvp_runtime_t *rt, uint64_t now_ms,
-                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
-{
-    (void)out_need_overlay_sync;
-    if (rt->craw.liro_installed &&
-        (rt->ui.active_page == ZVP_PAGE_2K_CRAW || rt->craw.mode != ZVP_CRAW_LIRO_BYPASS)) {
-        uint32_t prev_rdc = rt->craw.shm_snap.rdc_calls;
-        uint32_t prev_dfe = rt->craw.shm_snap.dfe_rdc_calls + rt->craw.shm_snap.dfe_main_calls;
-        uint32_t prev_aif = rt->craw.shm_snap.aif_calls;
-        uint32_t prev_wr  = rt->craw.shm_snap.write_seq;
-        if (zvp_craw_poll_telemetry(&rt->craw, now_ms) == 0 && rt->ui.built &&
-            rt->ui.active_page == ZVP_PAGE_2K_CRAW &&
-            (rt->craw.shm_snap.rdc_calls != prev_rdc ||
-             (rt->craw.shm_snap.dfe_rdc_calls + rt->craw.shm_snap.dfe_main_calls) != prev_dfe ||
-             rt->craw.shm_snap.aif_calls != prev_aif ||
-             rt->craw.shm_snap.write_seq != prev_wr)) {
-            if (out_need_ui_refresh) *out_need_ui_refresh = true;
-        }
-    }
-    (void)zvp_usb_rec_poll(&rt->usb_rec, now_ms, rt->craw.total_slots, rt->craw.frame_bytes);
-    return false;
-}
-
-static bool mod_craw_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
-{
-    (void)now_ms;
-    return rt->craw.liro_installed &&
-           (rt->ui.active_page == ZVP_PAGE_2K_CRAW || rt->craw.mode != ZVP_CRAW_LIRO_BYPASS);
-}
-
-static int mod_craw_reset_factory(zvp_runtime_t *rt)
-{
-    int rc = zvp_craw_shutdown(&rt->craw);
-    zvp_usb_rec_shutdown(&rt->usb_rec);
-    return rc;
-}
-
-static void mod_craw_shutdown(zvp_runtime_t *rt)
-{
-    (void)zvp_craw_shutdown(&rt->craw);
-    zvp_usb_rec_shutdown(&rt->usb_rec);
-}
-
-static const zvp_module_t k_mod_craw = {
-    .name             = "craw",
-    .init             = mod_craw_init,
-    .tick             = mod_craw_tick,
-    .needs_fast_tick  = mod_craw_needs_fast_tick,
-    .reset_factory    = mod_craw_reset_factory,
-    .shutdown         = mod_craw_shutdown,
-};
-#endif
-
 static int mod_hires_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -253,12 +187,12 @@ static bool mod_safety_tick(zvp_runtime_t *rt, uint64_t now_ms,
     }
     if (rt->safety.initialized &&
         (rt->safety.preset == ZVP_SAFETY_PRESET_AUTO_LENS ||
-         (rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_SAFETY_SHUTTER))) {
+         (rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_IMAGING))) {
         if (rt->last_safety_poll_ms == 0u || now_ms < rt->last_safety_poll_ms ||
             (now_ms - rt->last_safety_poll_ms) >= 250u) {
             rt->last_safety_poll_ms = now_ms;
             if (zvp_safety_poll_lens(&rt->safety) && rt->ui.built &&
-                rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_SAFETY_SHUTTER) {
+                rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_IMAGING) {
                 if (out_need_ui_refresh) *out_need_ui_refresh = true;
             }
         }
@@ -337,7 +271,7 @@ static bool mod_fb_tick(zvp_runtime_t *rt, uint64_t now_ms,
                 if (out_need_overlay_sync) *out_need_overlay_sync = true;
             }
         }
-    } else if (rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_FOCUS_BRACKET) {
+    } else if (rt->input.menu_visible && rt->ui.active_page == ZVP_PAGE_TOOLS) {
         if (rt->last_fb_poll_ms == 0u || now_ms < rt->last_fb_poll_ms ||
             (now_ms - rt->last_fb_poll_ms) >= 350u) {
             rt->last_fb_poll_ms = now_ms;
@@ -715,6 +649,8 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_safety_hotkey(&rt->input, 0u);
     int zoom_rc = zvp_runtime_sync_zoom_backup();
     zvp_input_set_auto_flip(&rt->input, true);
+    zvp_input_set_edge_swipe_enabled(&rt->input, true);
+    zvp_input_set_fn_long_enabled(&rt->input, true);
     rt->native_menu_touch_enabled = false;
     zvp_menu_touch_uninstall();
     rt->pb_focus_enabled = true;
@@ -731,9 +667,6 @@ static const zvp_module_t k_mod_input = {
 };
 
 static const zvp_module_t *const k_modules[] = {
-#if ZVP_FEAT_CRAW
-    &k_mod_craw,
-#endif
     &k_mod_hires,
     &k_mod_opengate,
 #if ZVP_FEAT_SAFETY_SHUTTER

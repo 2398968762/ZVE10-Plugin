@@ -63,11 +63,10 @@ static void update_palette_pad_visual(const zvp_runtime_t *rt)
         s_pal.pal_vis_picker_open != picker_open) {
         if (s_pal.btn_pal_mode && s_pal.lbl_pal_mode) {
             const char *mtxt = is_wb ? ZVP_TR("白平衡", "WB", "WB") : ZVP_TR("调色盘", "Style", "Tông");
-            const char *cur_mtxt = lv_label_get_text(s_pal.lbl_pal_mode);
-            if (!cur_mtxt || strcmp(cur_mtxt, mtxt) != 0) {
-                lv_label_set_text(s_pal.lbl_pal_mode, mtxt);
-            }
-            zvp_ui_set_badge_checked(s_pal.btn_pal_mode, s_pal.lbl_pal_mode, is_wb, NULL);
+            zvp_ui_set_label_if_changed(s_pal.lbl_pal_mode, mtxt);
+            lv_obj_set_style_bg_opa(s_pal.btn_pal_mode, is_wb ? ZVP_UI_OPA_B1_ACT_TINT : 0, 0);
+            lv_obj_set_style_text_color(s_pal.lbl_pal_mode,
+                                        is_wb ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE, 0);
         }
 
         if (s_pal.btn_pal_filter && s_pal.lbl_pal_filter) {
@@ -78,11 +77,11 @@ static void update_palette_pad_visual(const zvp_runtime_t *rt)
                             : zvp_lut_short_display_name(rt->lut.look_ids[sel],
                                                          rt->lut.look_names[sel]);
             }
-            const char *cur_txt = lv_label_get_text(s_pal.lbl_pal_filter);
-            if (!cur_txt || strcmp(cur_txt, fname) != 0) {
-                lv_label_set_text(s_pal.lbl_pal_filter, fname);
-            }
-            zvp_ui_set_badge_checked(s_pal.btn_pal_filter, s_pal.lbl_pal_filter, picker_open, NULL);
+            zvp_ui_set_label_if_changed(s_pal.lbl_pal_filter, fname);
+            lv_obj_set_style_bg_opa(s_pal.btn_pal_filter,
+                                    picker_open ? ZVP_UI_OPA_B1_ACT_TINT : 0, 0);
+            lv_obj_set_style_text_color(s_pal.lbl_pal_filter,
+                                        picker_open ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB_B1, 0);
         }
 
         if (!s_pal.pal_vis_valid || s_pal.pal_vis_mode != mode_u8) {
@@ -188,10 +187,14 @@ static void sync_pal_picker_list(const zvp_runtime_t *rt)
             }
         }
         if (slot == 0xFFu) {
-            lv_obj_clear_state(pb, LV_STATE_CHECKED);
-            if (pl) lv_obj_set_style_text_color(pl, ZVP_COLOR_TEXT_SUB, 0);
+            lv_obj_set_style_bg_opa(pb, 0, 0);
+            if (pl) lv_obj_set_style_text_color(pl, ZVP_COLOR_TEXT_DIS, 0);
         } else {
-            zvp_ui_set_badge_checked(pb, pl, (slot == cur_sel), NULL);
+            bool act = (slot == cur_sel);
+            lv_obj_set_style_bg_opa(pb, act ? ZVP_UI_OPA_B1_ACT_TINT : 0, 0);
+            if (pl) {
+                lv_obj_set_style_text_color(pl, act ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB_B1, 0);
+            }
         }
     }
 }
@@ -385,68 +388,69 @@ void zvp_ui_overlay_palette_build(zvp_ui_t *ui, lv_obj_t *scr)
     (void)ui;
     memset(&s_pal, 0, sizeof(s_pal));
 
-    /* 1. 左下角大尺寸高通透双模式调色盘悬浮窗 (216x254, 75%透明 bg_opa=64) */
+    /* 1. 左下角 B1 极轻通透双模式调色盘悬浮窗 (0, 160, 240x268, opa=68) */
     s_pal.pal_win = lv_obj_create(scr);
     lv_obj_set_pos(s_pal.pal_win, ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y);
     lv_obj_set_size(s_pal.pal_win, ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
     lv_obj_set_style_bg_color(s_pal.pal_win, ZVP_COLOR_BG_BLACK, 0);
-    lv_obj_set_style_bg_opa(s_pal.pal_win, 64, 0);
-    lv_obj_set_style_border_color(s_pal.pal_win, ZVP_COLOR_WHITE, 0);
-    lv_obj_set_style_border_width(s_pal.pal_win, 1, 0);
-    lv_obj_set_style_border_opa(s_pal.pal_win, 145, 0);
-    lv_obj_set_style_radius(s_pal.pal_win, 10, 0);
+    lv_obj_set_style_bg_opa(s_pal.pal_win, ZVP_UI_OPA_B1_LIGHT, 0);
+    lv_obj_set_style_border_width(s_pal.pal_win, 0, 0);
+    lv_obj_set_style_radius(s_pal.pal_win, 0, 0);
     lv_obj_set_style_shadow_width(s_pal.pal_win, 0, 0);
     lv_obj_set_style_pad_all(s_pal.pal_win, 0, 0);
     lv_obj_set_scrollbar_mode(s_pal.pal_win, LV_SCROLLBAR_MODE_OFF);
     lv_obj_clear_flag(s_pal.pal_win, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(s_pal.pal_win, LV_OBJ_FLAG_CLICKABLE);
 
-    /* 顶栏单行大尺寸 3 按钮: [调色盘/白平衡] [滤镜名称] [↺] */
+    /* 外边缘与顶栏 1px #FFFFFF (opa=68) 分割线 */
+    (void)zvp_ui_make_divider(s_pal.pal_win, 0, 0, ZVP_PAL_WIN_W, 1, ZVP_UI_OPA_B1_DIVIDER);
+    (void)zvp_ui_make_divider(s_pal.pal_win, ZVP_PAL_WIN_W - 1, 0, 1, ZVP_PAL_WIN_H, ZVP_UI_OPA_B1_DIVIDER);
+    (void)zvp_ui_make_divider(s_pal.pal_win, 0, 47, ZVP_PAL_WIN_W - 1, 1, ZVP_UI_OPA_B1_DIVIDER);
+
+    /* 顶栏无框 3 按钮: [调色盘/白平衡 (88x48)] | [滤镜名称 (96x48)] | [↺ (54x48)] */
     s_pal.btn_pal_mode = lv_button_create(s_pal.pal_win);
-    lv_obj_set_pos(s_pal.btn_pal_mode, 2, 2);
-    lv_obj_set_size(s_pal.btn_pal_mode, 80, 38);
-    zvp_ui_style_mono_btn(s_pal.btn_pal_mode);
-    lv_obj_set_style_radius(s_pal.btn_pal_mode, 7, 0);
-    lv_obj_set_style_pad_all(s_pal.btn_pal_mode, 0, 0);
-    lv_obj_set_ext_click_area(s_pal.btn_pal_mode, 3);
+    lv_obj_set_pos(s_pal.btn_pal_mode, 0, 0);
+    lv_obj_set_size(s_pal.btn_pal_mode, 88, 48);
+    zvp_ui_style_frameless_item(s_pal.btn_pal_mode);
+    lv_obj_set_ext_click_area(s_pal.btn_pal_mode, 2);
     lv_obj_add_event_cb(s_pal.btn_pal_mode, on_pal_mode_clicked, LV_EVENT_CLICKED, NULL);
-    s_pal.lbl_pal_mode = zvp_ui_make_label(s_pal.btn_pal_mode, ZVP_TR("调色盘", "Style", "Tông"), &zvp_font_zh20, ZVP_COLOR_WHITE);
+    s_pal.lbl_pal_mode = zvp_ui_make_label(s_pal.btn_pal_mode, ZVP_TR("调色盘", "Style", "Tông"),
+                                           &zvp_font_zh18, ZVP_COLOR_WHITE);
     lv_obj_center(s_pal.lbl_pal_mode);
+    (void)zvp_ui_make_divider(s_pal.pal_win, 88, 8, 1, 32, ZVP_UI_OPA_B1_DIVIDER);
 
     s_pal.btn_pal_filter = lv_button_create(s_pal.pal_win);
-    lv_obj_set_pos(s_pal.btn_pal_filter, 84, 2);
-    lv_obj_set_size(s_pal.btn_pal_filter, 92, 38);
-    zvp_ui_style_mono_btn(s_pal.btn_pal_filter);
-    lv_obj_set_style_radius(s_pal.btn_pal_filter, 7, 0);
-    lv_obj_set_style_pad_hor(s_pal.btn_pal_filter, 3, 0);
-    lv_obj_set_style_pad_ver(s_pal.btn_pal_filter, 0, 0);
-    lv_obj_set_ext_click_area(s_pal.btn_pal_filter, 3);
+    lv_obj_set_pos(s_pal.btn_pal_filter, 89, 0);
+    lv_obj_set_size(s_pal.btn_pal_filter, 96, 48);
+    zvp_ui_style_frameless_item(s_pal.btn_pal_filter);
+    lv_obj_set_ext_click_area(s_pal.btn_pal_filter, 2);
     lv_obj_add_event_cb(s_pal.btn_pal_filter, on_pal_filter_clicked, LV_EVENT_CLICKED, NULL);
-    s_pal.lbl_pal_filter = zvp_ui_make_label(s_pal.btn_pal_filter, ZVP_TR("原厂", "Stock", "Gốc"), &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_set_width(s_pal.lbl_pal_filter, 86);
+    s_pal.lbl_pal_filter = zvp_ui_make_label(s_pal.btn_pal_filter, ZVP_TR("原厂", "Stock", "Gốc"),
+                                             &zvp_font_zh18, ZVP_COLOR_TEXT_SUB_B1);
+    lv_obj_set_width(s_pal.lbl_pal_filter, 90);
     lv_label_set_long_mode(s_pal.lbl_pal_filter, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(s_pal.lbl_pal_filter, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(s_pal.lbl_pal_filter);
+    (void)zvp_ui_make_divider(s_pal.pal_win, 185, 8, 1, 32, ZVP_UI_OPA_B1_DIVIDER);
 
     s_pal.btn_pal_reset = lv_button_create(s_pal.pal_win);
-    lv_obj_set_pos(s_pal.btn_pal_reset, 178, 2);
-    lv_obj_set_size(s_pal.btn_pal_reset, 34, 38);
-    zvp_ui_style_mono_btn(s_pal.btn_pal_reset);
-    lv_obj_set_style_radius(s_pal.btn_pal_reset, 7, 0);
-    lv_obj_set_style_pad_all(s_pal.btn_pal_reset, 0, 0);
-    lv_obj_set_ext_click_area(s_pal.btn_pal_reset, 3);
+    lv_obj_set_pos(s_pal.btn_pal_reset, 185, 0);
+    lv_obj_set_size(s_pal.btn_pal_reset, 54, 48);
+    zvp_ui_style_frameless_item(s_pal.btn_pal_reset);
+    lv_obj_set_ext_click_area(s_pal.btn_pal_reset, 2);
     lv_obj_add_event_cb(s_pal.btn_pal_reset, on_pal_reset_clicked, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *rst_ico = zvp_ui_make_label(s_pal.btn_pal_reset, "\xee\x80\x87", &zvp_font_lut_icons, ZVP_COLOR_WHITE);
+    lv_obj_t *rst_ico = zvp_ui_make_label(s_pal.btn_pal_reset, "\xee\x80\x87",
+                                          &zvp_font_lut_icons, ZVP_COLOR_WHITE);
     lv_obj_center(rst_ico);
 
-    /* 下方 206x206 二维触控调色盘方格 */
+    /* 下方 204x204 二维触控调色盘方格 (右移并下移避开防死区) */
     s_pal.pal_box = lv_obj_create(s_pal.pal_win);
-    lv_obj_set_pos(s_pal.pal_box, 4, 44);
+    lv_obj_set_pos(s_pal.pal_box, 20, 56);
     lv_obj_set_size(s_pal.pal_box, ZVP_PAL_PAD_SIZE, ZVP_PAL_PAD_SIZE);
     lv_obj_set_style_bg_opa(s_pal.pal_box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(s_pal.pal_box, ZVP_COLOR_WHITE, 0);
     lv_obj_set_style_border_width(s_pal.pal_box, 1, 0);
-    lv_obj_set_style_border_opa(s_pal.pal_box, 115, 0);
+    lv_obj_set_style_border_opa(s_pal.pal_box, ZVP_UI_OPA_B1_DIVIDER, 0);
     lv_obj_set_style_radius(s_pal.pal_box, 0, 0);
     lv_obj_set_style_pad_all(s_pal.pal_box, 0, 0);
     lv_obj_set_scrollbar_mode(s_pal.pal_box, LV_SCROLLBAR_MODE_OFF);
@@ -455,8 +459,8 @@ void zvp_ui_overlay_palette_build(zvp_ui_t *ui, lv_obj_t *scr)
     lv_obj_add_event_cb(s_pal.pal_box, on_pal_box_event, LV_EVENT_ALL, NULL);
 
     /* 四象限轻薄通透底色块 */
-    int32_t inner = ZVP_PAL_PAD_SIZE - 2; /* 204 */
-    int32_t half = inner / 2;             /* 102 */
+    int32_t inner = ZVP_PAL_PAD_SIZE - 2; /* 202 */
+    int32_t half = inner / 2;             /* 101 */
     int16_t k_qx[4] = { 0, (int16_t)half, 0, (int16_t)half };
     int16_t k_qy[4] = { 0, 0, (int16_t)half, (int16_t)half };
     for (int i = 0; i < 4; i++) {
@@ -465,45 +469,45 @@ void zvp_ui_overlay_palette_build(zvp_ui_t *ui, lv_obj_t *scr)
         lv_obj_set_pos(q, k_qx[i], k_qy[i]);
         lv_obj_set_size(q, half, half);
         lv_obj_set_style_bg_color(q, ZVP_COLOR_WHITE, 0);
-        lv_obj_set_style_bg_opa(q, 34, 0);
+        lv_obj_set_style_bg_opa(q, ZVP_UI_OPA_B1_ACT_TINT, 0);
         lv_obj_clear_flag(q, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
         s_pal.pal_quads[i] = q;
     }
 
-    /* 均匀 6x6 细网格与静态中心十字参考线 */
-    static const int16_t k_grid_pos[4] = { 34, 68, 136, 170 };
+    /* 均匀 6x6 细网格与静态中心十字参考线（严格 RGBA4444 16 阶） */
+    static const int16_t k_grid_pos[4] = { 34, 67, 135, 168 };
     for (int i = 0; i < 4; i++) {
-        lv_obj_t *gv = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, 38);
+        lv_obj_t *gv = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, ZVP_UI_OPA_B1_ACT_TINT);
         lv_obj_set_pos(gv, k_grid_pos[i], 0);
         lv_obj_set_size(gv, 1, inner);
 
-        lv_obj_t *gh = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, 38);
+        lv_obj_t *gh = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, ZVP_UI_OPA_B1_ACT_TINT);
         lv_obj_set_pos(gh, 0, k_grid_pos[i]);
         lv_obj_set_size(gh, inner, 1);
     }
-    lv_obj_t *cv = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, 125);
+    lv_obj_t *cv = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, ZVP_UI_OPA_B1_DEEP);
     lv_obj_set_pos(cv, half, 0);
     lv_obj_set_size(cv, 1, inner);
 
-    lv_obj_t *ch = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, 125);
+    lv_obj_t *ch = make_pal_grid_rect(s_pal.pal_box, ZVP_COLOR_WHITE, ZVP_UI_OPA_B1_DEEP);
     lv_obj_set_pos(ch, 0, half);
     lv_obj_set_size(ch, inner, 1);
 
     /* 四向边缘简标 */
     s_pal.pal_axis_lbls[0] = zvp_ui_make_label(s_pal.pal_box, ZVP_TR("亮", "L", "S"), &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[0], 195, 0);
+    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[0], 204, 0);
     lv_obj_align(s_pal.pal_axis_lbls[0], LV_ALIGN_TOP_MID, 0, 2);
 
     s_pal.pal_axis_lbls[1] = zvp_ui_make_label(s_pal.pal_box, ZVP_TR("暗", "D", "T"), &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[1], 195, 0);
+    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[1], 204, 0);
     lv_obj_align(s_pal.pal_axis_lbls[1], LV_ALIGN_BOTTOM_MID, 0, -2);
 
     s_pal.pal_axis_lbls[2] = zvp_ui_make_label(s_pal.pal_box, ZVP_TR("冷", "C", "L"), &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[2], 195, 0);
+    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[2], 204, 0);
     lv_obj_align(s_pal.pal_axis_lbls[2], LV_ALIGN_LEFT_MID, 5, 0);
 
     s_pal.pal_axis_lbls[3] = zvp_ui_make_label(s_pal.pal_box, ZVP_TR("暖", "W", "Ấ"), &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[3], 195, 0);
+    lv_obj_set_style_text_opa(s_pal.pal_axis_lbls[3], 204, 0);
     lv_obj_align(s_pal.pal_axis_lbls[3], LV_ALIGN_RIGHT_MID, -5, 0);
 
     /* 16x16 高对比白圆点滑块 */
@@ -520,35 +524,33 @@ void zvp_ui_overlay_palette_build(zvp_ui_t *ui, lv_obj_t *scr)
 
     lv_obj_add_flag(s_pal.pal_win, LV_OBJ_FLAG_HIDDEN);
 
-    /* 2. 快捷滤镜列表浮窗 */
+    /* 2. B1 无框快捷滤镜列表浮窗 (240, 160, 152x268, opa=119) */
     s_pal.pal_picker_win = lv_obj_create(scr);
     lv_obj_set_pos(s_pal.pal_picker_win, ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y);
     lv_obj_set_size(s_pal.pal_picker_win, ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
     lv_obj_set_style_bg_color(s_pal.pal_picker_win, ZVP_COLOR_BG_BLACK, 0);
-    lv_obj_set_style_bg_opa(s_pal.pal_picker_win, 140, 0);
-    lv_obj_set_style_border_color(s_pal.pal_picker_win, ZVP_COLOR_WHITE, 0);
+    lv_obj_set_style_bg_opa(s_pal.pal_picker_win, ZVP_UI_OPA_B1_DEEP, 0);
     lv_obj_set_style_border_width(s_pal.pal_picker_win, 1, 0);
-    lv_obj_set_style_border_opa(s_pal.pal_picker_win, 185, 0);
-    lv_obj_set_style_radius(s_pal.pal_picker_win, 8, 0);
+    lv_obj_set_style_border_color(s_pal.pal_picker_win, ZVP_COLOR_WHITE, 0);
+    lv_obj_set_style_border_opa(s_pal.pal_picker_win, ZVP_UI_OPA_B1_DIVIDER, 0);
+    lv_obj_set_style_radius(s_pal.pal_picker_win, 0, 0);
     lv_obj_set_style_shadow_width(s_pal.pal_picker_win, 0, 0);
-    lv_obj_set_style_pad_all(s_pal.pal_picker_win, 5, 0);
-    lv_obj_set_style_pad_row(s_pal.pal_picker_win, 4, 0);
+    lv_obj_set_style_pad_all(s_pal.pal_picker_win, 2, 0);
+    lv_obj_set_style_pad_row(s_pal.pal_picker_win, 0, 0);
     lv_obj_set_flex_flow(s_pal.pal_picker_win, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollbar_mode(s_pal.pal_picker_win, LV_SCROLLBAR_MODE_OFF);
+    zvp_ui_style_scrollbar_3px(s_pal.pal_picker_win);
     lv_obj_add_flag(s_pal.pal_picker_win, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(s_pal.pal_picker_win, LV_OBJ_FLAG_CLICKABLE);
 
     for (uint32_t i = 0u; i < ZVP_LUT_NUM_SLOTS; i++) {
         lv_obj_t *pb = lv_button_create(s_pal.pal_picker_win);
-        lv_obj_set_size(pb, ZVP_PAL_PICKER_W - 12, 32);
-        zvp_ui_style_mono_btn(pb);
-        lv_obj_set_style_radius(pb, 6, 0);
-        lv_obj_set_style_pad_hor(pb, 6, 0);
-        lv_obj_set_style_pad_ver(pb, 0, 0);
+        lv_obj_set_size(pb, ZVP_PAL_PICKER_W - 6, 40);
+        zvp_ui_style_frameless_item(pb);
+        lv_obj_set_style_pad_hor(pb, 8, 0);
         lv_obj_add_event_cb(pb, on_pal_picker_item_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
 
-        lv_obj_t *pl = zvp_ui_make_label(pb, "LUT", &zvp_font_zh20, ZVP_COLOR_WHITE);
-        lv_obj_set_width(pl, ZVP_PAL_PICKER_W - 24);
+        lv_obj_t *pl = zvp_ui_make_label(pb, "LUT", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB_B1);
+        lv_obj_set_width(pl, ZVP_PAL_PICKER_W - 22);
         lv_label_set_long_mode(pl, LV_LABEL_LONG_CLIP);
         lv_obj_align(pl, LV_ALIGN_LEFT_MID, 0, 0);
         s_pal.pal_picker_btns[i] = pb;

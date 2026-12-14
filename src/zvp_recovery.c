@@ -188,19 +188,22 @@ int zvp_recovery_restore_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
 
 int zvp_recovery_restore_zoom_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
                                           bool zoom_bk_captured,
-                                          const uint8_t zoom_bk_orig[4])
+                                          const uint8_t zoom_bk_orig[6])
 {
     if (!ops || !ops->backup_write || !zoom_bk_captured || !zoom_bk_orig) {
         return 0;
     }
-    static const uint32_t k_zoom_bk_ids[4] = {
-        ZVP_BKID_KEY_AEL_STILL,
-        ZVP_BKID_KEY_AEL_MOVIE,
+    /* 三个存活虚拟槽（C4 / B / C）的 still+movie 备份 ID；AEL 槽已失效不再写回 */
+    static const uint32_t k_zoom_bk_ids[6] = {
         ZVP_BKID_KEY_C4_STILL,
-        ZVP_BKID_KEY_C4_MOVIE
+        ZVP_BKID_KEY_C4_MOVIE,
+        ZVP_BKID_KEY_VSLOT_B_STILL,
+        ZVP_BKID_KEY_VSLOT_B_MOVIE,
+        ZVP_BKID_KEY_VSLOT_C_STILL,
+        ZVP_BKID_KEY_VSLOT_C_MOVIE
     };
     int rc_bk = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         uint32_t val = (uint32_t)zoom_bk_orig[i];
         if (ops->backup_write(ZVP_BKID_SUBSYS_SYS, k_zoom_bk_ids[i], &val) < 0) {
             rc_bk = -1;

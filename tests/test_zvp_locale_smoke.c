@@ -1,7 +1,6 @@
 #include "zvp_core.h"
 #include "zvp_aspect.h"
 #include "zvp_color_cal.h"
-#include "zvp_craw.h"
 #include "zvp_hires.h"
 #include "zvp_opengate.h"
 #include "zvp_lut.h"
@@ -96,14 +95,7 @@ int main(void)
         assert(!has_cjk_utf8(sd_items[i].name));
     }
 
-    /* 6. cRAW & HiRes */
-#if ZVP_FEAT_CRAW
-    zvp_craw_ctx_t craw;
-    zvp_craw_init(&craw, NULL);
-    assert(strcmp(craw.status_msg, ZVP_TR("", "OFF (Safe Bypass)", "Tắt (chế độ an toàn)")) == 0);
-    assert(!has_cjk_utf8(craw.status_msg));
-#endif
-
+    /* 6. HiRes & OpenGate */
     zvp_hires_ctx_t hires;
     zvp_hires_init(&hires, NULL);
     assert(!has_cjk_utf8(hires.status_msg));

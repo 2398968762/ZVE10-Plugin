@@ -478,8 +478,11 @@ typedef struct zvp_prefs_disk {
     uint8_t  opengate_mode;
     uint8_t  hires_reserved[2];
     uint8_t  zoom_bk_saved;
-    uint8_t  zoom_bk_orig[4];
-    uint8_t  zoom_bk_reserved[3];
+    /* 虚拟槽位原厂备份值：0/1 = C4 (0x150103A0)，2/3 = 槽B (0x150103B0)，
+     * 4/5 = 槽C (0x150104C0)，各占 still/movie。旧版文件这 4 字节里只有前 4 项，
+     * 后两项落在原 reserved 区（恒为 0 = NotSet），总大小不变、无需升版本。 */
+    uint8_t  zoom_bk_orig[6];
+    uint8_t  zoom_bk_reserved[1];
     uint8_t  safety_preset;
     uint8_t  safety_steady_idx;
     uint8_t  safety_action_idx;
@@ -575,6 +578,8 @@ void zvp_runtime_save_prefs(void)
     cfg.shutter_sound_enabled = g_rt.shutter_sound_enabled ? 1u : 0u;
     cfg.mini_widget_enabled = g_rt.mini_widget_enabled ? 1u : 0u;
     cfg.pb_focus_enabled = g_rt.pb_focus_enabled ? 1u : 0u;
+    cfg.pb_reserved[0] = g_rt.input.edge_swipe_enabled ? 0u : 1u;
+    cfg.pb_reserved[1] = g_rt.input.fn_long_enabled ? 0u : 1u;
     snprintf(cfg.sound_name, sizeof(cfg.sound_name), "%s", g_rt.sound.selected_name);
     cfg.aspect_enabled = g_rt.aspect.enabled ? 1u : 0u;
     cfg.aspect_preset = g_rt.aspect.preset_idx;
@@ -655,34 +660,49 @@ int zvp_runtime_sync_zoom_backup(void)
     if (!g_rt.wifi.ops.backup_read || !g_rt.wifi.ops.backup_write) {
         return 0;
     }
+    /* 三个存活虚拟槽（C4 / B / C）的 Backup ID，顺序与 plan 槽位下标一致 */
+    static const uint32_t k_slot_ids[ZVP_ZOOM_VSLOT_COUNT][2] = {
+        { ZVP_BKID_KEY_C4_STILL,      ZVP_BKID_KEY_C4_MOVIE      },
+        { ZVP_BKID_KEY_VSLOT_B_STILL, ZVP_BKID_KEY_VSLOT_B_MOVIE },
+        { ZVP_BKID_KEY_VSLOT_C_STILL, ZVP_BKID_KEY_VSLOT_C_MOVIE },
+    };
+
     if (!g_rt.zoom_bk_captured) {
-        g_rt.zoom_bk_orig[0] = read_bk_byte(ZVP_BKID_KEY_AEL_STILL, ZVP_CUST_FID_NOT_SET);
-        g_rt.zoom_bk_orig[1] = read_bk_byte(ZVP_BKID_KEY_AEL_MOVIE, ZVP_CUST_FID_NOT_SET);
-        g_rt.zoom_bk_orig[2] = read_bk_byte(ZVP_BKID_KEY_C4_STILL, ZVP_CUST_FID_NOT_SET);
-        g_rt.zoom_bk_orig[3] = read_bk_byte(ZVP_BKID_KEY_C4_MOVIE, ZVP_CUST_FID_NOT_SET);
+        for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
+            g_rt.zoom_bk_orig[i * 2]     = read_bk_byte(k_slot_ids[i][0], ZVP_CUST_FID_NOT_SET);
+            g_rt.zoom_bk_orig[i * 2 + 1] = read_bk_byte(k_slot_ids[i][1], ZVP_CUST_FID_NOT_SET);
+        }
         g_rt.zoom_bk_captured = true;
-        zvp_logf("zoom_bk orig: AEL=%02x/%02x AFMF=%02x/%02x C4=%02x/%02x C1=%02x/%02x C2=%02x/%02x C3=%02x/%02x",
+        zvp_logf("zoom_bk orig: C4=%02x/%02x B=%02x/%02x C=%02x/%02x (AFMF=%02x/%02x C1=%02x/%02x)",
                  g_rt.zoom_bk_orig[0], g_rt.zoom_bk_orig[1],
-                 read_bk_byte(ZVP_BKID_KEY_AFMF_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_AFMF_MOVIE, 0xFFu),
                  g_rt.zoom_bk_orig[2], g_rt.zoom_bk_orig[3],
-                 read_bk_byte(ZVP_BKID_KEY_C1_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_C1_MOVIE, 0xFFu),
-                 read_bk_byte(ZVP_BKID_KEY_C2_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_C2_MOVIE, 0xFFu),
-                 read_bk_byte(ZVP_BKID_KEY_C3_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_C3_MOVIE, 0xFFu));
+                 g_rt.zoom_bk_orig[4], g_rt.zoom_bk_orig[5],
+                 read_bk_byte(ZVP_BKID_KEY_AFMF_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_AFMF_MOVIE, 0xFFu),
+                 read_bk_byte(ZVP_BKID_KEY_C1_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_C1_MOVIE, 0xFFu));
     }
 
     zvp_zoom_slot_plan_t plan;
     zvp_zoom_build_slot_plan(g_rt.input.zoom_w_func, g_rt.input.zoom_t_func, &plan);
 
     int err = 0;
-    if (write_bk_byte(ZVP_BKID_KEY_AEL_STILL, plan.use_ael_slot ? plan.ael_still_fid : g_rt.zoom_bk_orig[0]) != 0) err = -1;
-    if (write_bk_byte(ZVP_BKID_KEY_AEL_MOVIE, plan.use_ael_slot ? plan.ael_movie_fid : g_rt.zoom_bk_orig[1]) != 0) err = -1;
-    if (write_bk_byte(ZVP_BKID_KEY_C4_STILL,  plan.use_c4_slot  ? plan.c4_still_fid  : g_rt.zoom_bk_orig[2]) != 0) err = -1;
-    if (write_bk_byte(ZVP_BKID_KEY_C4_MOVIE,  plan.use_c4_slot  ? plan.c4_movie_fid  : g_rt.zoom_bk_orig[3]) != 0) err = -1;
+    for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
+        bool used = (plan.vslot_used & (uint8_t)(1u << i)) != 0u;
+        uint8_t s_fid = used ? plan.vslot_still_fid[i] : g_rt.zoom_bk_orig[i * 2];
+        uint8_t m_fid = used ? plan.vslot_movie_fid[i] : g_rt.zoom_bk_orig[i * 2 + 1];
+        if (write_bk_byte(k_slot_ids[i][0], s_fid) != 0) err = -1;
+        if (write_bk_byte(k_slot_ids[i][1], m_fid) != 0) err = -1;
+    }
 
-    zvp_logf("zoom_bk sync: w_kc=0x%x t_kc=0x%x ael=%d(%02x/%02x) c4=%d(%02x/%02x) rc=%d",
-             (unsigned)plan.w_keycode, (unsigned)plan.t_keycode,
-             plan.use_ael_slot ? 1 : 0, plan.ael_still_fid, plan.ael_movie_fid,
-             plan.use_c4_slot ? 1 : 0, plan.c4_still_fid, plan.c4_movie_fid, err);
+    zvp_logf("zoom_bk sync: w_kc=0x%x t_kc=0x%x used=0x%x "
+             "C4=%02x/%02x B=%02x/%02x C=%02x/%02x rc=%d",
+             (unsigned)plan.w_keycode, (unsigned)plan.t_keycode, (unsigned)plan.vslot_used,
+             (plan.vslot_used & 1u) ? plan.vslot_still_fid[0] : g_rt.zoom_bk_orig[0],
+             (plan.vslot_used & 1u) ? plan.vslot_movie_fid[0] : g_rt.zoom_bk_orig[1],
+             (plan.vslot_used & 2u) ? plan.vslot_still_fid[1] : g_rt.zoom_bk_orig[2],
+             (plan.vslot_used & 2u) ? plan.vslot_movie_fid[1] : g_rt.zoom_bk_orig[3],
+             (plan.vslot_used & 4u) ? plan.vslot_still_fid[2] : g_rt.zoom_bk_orig[4],
+             (plan.vslot_used & 4u) ? plan.vslot_movie_fid[2] : g_rt.zoom_bk_orig[5],
+             err);
     return err;
 }
 
@@ -770,6 +790,13 @@ static void load_prefs_and_apply(void)
     g_rt.pb_focus_enabled = zvp_pb_focus_enabled_from_prefs(
         cfg.version >= ZVP_PREFS_VERSION, cfg.pb_focus_enabled);
     zvp_pb_focus_set_enabled(g_rt.pb_focus_enabled);
+    if (cfg.version >= ZVP_PREFS_VERSION) {
+        zvp_input_set_edge_swipe_enabled(&g_rt.input, cfg.pb_reserved[0] == 0u);
+        zvp_input_set_fn_long_enabled(&g_rt.input, cfg.pb_reserved[1] == 0u);
+    } else {
+        zvp_input_set_edge_swipe_enabled(&g_rt.input, true);
+        zvp_input_set_fn_long_enabled(&g_rt.input, true);
+    }
     if (cfg.version >= ZVP_PREFS_VERSION_V3) {
         if (cfg.aspect_preset < ZVP_ASPECT_PRESET_COUNT) {
             zvp_aspect_select_preset(&g_rt.aspect, cfg.aspect_preset);
@@ -1211,6 +1238,9 @@ void zvp_runtime_handle_action_mask(uint32_t act_mask)
     if (act_mask & (ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_TOGGLE_LUT_DRAWER)) {
         if (g_rt.input.lut_drawer_open) {
             zvp_logf("lut_drawer_open -> open=1 (canvas_ready=%d)", g_rt.bridge.canvas_ready ? 1 : 0);
+            if (g_rt.palette.enabled) {
+                zvp_ui_toggle_palette(&g_rt.ui, "edge_drawer");
+            }
             g_rt.last_lut_probe_ms = 0u;
             g_rt.lvgl.cur_touch_pressed = false;
             g_rt.tp_head = g_rt.tp_tail;
@@ -2267,7 +2297,15 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev)
     }
     bool was_menu = g_rt.input.menu_visible || g_rt.input.lut_drawer_open;
     uint32_t kact = ZVP_ACT_NONE;
-    if (zvp_input_is_dial_keycode(keycode)) {
+    if (!g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
+        g_rt.input.extra_floats[2].visible &&
+        (keycode == ZVP_KEY_ENTER || keycode == ZVP_KEY_LEGACY_ENTER)) {
+        bool is_press = (ev->w2 != 0u);
+        kact = ZVP_ACT_CONSUME_SYS;
+        if (is_press) {
+            kact |= ZVP_ACT_NAV_ENTER;
+        }
+    } else if (zvp_input_is_dial_keycode(keycode)) {
         kact = zvp_input_process_dial(&g_rt.input, keycode, (int32_t)ev->w2);
     } else {
         if (zvp_input_is_zoom_keycode(keycode)) {

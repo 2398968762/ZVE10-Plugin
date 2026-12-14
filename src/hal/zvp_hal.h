@@ -6,28 +6,18 @@
 /* 日志辅助 */
 void zvp_hal_log_msg(const char *msg);
 
-/* 底层内存、模块定位与 DMM 分配 (hal_phys.c) */
+/* 底层内存与模块定位 (hal_phys.c) */
 uintptr_t zvp_hal_find_module_base(const char *soname);
 int       zvp_hal_read_mem(uintptr_t addr, void *out_buf, size_t len);
 int       zvp_hal_write_mem(uintptr_t addr, const void *buf, size_t len);
 int       zvp_hal_phys_read(uint32_t pa, void *out_buf, size_t len);
 int       zvp_hal_phys_write(uint32_t pa, const void *buf, size_t len);
-int       zvp_hal_dmm_alloc(uint32_t unit_type, uint16_t *out_uhdl, uint32_t *out_pa, uint32_t *out_sz);
-int       zvp_hal_dmm_free(uint16_t uhdl);
 void      zvp_hal_sleep_ms(uint32_t ms);
 
 /* Sony libbackup / InfraFsys / POSIX 文件桥接 (hal_fsys.c) */
 uint32_t zvp_hal_get_mount_drives(void);
 int      zvp_hal_file_exists(const char *path);
 int      zvp_hal_remove_file(const char *path);
-int      zvp_hal_fsys_open_direct(const char *path, int *out_fh);
-int      zvp_hal_fsys_write_direct(int fh, uint32_t align_sz,
-                                   const zvp_craw_extent_t *exts, uint32_t count,
-                                   uint32_t total_bytes);
-int      zvp_hal_fsys_close(int fh);
-int      zvp_hal_fsys_seek(int fh, uint64_t offset, int whence);
-int      zvp_hal_fsys_write_file_direct(const char *path, uint32_t total_bytes,
-                                        const zvp_craw_extent_t *exts, uint32_t count);
 int      zvp_hal_fsys_get_free_mb(uint32_t *out_free_mb);
 int      zvp_hal_fsys_get_free_mb_drv(int drv_char, uint32_t *out_free_mb);
 int      zvp_hal_read_file(const char *path, void *buf, size_t cap, size_t *out_len);
@@ -35,6 +25,8 @@ int      zvp_hal_atomic_write_file(const char *dir, const char *path, const void
 int      zvp_hal_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_len);
 /* 只读文件头部 cap 字节（不因文件更大而报 -EFBIG），用于解析 JPEG EXIF */
 int      zvp_hal_read_sd_head(const char *path, void *buf, size_t cap, size_t *out_len);
+void     zvp_hal_fsys_io_lock(void);
+void     zvp_hal_fsys_io_unlock(void);
 int      zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
 
 /* Sony Model / Backup / CacheMgr / ViewStatus 统一抽象 (hal_sony_model.c) */

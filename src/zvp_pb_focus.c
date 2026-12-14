@@ -25,13 +25,7 @@ __asm__(".symver dlsym, dlsym@GLIBC_2.4");
 #define ZVP_PB_FOCUS_MIN_FRAME_H 18
 /* ZVP_PB_FOCUS_DEF_FRAME_W / _H 定义在 zvp_pb_focus.h（host 测试要用） */
 
-/* 同一路径被反复 Fsys_Open 时的最小重解析间隔。
- * 回放里「旋转图片」「放大→退出」都会重新打开同一个 JPEG，需要重新读头才能
- * 拿到新的 EXIF Orientation；但相机在短时间内可能连开多次，这里做限流，
- * 避免把 SD 读放大成高频轮询。 */
-#define ZVP_PB_FOCUS_REOPEN_MIN_MS 250u
-
-/* 单图预览可见性 / 回放状态的轮询间隔。 */
+/* 同一路径重读限流间隔与状态轮询间隔；常量定义已迁至 zvp_pb_focus.h */
 #define ZVP_PB_FOCUS_STATE_POLL_MS 100u
 
 /* 屏幕翻折 180° 时是否需要对焦框再倒置一次。
@@ -879,6 +873,23 @@ bool zvp_pb_focus_same_stem(const char *a, const char *b)
     return true;
 }
 
+static bool pbf_same_path(const char *a, const char *b)
+{
+    if (!a || !b || a[0] == '\0' || b[0] == '\0') {
+        return false;
+    }
+    size_t i = 0u;
+    while (a[i] != '\0' && b[i] != '\0') {
+        char ca = pbf_is_sep(a[i]) ? '/' : pbf_ascii_lower(a[i]);
+        char cb = pbf_is_sep(b[i]) ? '/' : pbf_ascii_lower(b[i]);
+        if (ca != cb) {
+            return false;
+        }
+        ++i;
+    }
+    return a[i] == '\0' && b[i] == '\0';
+}
+
 bool zvp_pb_focus_is_companion_raw(const char *path,
                                    const char *cur_path,
                                    const char *pending_path,
@@ -894,6 +905,179 @@ bool zvp_pb_focus_is_companion_raw(const char *path,
         zvp_pb_focus_same_stem(path, pending_path)) {
         return true;
     }
+    return false;
+}
+
+bool zvp_pb_focus_should_skip_reopen(bool hook_installed,
+                                     bool cur_valid,
+                                     const char *path,
+                                     const char *cur_path,
+                                     uint64_t now_ms,
+                                     uint64_t last_parse_ms)
+{
+    if (!pbf_same_path(path, cur_path)) {
+        return false;
+    }
+    /* 已安装 0xe49750 实时显示角 Hook 且当前已有效解析时，旋转不再需要重读文件头，
+     * 同路径直接跳过，彻底杜绝删当前照片或切图二次抢开。 */
+    if (hook_installed && cur_valid) {
+        return true;
+    }
+    return last_parse_ms != 0u && now_ms >= last_parse_ms &&
+           (now_ms - last_parse_ms) < ZVP_PB_FOCUS_REOPEN_MIN_MS;
+}
+
+void zvp_pbf_queue_reset(zvp_pbf_queue_t *q)
+{
+    if (!q) {
+        return;
+    }
+    memset(q, 0, sizeof(*q));
+    q->pending_mode = -1;
+}
+
+void zvp_pbf_queue_note_open(zvp_pbf_queue_t *q, const char *path, int mode)
+{
+    if (!q || !path) {
+        return;
+    }
+    zvp_pbf_media_kind_t kind = zvp_pb_focus_classify_path(path);
+    if (kind == ZVP_PBF_MEDIA_IGNORE) {
+        return;
+    }
+    if (kind == ZVP_PBF_MEDIA_PHOTO_JPEG) {
+        snprintf(q->pending_path, sizeof(q->pending_path), "%s", path);
+        q->pending_mode = mode;
+        q->pending_clear = false;
+        if (!q->clear_cur_frame) {
+            q->pending_clear_path[0] = '\0';
+        }
+        q->pending_seq++;
+    } else if (!zvp_pb_focus_is_companion_raw(path, q->locked_cur_path,
+                                              q->pending_path, q->pending_clear)) {
+        q->pending_path[0] = '\0';
+        q->pending_mode = -1;
+        q->pending_clear = true;
+        snprintf(q->pending_clear_path, sizeof(q->pending_clear_path), "%s", path);
+        q->pending_seq++;
+    }
+}
+
+bool zvp_pbf_queue_note_remove(zvp_pbf_queue_t *q,
+                               const char *path,
+                               uint64_t now_ms,
+                               bool *out_canceled_pending,
+                               bool *out_cleared_cur)
+{
+    bool canceled = false;
+    bool cleared = false;
+    if (!q) {
+        if (out_canceled_pending) *out_canceled_pending = false;
+        if (out_cleared_cur) *out_cleared_cur = false;
+        return false;
+    }
+    uint64_t until = now_ms + ZVP_PB_FOCUS_REMOVE_QUIET_MS;
+    if (until > q->remove_quiet_until_ms) {
+        q->remove_quiet_until_ms = until;
+    }
+    if (path && path[0] != '\0') {
+        if (q->pending_path[0] != '\0' && pbf_same_path(path, q->pending_path)) {
+            q->pending_path[0] = '\0';
+            q->pending_mode = -1;
+            if (!q->pending_clear) {
+                q->pending_seq = 0u;
+            }
+            canceled = true;
+        }
+        if (q->locked_cur_path[0] != '\0' && pbf_same_path(path, q->locked_cur_path)) {
+            q->locked_cur_path[0] = '\0';
+            q->clear_cur_frame = true;
+            snprintf(q->pending_clear_path, sizeof(q->pending_clear_path), "%s", path);
+            cleared = true;
+        }
+    }
+    if (out_canceled_pending) {
+        *out_canceled_pending = canceled;
+    }
+    if (out_cleared_cur) {
+        *out_cleared_cur = cleared;
+    }
+    return canceled || cleared;
+}
+
+bool zvp_pbf_queue_take(zvp_pbf_queue_t *q,
+                        uint64_t now_ms,
+                        char *out_path,
+                        size_t out_sz,
+                        int *out_mode,
+                        bool *out_clear,
+                        char *clear_path,
+                        size_t clear_sz,
+                        bool *out_quiet_suppressed)
+{
+    if (out_mode) *out_mode = -1;
+    if (out_clear) *out_clear = false;
+    if (clear_path && clear_sz > 0u) clear_path[0] = '\0';
+    if (out_quiet_suppressed) *out_quiet_suppressed = false;
+    if (!q) {
+        return false;
+    }
+
+    /* 1. 被删除的是当前已激活显示的照片：无条件立即放行清框，不等待静默窗。 */
+    if (q->clear_cur_frame) {
+        q->clear_cur_frame = false;
+        if (clear_path && clear_sz > 0u) {
+            snprintf(clear_path, clear_sz, "%s", q->pending_clear_path);
+        }
+        if (!q->pending_clear) {
+            q->pending_clear_path[0] = '\0';
+        }
+        if (out_clear) {
+            *out_clear = true;
+        }
+        return true;
+    }
+
+    if (q->pending_seq == 0u) {
+        return false;
+    }
+
+    /* 2. 切换到视频或纯 RAW 等非照片媒体：立即放行清框。 */
+    if (q->pending_clear) {
+        q->pending_clear = false;
+        q->pending_seq = 0u;
+        q->locked_cur_path[0] = '\0';
+        if (clear_path && clear_sz > 0u) {
+            snprintf(clear_path, clear_sz, "%s", q->pending_clear_path);
+        }
+        q->pending_clear_path[0] = '\0';
+        if (out_clear) {
+            *out_clear = true;
+        }
+        return true;
+    }
+
+    /* 3. JPEG 待读请求：若仍在删图 300ms 静默窗内，暂缓出队以阻止连删抢卡。 */
+    if (q->pending_path[0] != '\0') {
+        if (now_ms < q->remove_quiet_until_ms) {
+            if (out_quiet_suppressed) {
+                *out_quiet_suppressed = true;
+            }
+            return false;
+        }
+        q->pending_seq = 0u;
+        if (out_path && out_sz > 0u) {
+            snprintf(out_path, out_sz, "%s", q->pending_path);
+        }
+        if (out_mode) {
+            *out_mode = q->pending_mode;
+        }
+        snprintf(q->locked_cur_path, sizeof(q->locked_cur_path), "%s", q->pending_path);
+        q->pending_path[0] = '\0';
+        q->pending_mode = -1;
+        return true;
+    }
+
     return false;
 }
 
@@ -926,10 +1110,8 @@ bool zvp_pb_focus_should_show(bool enabled, bool has_frame, bool preview_visible
 #if !defined(ZVP_HOST_TEST)
 
 static volatile int      s_pending_lock = 0;
-static char              s_pending_path[ZVP_PB_FOCUS_PATH_MAX];
-static char              s_pending_clear_path[ZVP_PB_FOCUS_PATH_MAX];
-static char              s_locked_cur_path[ZVP_PB_FOCUS_PATH_MAX];
-static volatile uint32_t s_pending_seq = 0u;
+static zvp_pbf_queue_t   s_queue = { .pending_mode = -1 };
+static volatile int      s_pb_open_atomic = 0;
 
 static char              s_cur_path[ZVP_PB_FOCUS_PATH_MAX];
 static zvp_pb_focus_info_t s_cur_info;
@@ -939,7 +1121,6 @@ static uint64_t          s_last_pb_check_ms = 0u;
 static uint64_t          s_pb_enter_ms = 0u;
 static bool              s_no_path_logged = false;
 static uint32_t          s_open_logs = 0u;
-static bool              s_pending_clear = false;
 static uint8_t           s_head_buf[ZVP_PB_FOCUS_HEAD_MAX];
 
 /* 单图预览可见性：只有 ViewSinglePb 位于最顶层时才画框。
@@ -1024,9 +1205,10 @@ void zvp_pb_focus_set_enabled(bool enabled)
     }
 }
 
-void zvp_pb_focus_note_open(const char *path)
+void zvp_pb_focus_note_open_ex(const char *path, int mode)
 {
-    if (!s_enabled) {
+    /* 非回放态直接短路，避免拍照写卡、设置存盘等非回放 I/O 污染队列 */
+    if (!s_enabled || !__atomic_load_n(&s_pb_open_atomic, __ATOMIC_ACQUIRE)) {
         return;
     }
     zvp_pbf_media_kind_t kind = zvp_pb_focus_classify_path(path);
@@ -1036,61 +1218,63 @@ void zvp_pb_focus_note_open(const char *path)
     while (__sync_lock_test_and_set(&s_pending_lock, 1)) {
         /* 极短临界区，自旋即可 */
     }
-    if (kind == ZVP_PBF_MEDIA_PHOTO_JPEG) {
-        snprintf(s_pending_path, sizeof(s_pending_path), "%s", path);
-        s_pending_clear = false;
-        s_pending_clear_path[0] = '\0';
-        __sync_synchronize();
-        s_pending_seq++;
-    } else if (!zvp_pb_focus_is_companion_raw(path, s_locked_cur_path,
-                                              s_pending_path, s_pending_clear)) {
-        /* 非照片媒体（视频缩略图 / 视频 / 异名纯 RAW）：置清除请求并记录触发路径 */
-        s_pending_path[0] = '\0';
-        s_pending_clear = true;
-        snprintf(s_pending_clear_path, sizeof(s_pending_clear_path), "%s", path);
-        __sync_synchronize();
-        s_pending_seq++;
-    }
+    zvp_pbf_queue_note_open(&s_queue, path, mode);
+    __sync_synchronize();
     __sync_lock_release(&s_pending_lock);
 }
 
-static bool pbf_take_pending(char *out, size_t out_sz, bool *out_clear,
-                             char *clear_path, size_t clear_sz)
+void zvp_pb_focus_note_open(const char *path)
 {
-    bool got = false;
-    if (out_clear) {
-        *out_clear = false;
+    zvp_pb_focus_note_open_ex(path, -1);
+}
+
+void zvp_pb_focus_note_remove(const char *path)
+{
+    if (!s_enabled) {
+        return;
     }
-    if (clear_path && clear_sz > 0u) {
-        clear_path[0] = '\0';
+    uint64_t now_ms = zvp_monotonic_ms();
+    bool canceled = false;
+    bool cleared = false;
+    while (__sync_lock_test_and_set(&s_pending_lock, 1)) {
+        /* 极短临界区，自旋即可 */
     }
+    zvp_pbf_queue_note_remove(&s_queue, path, now_ms, &canceled, &cleared);
+    __sync_synchronize();
+    __sync_lock_release(&s_pending_lock);
+    if (canceled || cleared) {
+        zvp_logf("[pbf] remove note: %s (canceled=%d cleared=%d quiet=%ums)",
+                 path ? path : "-", canceled ? 1 : 0, cleared ? 1 : 0,
+                 (unsigned)ZVP_PB_FOCUS_REMOVE_QUIET_MS);
+    }
+}
+
+static bool pbf_take_pending(uint64_t now_ms,
+                             char *out,
+                             size_t out_sz,
+                             int *out_mode,
+                             bool *out_clear,
+                             char *clear_path,
+                             size_t clear_sz)
+{
     while (__sync_lock_test_and_set(&s_pending_lock, 1)) {
     }
-    if (s_pending_seq != 0u) {
-        if (s_pending_clear) {
-            s_pending_clear = false;
-            s_pending_seq = 0u;
-            s_locked_cur_path[0] = '\0';
-            if (clear_path && clear_sz > 0u) {
-                snprintf(clear_path, clear_sz, "%s", s_pending_clear_path);
-            }
-            s_pending_clear_path[0] = '\0';
-            if (out_clear) {
-                *out_clear = true;
-            }
-            got = true;
-        } else if (s_pending_path[0] != '\0') {
-            s_pending_seq = 0u;
-            /* 不再跳过同路径：回放里「旋转图片」、放大退出等操作会重新打开
-             * 同一个 JPEG，只有重新解析才能拿到新的 EXIF Orientation。
-             * 频率由调用方用 ZVP_PB_FOCUS_REOPEN_MIN_MS 限流。 */
-            snprintf(out, out_sz, "%s", s_pending_path);
-            snprintf(s_locked_cur_path, sizeof(s_locked_cur_path), "%s", s_pending_path);
-            got = true;
-        }
-    }
+    bool got = zvp_pbf_queue_take(&s_queue, now_ms, out, out_sz, out_mode,
+                                  out_clear, clear_path, clear_sz, NULL);
     __sync_lock_release(&s_pending_lock);
     return got;
+}
+
+static void pbf_sync_locked_cur_path(const char *cur_path)
+{
+    while (__sync_lock_test_and_set(&s_pending_lock, 1)) {
+    }
+    if (cur_path && cur_path[0] != '\0') {
+        snprintf(s_queue.locked_cur_path, sizeof(s_queue.locked_cur_path), "%s", cur_path);
+    } else {
+        s_queue.locked_cur_path[0] = '\0';
+    }
+    __sync_lock_release(&s_pending_lock);
 }
 
 static bool pbf_playback_open(void)
@@ -1114,11 +1298,7 @@ static void pbf_clear_pending_and_locked_cur(void)
 {
     while (__sync_lock_test_and_set(&s_pending_lock, 1)) {
     }
-    s_pending_path[0] = '\0';
-    s_pending_clear_path[0] = '\0';
-    s_locked_cur_path[0] = '\0';
-    s_pending_clear = false;
-    s_pending_seq = 0u;
+    zvp_pbf_queue_reset(&s_queue);
     __sync_lock_release(&s_pending_lock);
 }
 
@@ -1295,6 +1475,7 @@ bool zvp_pb_focus_tick(uint64_t now_ms)
         (now_ms - s_last_pb_check_ms) >= ZVP_PB_FOCUS_STATE_POLL_MS) {
         s_last_pb_check_ms = now_ms;
         bool pb = pbf_playback_open();
+        __atomic_store_n(&s_pb_open_atomic, pb ? 1 : 0, __ATOMIC_RELEASE);
         if (pb != s_pb_open) {
             s_pb_open = pb;
             if (!pb) {
@@ -1337,24 +1518,51 @@ bool zvp_pb_focus_tick(uint64_t now_ms)
 
     char path[ZVP_PB_FOCUS_PATH_MAX];
     char clear_path[ZVP_PB_FOCUS_PATH_MAX];
+    int open_mode = -1;
     bool want_clear = false;
-    if (!pbf_take_pending(path, sizeof(path), &want_clear, clear_path, sizeof(clear_path))) {
+    if (!pbf_take_pending(now_ms, path, sizeof(path), &open_mode,
+                          &want_clear, clear_path, sizeof(clear_path))) {
         return changed;
     }
     if (want_clear) {
         if (s_cur_valid || s_cur_path[0] != '\0') {
             pbf_clear_state();
             changed = true;
-            zvp_logf("[pbf] non-jpeg media opened -> clear focus frame (%s)",
+            zvp_logf("[pbf] clear focus frame (%s)",
                      clear_path[0] ? clear_path : "-");
         }
         return changed;
     }
 
-    /* 同路径重开（旋转图片 / 放大退出）：限流后重新读头，避免 SD 读放大。 */
-    if (s_cur_path[0] != '\0' && strcmp(path, s_cur_path) == 0 &&
-        s_last_parse_ms != 0u && now_ms >= s_last_parse_ms &&
-        (now_ms - s_last_parse_ms) < ZVP_PB_FOCUS_REOPEN_MIN_MS) {
+    /* 第 1 层：已安装 0xe49750 实时显示角 Hook 且当前已有效解析时，同路径直接跳过读卡；
+     * 回退路径保留 ZVP_PB_FOCUS_REOPEN_MIN_MS 限流。 */
+    if (zvp_pb_focus_should_skip_reopen(s_hook_installed, s_cur_valid, path, s_cur_path,
+                                        now_ms, s_last_parse_ms)) {
+        return changed;
+    }
+
+    /* 第 2 层：读卡前强制实时校验单图预览态与回放状态，严禁在删除弹窗 / 批量删除 /
+     * 菜单 / 网格视图期间调用 zvp_hal_read_sd_head()。 */
+    if (!pbf_playback_open()) {
+        pbf_clear_state();
+        pbf_clear_pending_and_locked_cur();
+        s_pb_open = false;
+        __atomic_store_n(&s_pb_open_atomic, 0, __ATOMIC_RELEASE);
+        s_preview_visible = false;
+        return true;
+    }
+    bool live_prev = zvp_menu_touch_is_single_pb_preview();
+    if (live_prev) {
+        s_preview_seen = true;
+    } else if (!s_preview_seen) {
+        live_prev = true;
+    }
+    if (!live_prev) {
+        pbf_sync_locked_cur_path(s_cur_path);
+        if (s_preview_visible) {
+            s_preview_visible = false;
+            changed = true;
+        }
         return changed;
     }
 
@@ -1394,7 +1602,8 @@ bool zvp_pb_focus_tick(uint64_t now_ms)
 
     if (s_open_logs < 8u) {
         s_open_logs++;
-        zvp_logf("[pbf] jpg open #%u: %s", (unsigned)s_open_logs, path);
+        zvp_logf("[pbf] jpg open #%u: %s mode=0x%x",
+                 (unsigned)s_open_logs, path, (unsigned)open_mode);
     }
     return true;
 }
@@ -1444,6 +1653,7 @@ void zvp_pb_focus_reset(void)
 {
     pbf_clear_state();
     s_pb_open = false;
+    __atomic_store_n(&s_pb_open_atomic, 0, __ATOMIC_RELEASE);
     s_last_pb_check_ms = 0u;
     s_open_logs = 0u;
     s_preview_visible = false;
@@ -1466,6 +1676,17 @@ void zvp_pb_focus_set_enabled(bool enabled)
 }
 
 void zvp_pb_focus_note_open(const char *path)
+{
+    (void)path;
+}
+
+void zvp_pb_focus_note_open_ex(const char *path, int mode)
+{
+    (void)path;
+    (void)mode;
+}
+
+void zvp_pb_focus_note_remove(const char *path)
 {
     (void)path;
 }

@@ -18,6 +18,10 @@ extern bool zvp_sound_has_active_remap(void);
 extern const char *zvp_sound_remap_fopen_path(const char *path);
 extern bool zvp_runtime_is_bypassed(void);
 extern void zvp_pb_focus_note_open(const char *path);
+extern void zvp_pb_focus_note_open_ex(const char *path, int mode);
+extern void zvp_pb_focus_note_remove(const char *path);
+extern void zvp_hal_fsys_io_lock(void);
+extern void zvp_hal_fsys_io_unlock(void);
 
 /* 不包含 <stdio.h>，避免 glibc 的 __REDIRECT 将 fopen 改名为 fopen64 */
 typedef void *(*zvp_fn_fopen_t)(const char *path, const char *mode);
@@ -384,23 +388,30 @@ int _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj(void *self, unsigned int msg_id,
  *  - 打开 .ARW / .MP4 等非 JPEG 媒体时也会上报，由 zvp_pb_focus 主动清空残留框。
  * ========================================================================== */
 typedef int (*zvp_fn_fsys_open_t)(const char *path, int *out_fh, int mode);
+typedef int (*zvp_fn_fsys_remove_t)(const char *path);
+
+static void *resolve_fsys_next_sym(const char *name)
+{
+    void *fn = dlsym(RTLD_NEXT, name);
+    if (!fn) {
+        /* RTLD_NEXT 在部分加载顺序下看不到 libInfraFsys，用 NOLOAD 取已有句柄 */
+        void *h = dlopen("libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+        if (!h) {
+            h = dlopen("/usr/lib/libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+        }
+        if (h) {
+            fn = dlsym(h, name);
+        }
+    }
+    return fn;
+}
 
 int Fsys_Open(const char *path, int *out_fh, int mode)
 {
     static zvp_fn_fsys_open_t real_fn = NULL;
     zvp_fn_fsys_open_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
     if (!fn) {
-        fn = (zvp_fn_fsys_open_t)dlsym(RTLD_NEXT, "Fsys_Open");
-        if (!fn) {
-            /* RTLD_NEXT 在部分加载顺序下看不到 libInfraFsys，用 NOLOAD 取已有句柄 */
-            void *h = dlopen("libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
-            if (!h) {
-                h = dlopen("/usr/lib/libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
-            }
-            if (h) {
-                fn = (zvp_fn_fsys_open_t)dlsym(h, "Fsys_Open");
-            }
-        }
+        fn = (zvp_fn_fsys_open_t)resolve_fsys_next_sym("Fsys_Open");
         if (fn) {
             __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
         }
@@ -414,7 +425,32 @@ int Fsys_Open(const char *path, int *out_fh, int mode)
     }
     int rc = fn(path, out_fh, mode);
     if (rc == 0) {
-        zvp_pb_focus_note_open(path);
+        zvp_pb_focus_note_open_ex(path, mode);
     }
+    return rc;
+}
+
+/* 拦截索尼删除文件：在加锁前通知回放对焦模块取消待读/清框并设置 300ms 静默窗，
+ * 再与 zvp_hal_read_sd_head() 串行持有 Fsys I/O 互斥锁，防止句柄抢占破坏数据库。 */
+int Fsys_Remove(const char *path)
+{
+    static zvp_fn_fsys_remove_t real_fn = NULL;
+    zvp_fn_fsys_remove_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (zvp_fn_fsys_remove_t)resolve_fsys_next_sym("Fsys_Remove");
+        if (fn) {
+            __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+        }
+    }
+    if (!fn) {
+        return -1;
+    }
+    if (zvp_runtime_is_bypassed()) {
+        return fn(path);
+    }
+    zvp_pb_focus_note_remove(path);
+    zvp_hal_fsys_io_lock();
+    int rc = fn(path);
+    zvp_hal_fsys_io_unlock();
     return rc;
 }

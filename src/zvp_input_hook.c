@@ -14,6 +14,7 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
     st->native_ui_open = false;
     st->palette_active = false;
     st->edge_swipe_enabled = true;
+    st->fn_long_enabled = true;
     st->lut_ruler_active = false;
     st->auto_flip = true;
     st->hw_flipped = false;
@@ -27,10 +28,10 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
 
 typedef enum zvp_zoom_slot_kind {
     ZVP_ZOOM_SLOT_NONE = 0,
-    ZVP_ZOOM_SLOT_DIRECT,
-    ZVP_ZOOM_SLOT_FLEX,
-    ZVP_ZOOM_SLOT_PREF_AEL,
-    ZVP_ZOOM_SLOT_ONLY_AEL
+    ZVP_ZOOM_SLOT_DIRECT,   /* 直发固定键码（当前无项使用） */
+    ZVP_ZOOM_SLOT_FLEX,     /* 走存活虚拟槽（C4 / B / C 任一） */
+    ZVP_ZOOM_SLOT_PREF_AEL, /* 历史优先级标记：仍优先分配靠前的虚拟槽 */
+    ZVP_ZOOM_SLOT_ONLY_AEL  /* 历史优先级标记：独占最靠前的虚拟槽 */
 } zvp_zoom_slot_kind_t;
 
 typedef struct zvp_zoom_func_meta {
@@ -42,6 +43,14 @@ typedef struct zvp_zoom_func_meta {
     const char          *en;
     const char          *vi;
 } zvp_zoom_func_meta_t;
+
+/* 存活虚拟槽位（按优先级）：都命中 viewUnified2.so 0xc47258 活跃表，
+ * 写 Backup 后按下必定有事件；ZV-E10 无对应物理键，不会与机身键冲突。 */
+static const uint32_t k_vslot_keycode[ZVP_ZOOM_VSLOT_COUNT] = {
+    ZVP_KEY_CUSTOM4,   /* 槽 0：0x150103A0（已验证可用） */
+    ZVP_KEY_VSLOT_B,   /* 槽 1：0x150103B0 */
+    ZVP_KEY_VSLOT_C,   /* 槽 2：0x150104C0 */
+};
 
 static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
     [ZVP_ZOOM_FUNC_STOCK] = {
@@ -76,13 +85,13 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         0u, ZVP_ZOOM_SLOT_ONLY_AEL, ZVP_CUST_FID_SHOOT_MODE, ZVP_CUST_FID_SHOOT_MODE,
         "曝光模式P·A·S·M", "Exp Mode P/A/S/M", "Phơi sáng P/A/S/M"
     },
-    [ZVP_ZOOM_FUNC_VIRTUAL_C2] = {
-        ZVP_KEY_CUSTOM2, ZVP_ZOOM_SLOT_DIRECT, 0u, 0u,
-        "虚拟C2", "Virtual C2", "Phím C2 ảo"
+    [ZVP_ZOOM_FUNC_REMOVED_C2] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "虚拟C2(已移除)", "Virtual C2 (removed)", "Phím C2 ảo (đã bỏ)"
     },
-    [ZVP_ZOOM_FUNC_VIRTUAL_C3] = {
-        ZVP_KEY_CUSTOM3, ZVP_ZOOM_SLOT_DIRECT, 0u, 0u,
-        "虚拟C3", "Virtual C3", "Phím C3 ảo"
+    [ZVP_ZOOM_FUNC_REMOVED_C3] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "虚拟C3(已移除)", "Virtual C3 (removed)", "Phím C3 ảo (đã bỏ)"
     },
     [ZVP_ZOOM_FUNC_DISABLE] = {
         0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
@@ -95,6 +104,55 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
     [ZVP_ZOOM_FUNC_LUT_DRAWER] = {
         0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
         "滤镜抽屉", "Filter Drawer", "Ngăn lọc màu"
+    },
+    /* —— 原厂「自定义操作」高频功能（FuncID 见 include/zvp_abi.h）—— */
+    [ZVP_ZOOM_FUNC_ISO] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_ISO, ZVP_CUST_FID_ISO,
+        "ISO感光度", "ISO", "Độ nhạy ISO"
+    },
+    [ZVP_ZOOM_FUNC_EXP_COMP] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_EXP_COMP, ZVP_CUST_FID_EXP_COMP,
+        "曝光补偿", "Exposure Comp.", "Bù phơi sáng"
+    },
+    [ZVP_ZOOM_FUNC_METERING] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_METERING, ZVP_CUST_FID_METERING,
+        "测光模式", "Metering Mode", "Đo sáng"
+    },
+    [ZVP_ZOOM_FUNC_DRIVE_MODE] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_DRIVE_MODE, ZVP_CUST_FID_DRIVE_MODE,
+        "驱动模式", "Drive Mode", "Chế độ chụp"
+    },
+    [ZVP_ZOOM_FUNC_CREATIVE_STYLE] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_CREATIVE_STYLE, ZVP_CUST_FID_CREATIVE_STYLE,
+        "创意风格", "Creative Style", "Phong cách sáng tạo"
+    },
+    [ZVP_ZOOM_FUNC_PICTURE_PROFILE] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_PICTURE_PROFILE, ZVP_CUST_FID_PICTURE_PROFILE,
+        "图像配置文件", "Picture Profile", "Hồ sơ hình ảnh"
+    },
+    [ZVP_ZOOM_FUNC_FOCUS_MODE] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_FOCUS_MODE, ZVP_CUST_FID_FOCUS_MODE,
+        "对焦模式", "Focus Mode", "Chế độ lấy nét"
+    },
+    [ZVP_ZOOM_FUNC_FOCUS_AREA] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_FOCUS_AREA, ZVP_CUST_FID_FOCUS_AREA,
+        "对焦区域", "Focus Area", "Vùng lấy nét"
+    },
+    [ZVP_ZOOM_FUNC_FACE_DETECT] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_FACE_DETECT, ZVP_CUST_FID_FACE_DETECT,
+        "人脸检测/笑脸", "Face/Smile Detect", "Nhận diện khuôn mặt"
+    },
+    [ZVP_ZOOM_FUNC_SOFT_SKIN] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_SOFT_SKIN, ZVP_CUST_FID_SOFT_SKIN,
+        "柔肤效果", "Soft Skin Effect", "Làm mịn da"
+    },
+    [ZVP_ZOOM_FUNC_PORTRAIT_FRAME] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_PORTRAIT_FRAME, ZVP_CUST_FID_PORTRAIT_FRAME,
+        "肖像构图", "Portrait Framing", "Bố cục chân dung"
+    },
+    [ZVP_ZOOM_FUNC_LOCK_ON_AF] = {
+        0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_LOCK_ON_AF, ZVP_CUST_FID_LOCK_ON_AF,
+        "对象跟踪", "Lock-on AF", "Bám đuổi đối tượng"
     },
 };
 
@@ -109,24 +167,22 @@ static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
            k == ZVP_ZOOM_SLOT_ONLY_AEL;
 }
 
-static void assign_slot_to_ael(const zvp_zoom_func_meta_t *m,
-                               zvp_zoom_slot_plan_t *plan,
-                               uint32_t *out_kc)
+/* 申请一个空闲虚拟槽并写入 Backup FuncID。槽位用尽返回 -1（调用方应回退原厂默认）。 */
+static int alloc_vslot(const zvp_zoom_func_meta_t *m,
+                       zvp_zoom_slot_plan_t *plan,
+                       uint32_t *out_kc)
 {
-    plan->use_ael_slot = true;
-    plan->ael_still_fid = m->still_fid;
-    plan->ael_movie_fid = m->movie_fid;
-    *out_kc = ZVP_KEY_AEL;
-}
-
-static void assign_slot_to_c4(const zvp_zoom_func_meta_t *m,
-                              zvp_zoom_slot_plan_t *plan,
-                              uint32_t *out_kc)
-{
-    plan->use_c4_slot = true;
-    plan->c4_still_fid = m->still_fid;
-    plan->c4_movie_fid = m->movie_fid;
-    *out_kc = ZVP_KEY_CUSTOM4;
+    for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
+        if (plan->vslot_used & (uint8_t)(1u << i)) {
+            continue;
+        }
+        plan->vslot_used |= (uint8_t)(1u << i);
+        plan->vslot_still_fid[i] = m->still_fid;
+        plan->vslot_movie_fid[i] = m->movie_fid;
+        *out_kc = k_vslot_keycode[i];
+        return i;
+    }
+    return -1;
 }
 
 void zvp_zoom_build_slot_plan(zvp_zoom_func_t w_func,
@@ -161,42 +217,51 @@ void zvp_zoom_build_slot_plan(zvp_zoom_func_t w_func,
         return;
     }
 
-    if (w_virt && !t_virt) {
-        if (mw->slot_kind >= ZVP_ZOOM_SLOT_PREF_AEL) {
-            assign_slot_to_ael(mw, out_plan, &out_plan->w_keycode);
-        } else {
-            assign_slot_to_c4(mw, out_plan, &out_plan->w_keycode);
-        }
-        return;
-    }
-    if (!w_virt && t_virt) {
-        if (mt->slot_kind >= ZVP_ZOOM_SLOT_PREF_AEL) {
-            assign_slot_to_ael(mt, out_plan, &out_plan->t_keycode);
-        } else {
-            assign_slot_to_c4(mt, out_plan, &out_plan->t_keycode);
-        }
-        return;
-    }
-
-    if (w_func == t_func) {
-        if (mw->slot_kind >= ZVP_ZOOM_SLOT_PREF_AEL) {
-            assign_slot_to_ael(mw, out_plan, &out_plan->w_keycode);
-            out_plan->t_keycode = out_plan->w_keycode;
-        } else {
-            assign_slot_to_c4(mw, out_plan, &out_plan->w_keycode);
+    /* 两端要同一个功能：共用一个虚拟槽，两端键码相同。 */
+    if (w_virt && t_virt && w_func == t_func) {
+        if (alloc_vslot(mw, out_plan, &out_plan->w_keycode) >= 0) {
             out_plan->t_keycode = out_plan->w_keycode;
         }
         return;
     }
 
-    /* 两端需要不同功能：ONLY_AEL > PREF_AEL > FLEX 独占 AEL 槽，另一端走 C4 槽 */
-    if (mw->slot_kind > mt->slot_kind) {
-        assign_slot_to_ael(mw, out_plan, &out_plan->w_keycode);
-        assign_slot_to_c4(mt, out_plan, &out_plan->t_keycode);
-    } else {
-        assign_slot_to_c4(mw, out_plan, &out_plan->w_keycode);
-        assign_slot_to_ael(mt, out_plan, &out_plan->t_keycode);
+    /* 其余情况：按需各占一个槽（最多 2 个，槽位充裕）。 */
+    if (w_virt) {
+        if (alloc_vslot(mw, out_plan, &out_plan->w_keycode) < 0) {
+            out_plan->w_keycode = 0u;
+        }
     }
+    if (t_virt) {
+        if (alloc_vslot(mt, out_plan, &out_plan->t_keycode) < 0) {
+            out_plan->t_keycode = 0u;
+        }
+    }
+}
+
+zvp_zoom_func_t zvp_zoom_migrate_removed_func(zvp_zoom_func_t func)
+{
+    if (func == ZVP_ZOOM_FUNC_REMOVED_C2 || func == ZVP_ZOOM_FUNC_REMOVED_C3) {
+        return ZVP_ZOOM_FUNC_STOCK;
+    }
+    if ((uint32_t)func >= (uint32_t)ZVP_ZOOM_FUNC_COUNT) {
+        return ZVP_ZOOM_FUNC_STOCK;
+    }
+    return func;
+}
+
+bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
+{
+    if ((uint32_t)func >= (uint32_t)ZVP_ZOOM_FUNC_COUNT) {
+        return false;
+    }
+    if (func == ZVP_ZOOM_FUNC_REMOVED_C2 || func == ZVP_ZOOM_FUNC_REMOVED_C3) {
+        return false;
+    }
+    return k_zoom_func_table[func].slot_kind != ZVP_ZOOM_SLOT_NONE ||
+           func == ZVP_ZOOM_FUNC_STOCK ||
+           func == ZVP_ZOOM_FUNC_DISABLE ||
+           func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
+           func == ZVP_ZOOM_FUNC_LUT_DRAWER;
 }
 
 zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
@@ -210,8 +275,8 @@ zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
     case 8:  return ZVP_ZOOM_FUNC_PEAKING;
     case 9:  return ZVP_ZOOM_FUNC_ZEBRA;
     case 11: return ZVP_ZOOM_FUNC_EXP_MODE;
-    case 12: return ZVP_ZOOM_FUNC_VIRTUAL_C2;
-    case 13: return ZVP_ZOOM_FUNC_VIRTUAL_C3;
+    case 12: return ZVP_ZOOM_FUNC_STOCK; /* 原虚拟C2：槽位不存在，已删除 */
+    case 13: return ZVP_ZOOM_FUNC_STOCK; /* 原虚拟C3：槽位不存在，已删除 */
     case 14: return ZVP_ZOOM_FUNC_DISABLE;
     default: return ZVP_ZOOM_FUNC_STOCK; /* 已删除的 ISO/ExpComp/Drive/DISP 自动回退默认 */
     }
@@ -222,8 +287,9 @@ void zvp_input_set_zoom_map(zvp_input_state_t *st, zvp_zoom_func_t w_func, zvp_z
     if (!st) {
         return;
     }
-    st->zoom_w_func = ((uint32_t)w_func < (uint32_t)ZVP_ZOOM_FUNC_COUNT) ? w_func : ZVP_ZOOM_FUNC_STOCK;
-    st->zoom_t_func = ((uint32_t)t_func < (uint32_t)ZVP_ZOOM_FUNC_COUNT) ? t_func : ZVP_ZOOM_FUNC_STOCK;
+    /* 旧 prefs 里可能存着已删除的 8/9（虚拟C2/C3），这里统一归一为原厂默认 */
+    st->zoom_w_func = zvp_zoom_migrate_removed_func(w_func);
+    st->zoom_t_func = zvp_zoom_migrate_removed_func(t_func);
     st->zoom_w_is_down = false;
     st->zoom_t_is_down = false;
 }
@@ -302,6 +368,13 @@ void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable)
     }
 }
 
+void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable)
+{
+    if (st) {
+        st->fn_long_enabled = enable;
+    }
+}
+
 void zvp_input_set_lut_drawer_open(zvp_input_state_t *st, bool open)
 {
     if (!st) {
@@ -327,7 +400,7 @@ bool zvp_input_can_open_lut_drawer(const zvp_input_state_t *st)
 {
     return st && st->edge_swipe_enabled &&
            !st->menu_visible && !st->lut_drawer_open &&
-           !st->palette_active && !st->playback_active && !st->native_ui_open;
+           !st->playback_active && !st->native_ui_open;
 }
 
 /* 通用长按判别状态机：>=500ms 触发 toggle_act 并吞掉事件；<500ms 松手回放暂扣事件 */
@@ -591,8 +664,17 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
         }
     }
 
-    /* FN 键：长按 >=500ms 开关调色盘，短按回放给原厂打开 Fn 菜单（可选双击触发安全快门切换） */
+    /* FN 键：开启长按开关时 >=500ms 开关调色盘、短按回放原厂；关闭时直接透传原厂 Fn */
     if (keycode == ZVP_KEY_FN) {
+        if (!st->fn_long_enabled) {
+            if (!is_press && st->fn_is_down) {
+                bool was_long = st->fn_long_fired;
+                st->fn_is_down = false;
+                st->fn_long_fired = false;
+                return was_long ? ZVP_ACT_CONSUME_SYS : ZVP_ACT_REPLAY_FN;
+            }
+            return ZVP_ACT_NONE;
+        }
         uint32_t act = process_long_press_key(&st->fn_is_down, &st->fn_long_fired,
                                               &st->fn_press_ms, NULL,
                                               ui_active, is_press, now_ms,
@@ -743,7 +825,7 @@ uint32_t zvp_input_tick(zvp_input_state_t *st, uint64_t now_ms)
             act |= ZVP_ACT_CLOSE_LUT_DRAWER;
         }
     }
-    if (st->fn_is_down && !st->fn_long_fired &&
+    if (st->fn_long_enabled && st->fn_is_down && !st->fn_long_fired &&
         now_ms >= st->fn_press_ms &&
         (now_ms - st->fn_press_ms) >= ZVP_C1_LONG_PRESS_MS) {
         st->fn_long_fired = true;
@@ -939,6 +1021,7 @@ uint32_t zvp_input_process_touch(zvp_input_state_t *st,
             if (dx >= 36 && dx > iabs_input(dy)) {
                 st->edge_watch_active = false;
                 st->lut_drawer_open = true;
+                st->palette_active = false;
                 st->edge_swipe_consumed_until_up = true;
                 st->touch_pressed = false;
                 st->touch_x = x;
@@ -957,11 +1040,12 @@ uint32_t zvp_input_process_touch(zvp_input_state_t *st,
             return ZVP_ACT_CONSUME_SYS;
         }
 
-        /* 2. 主拍摄态下按压落在左侧触发区 (x<=48, y∈[56,416]) 且满足门禁，开始左滑监测 */
+        /* 2. 主拍摄态下按压落在左侧触发区 (x<=48, 调色盘开启时仅限 y∈[56,155] 上方空隙) 且满足门禁，开始左滑监测 */
+        int16_t edge_max_y = st->palette_active ? 155 : 416;
         if (is_down && !st->touch_pressed && !st->mini_touch_active &&
             !zvp_input_point_in_any_float(st, x, y) &&
             zvp_input_can_open_lut_drawer(st) &&
-            x <= 48 && y >= 56 && y <= 416) {
+            x <= 48 && y >= 56 && y <= edge_max_y) {
             st->edge_watch_active = true;
             st->edge_start_x = x;
             st->edge_start_y = y;

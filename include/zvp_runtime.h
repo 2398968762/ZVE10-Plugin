@@ -5,11 +5,6 @@
 #include "zvp_abi.h"
 #include "zvp_sound.h"
 #include "zvp_aspect.h"
-#include "zvp_craw.h"
-#if ZVP_FEAT_CRAW
-#include "zvp_usb_rec.h"
-#include "zvp_usb_host_probe.h"
-#endif
 #include "zvp_hires.h"
 #include "zvp_opengate.h"
 #if ZVP_FEAT_SAFETY_SHUTTER
@@ -64,9 +59,6 @@ typedef struct zvp_native_bridge {
 
 int zvp_bridge_init_platform(zvp_wifi5g_platform_ops_t *out_wifi_ops,
                              zvp_gate_ops_t *out_gate_ops);
-#if ZVP_FEAT_CRAW
-int zvp_bridge_init_craw_ops(zvp_craw_platform_ops_t *out_craw_ops);
-#endif
 int zvp_bridge_init_hires_ops(zvp_hires_platform_ops_t *out_ops);
 int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec);
 int zvp_bridge_restore_movie_rec_snapshot(void);
@@ -122,40 +114,34 @@ void zvp_lvgl_port_tick_and_render(zvp_lvgl_port_t *port);
 void zvp_lvgl_port_push_key(zvp_lvgl_port_t *port, uint32_t lv_key);
 
 /* ============================================================================
- * 单色极简全透明 UI 模块 (zvp_ui.c)
+ * M1 / B1 UI 模块与浮窗热点坐标定义 (src/ui/)
  * ========================================================================== */
-#define ZVP_MINI_WIDGET_X 10
-#define ZVP_MINI_WIDGET_Y 10
-#define ZVP_MINI_WIDGET_W 252
-#define ZVP_MINI_WIDGET_H 46
+#define ZVP_MINI_WIDGET_X  0
+#define ZVP_MINI_WIDGET_Y  0
+#define ZVP_MINI_WIDGET_W  276
+#define ZVP_MINI_WIDGET_H  56
 
-#define ZVP_PAL_WIN_X      8
-#define ZVP_PAL_WIN_Y      162
-#define ZVP_PAL_WIN_W      216
-#define ZVP_PAL_WIN_H      258
-#define ZVP_PAL_PAD_SIZE   206
-#define ZVP_PAL_PICKER_X   230
+#define ZVP_PAL_WIN_X      0
+#define ZVP_PAL_WIN_Y      160
+#define ZVP_PAL_WIN_W      240
+#define ZVP_PAL_WIN_H      268
+#define ZVP_PAL_PAD_SIZE   204
+#define ZVP_PAL_PICKER_X   240
 #define ZVP_PAL_PICKER_Y   ZVP_PAL_WIN_Y
-#define ZVP_PAL_PICKER_W   112
+#define ZVP_PAL_PICKER_W   152
 #define ZVP_PAL_PICKER_H   ZVP_PAL_WIN_H
 
+#define ZVP_FB_HUD_X       165
+#define ZVP_FB_HUD_Y       14
+#define ZVP_FB_HUD_W       310
+#define ZVP_FB_HUD_H       42
+
 typedef enum {
-    ZVP_PAGE_CUSTOM_SHUTTER = 0,
-    ZVP_PAGE_ASPECT_RATIO,
-    ZVP_PAGE_1080P_OVERSAMPLE,
-    ZVP_PAGE_COLOR_CAL,
-    ZVP_PAGE_ZOOM_LEVER,
-#if ZVP_FEAT_CRAW
-    ZVP_PAGE_2K_CRAW,
-    ZVP_PAGE_USB_REC,
-#endif
-#if ZVP_FEAT_SAFETY_SHUTTER
-    ZVP_PAGE_SAFETY_SHUTTER,
-#endif
-#if ZVP_FEAT_FOCUS_BRACKET
-    ZVP_PAGE_FOCUS_BRACKET,
-#endif
-    ZVP_PAGE_SETTINGS,
+    ZVP_PAGE_DISPLAY = 0,
+    ZVP_PAGE_IMAGING,
+    ZVP_PAGE_TOOLS,
+    ZVP_PAGE_CONTROL,
+    ZVP_PAGE_SYSTEM,
     ZVP_PAGE_COUNT
 } zvp_ui_page_t;
 
@@ -177,12 +163,16 @@ typedef struct zvp_ui {
     lv_group_t *input_group;
     lv_obj_t *focused_obj;
 
+    bool workbench_mode;
+
     lv_obj_t *scr;
-    lv_obj_t *left_nav;
-    lv_obj_t *nav_list;
-    lv_obj_t *nav_btns[ZVP_PAGE_COUNT];
-    lv_obj_t *lbl_nav_hint;
-    lv_obj_t *right_panel;
+    lv_obj_t *m1_shell;
+    lv_obj_t *m1_topbar;
+    lv_obj_t *tab_btns[ZVP_PAGE_COUNT];
+    lv_obj_t *tab_lbls[ZVP_PAGE_COUNT];
+    lv_obj_t *tab_inds[ZVP_PAGE_COUNT];
+    lv_obj_t *btn_close_pill;
+    lv_obj_t *m1_body;
     lv_obj_t *pages[ZVP_PAGE_COUNT];
 
     /* 调色盘拖拽性能统计（entry / lvgl_port 共享只写计数） */
@@ -288,11 +278,6 @@ typedef struct zvp_runtime {
     zvp_recovery_ctx_t rec;
     zvp_sound_mgr_t sound;
     zvp_aspect_ctx_t aspect;
-#if ZVP_FEAT_CRAW
-    zvp_craw_ctx_t craw;
-    zvp_usb_rec_ctx_t usb_rec;
-    zvp_usb_host_probe_t usb_host_probe;
-#endif
     zvp_hires_ctx_t hires;
     zvp_opengate_ctx_t opengate;
 #if ZVP_FEAT_SAFETY_SHUTTER
@@ -339,7 +324,7 @@ typedef struct zvp_runtime {
     int64_t  last_wall_mono_diff_ms;
     zvp_input_state_t input;
     bool     zoom_bk_captured;
-    uint8_t  zoom_bk_orig[4]; /* [0]=AEL_S, [1]=AEL_M, [2]=C4_S, [3]=C4_M */
+    uint8_t  zoom_bk_orig[6]; /* [0/1]=C4 槽 still/movie, [2/3]=槽B, [4/5]=槽C */
     zvp_native_bridge_t bridge;
     zvp_lvgl_port_t lvgl;
     zvp_ui_t ui;

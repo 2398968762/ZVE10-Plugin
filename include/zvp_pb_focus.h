@@ -19,7 +19,9 @@
  * 机内拍摄的 JPEG 都成立，不依赖插件在拍摄时是否在线。
  * ========================================================================== */
 
-#define ZVP_PB_FOCUS_PATH_MAX 192
+#define ZVP_PB_FOCUS_PATH_MAX        192
+#define ZVP_PB_FOCUS_REOPEN_MIN_MS   250u
+#define ZVP_PB_FOCUS_REMOVE_QUIET_MS 300u
 
 /* 无 0x2037 FocusFrameSize 时的默认对焦框尺寸（横拍）。
  * 竖拍（Orientation 5..8）会交换成 DEF_FRAME_H x DEF_FRAME_W。 */
@@ -99,6 +101,45 @@ bool zvp_pb_focus_is_companion_raw(const char *path,
                                    const char *pending_path,
                                    bool pending_clear);
 
+/* 纯逻辑：同路径重读过滤。
+ * 当 0xe49750 实时显示角 Hook 已安装且当前帧已有效解析（cur_valid）时，
+ * 同路径直接跳过读卡；未装 Hook 时退回 ZVP_PB_FOCUS_REOPEN_MIN_MS 限流保护。 */
+bool zvp_pb_focus_should_skip_reopen(bool hook_installed,
+                                     bool cur_valid,
+                                     const char *path,
+                                     const char *cur_path,
+                                     uint64_t now_ms,
+                                     uint64_t last_parse_ms);
+
+/* 纯逻辑：待读队列与删图静默窗状态（实机在自旋锁保护下调用，host 单测直调）。 */
+typedef struct zvp_pbf_queue {
+    char     pending_path[ZVP_PB_FOCUS_PATH_MAX];
+    char     pending_clear_path[ZVP_PB_FOCUS_PATH_MAX];
+    char     locked_cur_path[ZVP_PB_FOCUS_PATH_MAX];
+    uint32_t pending_seq;
+    int      pending_mode;
+    bool     pending_clear;
+    bool     clear_cur_frame;
+    uint64_t remove_quiet_until_ms;
+} zvp_pbf_queue_t;
+
+void zvp_pbf_queue_reset(zvp_pbf_queue_t *q);
+void zvp_pbf_queue_note_open(zvp_pbf_queue_t *q, const char *path, int mode);
+bool zvp_pbf_queue_note_remove(zvp_pbf_queue_t *q,
+                               const char *path,
+                               uint64_t now_ms,
+                               bool *out_canceled_pending,
+                               bool *out_cleared_cur);
+bool zvp_pbf_queue_take(zvp_pbf_queue_t *q,
+                        uint64_t now_ms,
+                        char *out_path,
+                        size_t out_sz,
+                        int *out_mode,
+                        bool *out_clear,
+                        char *clear_path,
+                        size_t clear_sz,
+                        bool *out_quiet_suppressed);
+
 /* 平台侧：功能总开关（默认开启）。
  * 关闭时立即清空当前对焦框并隐藏浮层，同时让 note_open() / tick() 直接
  * 短路返回，不再为每张回放图去读 SD 卡头部。
@@ -117,8 +158,10 @@ bool zvp_pb_focus_enabled_from_prefs(bool field_present, uint8_t value);
  * 保证「关掉开关就一定不画框」这条规则只有一处实现。 */
 bool zvp_pb_focus_should_show(bool enabled, bool has_frame, bool preview_visible);
 
-/* 平台侧：记录一次 JPEG 打开（任意线程可调用，只拷贝路径）。 */
+/* 平台侧：记录一次 JPEG 打开 / 文件删除（任意线程可调用，只更新无阻塞队列）。 */
 void zvp_pb_focus_note_open(const char *path);
+void zvp_pb_focus_note_open_ex(const char *path, int mode);
+void zvp_pb_focus_note_remove(const char *path);
 
 /* 平台侧：UI 线程每帧调用；返回 true 表示显示状态变化，需要重新同步浮层。 */
 bool zvp_pb_focus_tick(uint64_t now_ms);

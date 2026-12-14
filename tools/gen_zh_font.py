@@ -432,7 +432,7 @@ def append_lut_icons_c(out_path: str) -> None:
 
 def generate_vietnamese(root: str, font_path: str) -> None:
     # NFC Vietnamese vowels with all six tones, including uppercase for filenames.
-    chars = set("đĐ°·×—≥")
+    chars = set("đĐ°·×—≥▼")
     for vowel in "aăâeêioôơuưyAĂÂEÊIOÔƠUƯY":
         for tone in ("", "\u0300", "\u0301", "\u0309", "\u0303", "\u0323"):
             chars.add(unicodedata.normalize("NFC", vowel + tone))

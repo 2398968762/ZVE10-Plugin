@@ -24,6 +24,7 @@
     fopen;
     fopen64;
     Fsys_Open;
+    Fsys_Remove;
     _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj;
     _ZN14GlobalAccessor16SetObjCategoryIDEj;
     _ZN14GlobalAccessor13RegistSwBlockEjPv;

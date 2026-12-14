@@ -1,28 +1,36 @@
 #include "zvp_ui_internal.h"
-#include <stdio.h>
-#include <string.h>
+#include "zvp_menu_touch.h"
 
-typedef struct zvp_zoom_page_ctx {
-    lv_obj_t *btn_zoom_w_card;
-    lv_obj_t *badge_zoom_w;
-    lv_obj_t *lbl_zoom_w_badge;
-    lv_obj_t *btn_zoom_t_card;
-    lv_obj_t *badge_zoom_t;
-    lv_obj_t *lbl_zoom_t_badge;
-} zvp_zoom_page_ctx_t;
+typedef enum {
+    ZVP_CTRL_SUB_HOME = 0,
+    ZVP_CTRL_SUB_PICKER,
+} zvp_ctrl_sub_t;
 
-typedef struct zvp_zoom_drop_ctx {
-    lv_obj_t *backdrop;
-    lv_obj_t *win;
-    lv_obj_t *lbl_title;
-    lv_obj_t *list;
-    lv_obj_t *btns[ZVP_ZOOM_FUNC_COUNT];
-    bool      open;
-    uint8_t   target; /* 0 = W 端, 1 = T 端 */
-} zvp_zoom_drop_ctx_t;
+typedef struct zvp_ctrl_ui_ctx {
+    zvp_ctrl_sub_t submode;
+    lv_obj_t      *home_box;
 
-static zvp_zoom_page_ctx_t s_zoom;
-static zvp_zoom_drop_ctx_t s_drop;
+    /* 按键映射表驱动 4 行 + 底部 2 开关 */
+    lv_obj_t *row_btns[4];
+    lv_obj_t *row_vals[4];
+    lv_obj_t *card_edge;
+    lv_obj_t *badge_edge;
+    lv_obj_t *lbl_edge_badge;
+    lv_obj_t *card_mtouch;
+    lv_obj_t *badge_mtouch;
+    lv_obj_t *lbl_mtouch_badge;
+    lv_obj_t *lbl_mtouch_desc;
+
+    /* 统一 13 项动作选择器二级子页 */
+    lv_obj_t *sub_picker;
+    lv_obj_t *btn_pk_back;
+    lv_obj_t *lbl_pk_title;
+    lv_obj_t *lbl_pk_info;
+    lv_obj_t *pk_btns[ZVP_ZOOM_FUNC_COUNT];
+    uint8_t   pk_target; /* 0: W 端, 1: T 端 */
+} zvp_ctrl_ui_ctx_t;
+
+static zvp_ctrl_ui_ctx_t s_ctrl;
 
 static bool zoom_func_visible(zvp_zoom_func_t func)
 {
@@ -31,7 +39,8 @@ static bool zoom_func_visible(zvp_zoom_func_t func)
         return false;
     }
 #endif
-    return (uint32_t)func < (uint32_t)ZVP_ZOOM_FUNC_COUNT;
+    /* 已删除的「虚拟C2 / 虚拟C3」槽位在 ZV-E10 上不存在，不可选 */
+    return zvp_zoom_func_selectable(func);
 }
 
 static const char *zoom_func_ui_label(zvp_zoom_func_t func)
@@ -39,399 +48,495 @@ static const char *zoom_func_ui_label(zvp_zoom_func_t func)
     return zvp_zoom_func_label(func, ZVP_TR(ZVP_LABEL_ZH, ZVP_LABEL_EN, ZVP_LABEL_VI));
 }
 
-static void sync_zoom_drop_popup(zvp_ui_t *ui, const zvp_runtime_t *rt)
+static void ctrl_enter_picker(zvp_ui_t *ui, uint8_t target)
 {
-    if (!ui || !rt) return;
-    bool open = s_drop.open && (ui->active_page == ZVP_PAGE_ZOOM_LEVER);
-    if (!open) {
-        s_drop.open = false;
-    }
-    if (s_drop.backdrop) {
-        if (open) {
-            lv_obj_clear_flag(s_drop.backdrop, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_add_flag(s_drop.backdrop, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
-    if (!open) return;
+    s_ctrl.submode = ZVP_CTRL_SUB_PICKER;
+    s_ctrl.pk_target = target;
+    if (s_ctrl.home_box) lv_obj_add_flag(s_ctrl.home_box, LV_OBJ_FLAG_HIDDEN);
+    if (s_ctrl.sub_picker) lv_obj_clear_flag(s_ctrl.sub_picker, LV_OBJ_FLAG_HIDDEN);
 
-    bool is_w = (s_drop.target == 0u);
-    if (s_drop.lbl_title) {
-        lv_label_set_text(s_drop.lbl_title,
-                          is_w ? ZVP_TR("变焦拨杆 W 端功能", "Zoom Lever W Function", "Chức năng cần zoom W")
-                               : ZVP_TR("变焦拨杆 T 端功能", "Zoom Lever T Function", "Chức năng cần zoom T"));
+    if (s_ctrl.lbl_pk_title) {
+        zvp_ui_set_label_if_changed(s_ctrl.lbl_pk_title,
+                                    (target == 0u)
+                                        ? ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W")
+                                        : ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T"));
     }
-    zvp_zoom_func_t cur_func = is_w ? rt->input.zoom_w_func : rt->input.zoom_t_func;
-    for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; i++) {
-        lv_obj_t *btn = s_drop.btns[i];
-        if (!btn) continue;
-        lv_obj_t *lbl = lv_obj_get_child(btn, 0);
-        bool checked = ((zvp_zoom_func_t)i == cur_func);
-        zvp_ui_set_badge_checked(btn, lbl, checked, NULL);
+
+    zvp_ui_shell_set_submode(ui, true);
+    zvp_ui_refresh(ui);
+
+    zvp_runtime_t *rt = zvp_runtime_get();
+    zvp_zoom_func_t cur_f = ZVP_ZOOM_FUNC_STOCK;
+    if (rt) {
+        cur_f = (target == 0u) ? rt->input.zoom_w_func : rt->input.zoom_t_func;
+    }
+    uint32_t fidx = zoom_func_visible(cur_f) ? (uint32_t)cur_f : 0u;
+    if (s_ctrl.pk_btns[fidx]) {
+        zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[fidx]);
+    } else if (s_ctrl.btn_pk_back) {
+        zvp_ui_set_focus_obj(ui, s_ctrl.btn_pk_back);
     }
 }
 
-static void open_zoom_drop(zvp_runtime_t *rt, uint8_t target, const char *src)
+static void ctrl_exit_picker(zvp_ui_t *ui)
+{
+    uint8_t tgt = s_ctrl.pk_target;
+    s_ctrl.submode = ZVP_CTRL_SUB_HOME;
+    if (s_ctrl.sub_picker) lv_obj_add_flag(s_ctrl.sub_picker, LV_OBJ_FLAG_HIDDEN);
+    if (s_ctrl.home_box) lv_obj_clear_flag(s_ctrl.home_box, LV_OBJ_FLAG_HIDDEN);
+    zvp_ui_shell_set_submode(ui, false);
+    zvp_ui_refresh(ui);
+    zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[(tgt == 0u) ? 0 : 1]);
+}
+
+static void trigger_c1_mode_toggle(zvp_runtime_t *rt, const char *src)
 {
     if (!rt) return;
-    s_drop.target = target;
-    s_drop.open = true;
-    sync_zoom_drop_popup(&rt->ui, rt);
-    zvp_zoom_func_t cur_func = (target == 0u) ? rt->input.zoom_w_func : rt->input.zoom_t_func;
-    uint32_t sel_idx = zoom_func_visible(cur_func) ? (uint32_t)cur_func : 0u;
-    if (!s_drop.btns[sel_idx]) {
-        sel_idx = 0u;
-    }
-    if (s_drop.btns[sel_idx]) {
-        zvp_ui_set_focus_obj(&rt->ui, s_drop.btns[sel_idx]);
-    }
-    zvp_logf("ui zoom_drop open target=%u sel=%u src=%s",
-             (unsigned)target, (unsigned)sel_idx, src ? src : "?");
-}
-
-static void close_zoom_drop(zvp_runtime_t *rt, bool restore_card_focus)
-{
-    if (!rt) return;
-    uint8_t target = s_drop.target;
-    s_drop.open = false;
-    sync_zoom_drop_popup(&rt->ui, rt);
-    if (restore_card_focus) {
-        lv_obj_t *card = (target == 0u) ? s_zoom.btn_zoom_w_card : s_zoom.btn_zoom_t_card;
-        if (card) {
-            zvp_ui_set_focus_obj(&rt->ui, card);
-        }
-    }
-}
-
-static void select_zoom_drop_item(zvp_runtime_t *rt, zvp_zoom_func_t func, const char *src)
-{
-    if (!rt || (uint32_t)func >= ZVP_ZOOM_FUNC_COUNT) return;
-    zvp_zoom_func_t w = rt->input.zoom_w_func;
-    zvp_zoom_func_t t = rt->input.zoom_t_func;
-    if (s_drop.target == 0u) {
-        w = func;
-    } else {
-        t = func;
-    }
-    zvp_input_set_zoom_map(&rt->input, w, t);
-    (void)zvp_runtime_sync_zoom_backup();
+    zvp_c1_mode_t next = (rt->input.c1_mode == ZVP_C1_MODE_LONG_PRESS)
+                             ? ZVP_C1_MODE_SHORT_EXCLUSIVE
+                             : ZVP_C1_MODE_LONG_PRESS;
+    zvp_input_set_c1_mode(&rt->input, next);
     zvp_runtime_save_prefs();
-    zvp_logf("ui zoom_remap -> w=%d t=%d src=%s",
-             (int)w, (int)t, src ? src : "?");
-    close_zoom_drop(rt, true);
+    zvp_logf("ui c1_mode(%s) -> %d", src ? src : "?", (int)next);
     zvp_ui_refresh(&rt->ui);
 }
 
-static void on_zoom_w_clicked(lv_event_t *e)
+static void trigger_fn_long_toggle(zvp_runtime_t *rt, const char *src)
 {
-    (void)e;
-    zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt) return;
-    open_zoom_drop(rt, 0u, "touch_w");
+    bool next = !rt->input.fn_long_enabled;
+    zvp_input_set_fn_long_enabled(&rt->input, next);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui fn_long(%s) -> %d", src ? src : "?", next ? 1 : 0);
+    zvp_ui_refresh(&rt->ui);
 }
 
-static void on_zoom_t_clicked(lv_event_t *e)
+static void trigger_edge_swipe_toggle(zvp_runtime_t *rt, const char *src)
 {
-    (void)e;
-    zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt) return;
-    open_zoom_drop(rt, 1u, "touch_t");
+    bool next = !rt->input.edge_swipe_enabled;
+    zvp_input_set_edge_swipe_enabled(&rt->input, next);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui edge_swipe(%s) -> %d", src ? src : "?", next ? 1 : 0);
+    zvp_ui_refresh(&rt->ui);
 }
 
-static void on_zoom_drop_backdrop_clicked(lv_event_t *e)
+static void trigger_native_touch_toggle(zvp_runtime_t *rt, const char *src)
 {
-    zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt) return;
-    if (lv_event_get_user_data(e) != NULL ||
-        lv_event_get_target_obj(e) == s_drop.backdrop) {
-        close_zoom_drop(rt, true);
+    bool next = !rt->native_menu_touch_enabled;
+    rt->native_menu_touch_enabled = next;
+    if (next) {
+        zvp_menu_touch_stats_t st;
+        zvp_menu_touch_get_stats(&st);
+        if (!st.hooks_installed) {
+            zvp_menu_touch_ops_t mops;
+            if (zvp_bridge_init_menu_touch_ops(&mops) == 0) {
+                (void)zvp_menu_touch_init(&mops);
+            }
+        }
+    }
+    zvp_menu_touch_set_enabled(next);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui native_touch(%s) -> %d", src ? src : "?", next ? 1 : 0);
+    zvp_ui_refresh(&rt->ui);
+}
+
+static void on_ctrl_row_clicked(lv_event_t *e)
+{
+    uint32_t idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt || idx >= 4u) return;
+    zvp_ui_set_focus_obj(&rt->ui, s_ctrl.row_btns[idx]);
+    if (idx == 0u || idx == 1u) {
+        ctrl_enter_picker(&rt->ui, (uint8_t)idx);
+    } else if (idx == 2u) {
+        trigger_c1_mode_toggle(rt, "touch");
+    } else {
+        trigger_fn_long_toggle(rt, "touch");
     }
 }
 
-static void on_zoom_drop_item_clicked(lv_event_t *e)
+static void on_edge_card_clicked(lv_event_t *e)
 {
+    (void)e;
     zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt) return;
-    uint32_t idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    select_zoom_drop_item(rt, (zvp_zoom_func_t)idx, "touch_item");
+    zvp_ui_set_focus_obj(&rt->ui, s_ctrl.card_edge);
+    trigger_edge_swipe_toggle(rt, "touch");
 }
 
-static lv_obj_t *make_zoom_map_card(lv_obj_t *page,
-                                    const char *title,
-                                    lv_event_cb_t cb,
-                                    lv_obj_t **out_badge,
-                                    lv_obj_t **out_lbl)
+static void on_mtouch_card_clicked(lv_event_t *e)
 {
-    lv_obj_t *card = zvp_ui_create_click_card(page, 430, 74);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(card, cb, LV_EVENT_CLICKED, NULL);
-    zvp_ui_make_label(card, title, &zvp_font_zh24, ZVP_COLOR_WHITE);
-
-    lv_obj_t *badge = lv_obj_create(card);
-    lv_obj_set_size(badge, 208, 44);
-    zvp_ui_style_mono_btn(badge);
-    lv_obj_set_style_radius(badge, 6, 0);
-    lv_obj_set_scrollbar_mode(badge, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(badge, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(badge, cb, LV_EVENT_CLICKED, NULL);
-
-    lv_obj_t *lbl = zvp_ui_make_label(badge, "", &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_width(lbl, 192);
-    lv_label_set_long_mode(lbl, LV_LABEL_LONG_CLIP);
-    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_center(lbl);
-
-    if (out_badge) *out_badge = badge;
-    if (out_lbl) *out_lbl = lbl;
-    return card;
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return;
+    zvp_ui_set_focus_obj(&rt->ui, s_ctrl.card_mtouch);
+    trigger_native_touch_toggle(rt, "touch");
 }
 
-static void zoom_build(zvp_ui_t *ui, lv_obj_t *page)
+static void on_pk_back_clicked(lv_event_t *e)
 {
-    (void)ui;
-    memset(&s_zoom, 0, sizeof(s_zoom));
-
-    lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(page, 12, 0);
-
-    s_zoom.btn_zoom_w_card = make_zoom_map_card(page,
-                                                ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W"),
-                                                on_zoom_w_clicked,
-                                                &s_zoom.badge_zoom_w,
-                                                &s_zoom.lbl_zoom_w_badge);
-    s_zoom.btn_zoom_t_card = make_zoom_map_card(page,
-                                                ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T"),
-                                                on_zoom_t_clicked,
-                                                &s_zoom.badge_zoom_t,
-                                                &s_zoom.lbl_zoom_t_badge);
-
-    lv_obj_t *tip_card = zvp_ui_create_card(page, 430, 108);
-    lv_obj_set_flex_flow(tip_card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(tip_card, 6, 0);
-    zvp_ui_make_label(tip_card,
-                      ZVP_TR("拍摄自定义键重映射说明", "Custom Lever Remap Notes", "Gán chức năng cho cần zoom"),
-                      &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_t *lbl_tip = zvp_ui_make_label(tip_card,
-                                          ZVP_TR("拍摄态下按 W/T 拨杆将触发所选功能；\n回放界面默认保留原厂照片放大/缩略图（禁用除外）。",
-                                                 "Shooting remaps W/T to selected function;\nPlayback keeps native zoom unless Disabled.", "Khi chụp, W/T dùng chức năng đã chọn.\nKhi xem lại, W/T vẫn zoom trừ khi đã tắt cần."),
-                                          &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_width(lbl_tip, 404);
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt) ctrl_exit_picker(&rt->ui);
 }
 
-static void zoom_build_layers(zvp_ui_t *ui, lv_obj_t *scr)
+static void select_pk_item(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t fidx)
+{
+    if (!rt || fidx >= ZVP_ZOOM_FUNC_COUNT) return;
+    zvp_zoom_func_t w = rt->input.zoom_w_func;
+    zvp_zoom_func_t t = rt->input.zoom_t_func;
+    if (s_ctrl.pk_target == 0u) w = (zvp_zoom_func_t)fidx;
+    else t = (zvp_zoom_func_t)fidx;
+    zvp_input_set_zoom_map(&rt->input, w, t);
+    (void)zvp_runtime_sync_zoom_backup();
+    zvp_runtime_save_prefs();
+    zvp_logf("ui zoom_remap -> w=%d t=%d", (int)w, (int)t);
+    ctrl_exit_picker(ui);
+}
+
+static void on_pk_item_clicked(lv_event_t *e)
+{
+    uint32_t fidx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt) select_pk_item(&rt->ui, rt, fidx);
+}
+
+static void control_build(zvp_ui_t *ui, lv_obj_t *page)
 {
     (void)ui;
-    memset(&s_drop, 0, sizeof(s_drop));
+    memset(&s_ctrl, 0, sizeof(s_ctrl));
+    s_ctrl.submode = ZVP_CTRL_SUB_HOME;
 
-    /* 变焦拨杆下拉选择浮层（置于最顶层遮罩内，支持点击外部取消） */
-    s_drop.backdrop = lv_obj_create(scr);
-    lv_obj_remove_style_all(s_drop.backdrop);
-    lv_obj_set_pos(s_drop.backdrop, 0, 0);
-    lv_obj_set_size(s_drop.backdrop, ZVP_SCREEN_WIDTH, ZVP_SCREEN_HEIGHT);
-    lv_obj_set_style_bg_color(s_drop.backdrop, ZVP_COLOR_BG_BLACK, 0);
-    lv_obj_set_style_bg_opa(s_drop.backdrop, 120, 0);
-    lv_obj_add_flag(s_drop.backdrop, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_clear_flag(s_drop.backdrop, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(s_drop.backdrop, on_zoom_drop_backdrop_clicked, LV_EVENT_CLICKED, NULL);
+    /* 1. 主页 */
+    s_ctrl.home_box = lv_obj_create(page);
+    lv_obj_set_pos(s_ctrl.home_box, 0, 0);
+    lv_obj_set_size(s_ctrl.home_box, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_ctrl.home_box, 0, 0);
+    lv_obj_set_style_border_width(s_ctrl.home_box, 0, 0);
+    lv_obj_set_style_pad_all(s_ctrl.home_box, 0, 0);
+    lv_obj_clear_flag(s_ctrl.home_box, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_drop.win = lv_obj_create(s_drop.backdrop);
-    lv_obj_set_pos(s_drop.win, 148, 30);
-    lv_obj_set_size(s_drop.win, 404, 420);
-    zvp_ui_style_glass_panel(s_drop.win, 10);
-    lv_obj_set_style_bg_opa(s_drop.win, 236, 0);
-    lv_obj_set_style_border_width(s_drop.win, 2, 0);
-    lv_obj_set_style_border_opa(s_drop.win, 220, 0);
-    lv_obj_set_style_pad_all(s_drop.win, 10, 0);
-    lv_obj_set_flex_flow(s_drop.win, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_drop.win, 8, 0);
-    lv_obj_clear_flag(s_drop.win, LV_OBJ_FLAG_SCROLLABLE);
+    static const char *const k_slot_titles[4] = {
+        ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W"),
+        ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T"),
+        ZVP_TR("C1 按键唤醒", "C1 Hotkey", "Phím C1"),
+        ZVP_TR("Fn 键长按", "Fn Long Press", "Giữ Fn"),
+    };
 
-    lv_obj_t *zd_hdr = lv_obj_create(s_drop.win);
-    lv_obj_remove_style_all(zd_hdr);
-    lv_obj_set_size(zd_hdr, 380, 34);
-    lv_obj_set_flex_flow(zd_hdr, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(zd_hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(zd_hdr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    s_drop.lbl_title = zvp_ui_make_label(zd_hdr, ZVP_TR("变焦拨杆 W 端功能", "Zoom Lever W Function", "Chức năng cần zoom W"), &zvp_font_zh24, ZVP_COLOR_WHITE);
+    for (uint32_t i = 0u; i < 4u; ++i) {
+        lv_obj_t *r = lv_button_create(s_ctrl.home_box);
+        lv_obj_set_pos(r, 16, 10 + (int32_t)i * 58);
+        lv_obj_set_size(r, 608, 50);
+        zvp_ui_style_m1_row(r);
+        lv_obj_add_event_cb(r, on_ctrl_row_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
 
-    lv_obj_t *zd_close = lv_button_create(zd_hdr);
-    lv_obj_set_size(zd_close, 68, 30);
-    zvp_ui_style_mono_btn(zd_close);
-    lv_obj_add_event_cb(zd_close, on_zoom_drop_backdrop_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)1u);
-    lv_obj_t *zd_close_lbl = zvp_ui_make_label(zd_close, ZVP_TR("取消", "Close", "Đóng"), &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_center(zd_close_lbl);
+        lv_obj_t *lt = zvp_ui_make_label(r, k_slot_titles[i], &zvp_font_zh20, ZVP_COLOR_WHITE);
+        lv_obj_set_pos(lt, 16, 13);
 
-    s_drop.list = lv_obj_create(s_drop.win);
-    lv_obj_remove_style_all(s_drop.list);
-    lv_obj_set_size(s_drop.list, 380, 352);
-    lv_obj_set_flex_flow(s_drop.list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_drop.list, 5, 0);
-    lv_obj_set_style_bg_opa(s_drop.list, LV_OPA_TRANSP, 0);
-    lv_obj_add_flag(s_drop.list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(s_drop.list, LV_DIR_VER);
-    lv_obj_clear_flag(s_drop.list, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_set_scrollbar_mode(s_drop.list, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_width(s_drop.list, 4, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(s_drop.list, ZVP_COLOR_WHITE, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(s_drop.list, LV_OPA_70, LV_PART_SCROLLBAR);
-    lv_obj_set_style_radius(s_drop.list, 2, LV_PART_SCROLLBAR);
+        lv_obj_t *lv = zvp_ui_make_label(r, "", &zvp_font_zh20, ZVP_COLOR_FOCUS_AMBER);
+        lv_obj_set_pos(lv, 240, 13);
+        lv_obj_set_width(lv, 350);
+        lv_obj_set_style_text_align(lv, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_label_set_long_mode(lv, LV_LABEL_LONG_CLIP);
 
-    for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; i++) {
+        s_ctrl.row_btns[i] = r;
+        s_ctrl.row_vals[i] = lv;
+    }
+
+    s_ctrl.card_edge = lv_button_create(s_ctrl.home_box);
+    lv_obj_set_pos(s_ctrl.card_edge, 16, 248);
+    lv_obj_set_size(s_ctrl.card_edge, 299, 112);
+    zvp_ui_style_m1_card(s_ctrl.card_edge, false);
+    lv_obj_add_event_cb(s_ctrl.card_edge, on_edge_card_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *lt_ed = zvp_ui_make_label(s_ctrl.card_edge,
+                                        ZVP_TR("左滑呼出滤镜抽屉", "Edge Swipe LUT", "Vuốt trái LUT"),
+                                        &zvp_font_zh20, ZVP_COLOR_WHITE);
+    lv_obj_set_pos(lt_ed, 14, 14);
+    s_ctrl.badge_edge = zvp_ui_make_m1_badge(s_ctrl.card_edge, &s_ctrl.lbl_edge_badge);
+    lv_obj_set_pos(s_ctrl.badge_edge, 14, 48);
+    lv_obj_t *ed_sub = zvp_ui_make_label(s_ctrl.card_edge,
+                                         ZVP_TR("取景左边缘向内滑呼出", "Swipe from left edge", "Vuốt từ cạnh trái"),
+                                         &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
+    lv_obj_set_pos(ed_sub, 14, 78);
+
+    s_ctrl.card_mtouch = lv_button_create(s_ctrl.home_box);
+    lv_obj_set_pos(s_ctrl.card_mtouch, 325, 248);
+    lv_obj_set_size(s_ctrl.card_mtouch, 299, 112);
+    zvp_ui_style_m1_card(s_ctrl.card_mtouch, false);
+    lv_obj_add_event_cb(s_ctrl.card_mtouch, on_mtouch_card_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *lt_mt = zvp_ui_make_label(s_ctrl.card_mtouch,
+                                        ZVP_TR("原厂菜单全触控", "Menu/Fn Touch", "Chạm Menu gốc"),
+                                        &zvp_font_zh20, ZVP_COLOR_WHITE);
+    lv_obj_set_pos(lt_mt, 14, 14);
+    s_ctrl.badge_mtouch = zvp_ui_make_m1_badge(s_ctrl.card_mtouch, &s_ctrl.lbl_mtouch_badge);
+    lv_obj_set_pos(s_ctrl.badge_mtouch, 14, 48);
+    s_ctrl.lbl_mtouch_desc = zvp_ui_make_label(s_ctrl.card_mtouch,
+                                               ZVP_TR("点击/滑屏操作原厂菜单", "Touch native menu/Fn", "Chạm menu gốc"),
+                                               &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
+    lv_obj_set_pos(s_ctrl.lbl_mtouch_desc, 14, 78);
+
+    /* 2. 二级子页：13 项功能选择器 */
+    s_ctrl.sub_picker = lv_obj_create(page);
+    lv_obj_set_pos(s_ctrl.sub_picker, 0, 0);
+    lv_obj_set_size(s_ctrl.sub_picker, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_ctrl.sub_picker, 0, 0);
+    lv_obj_set_style_border_width(s_ctrl.sub_picker, 0, 0);
+    lv_obj_set_style_pad_all(s_ctrl.sub_picker, 0, 0);
+    lv_obj_clear_flag(s_ctrl.sub_picker, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_ctrl.sub_picker, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *hdr = zvp_ui_make_m1_subhead(s_ctrl.sub_picker,
+                                           ZVP_TR("变焦拨杆功能", "Zoom Lever", "Cần zoom"),
+                                           on_pk_back_clicked, NULL,
+                                           &s_ctrl.btn_pk_back, &s_ctrl.lbl_pk_info);
+    s_ctrl.lbl_pk_title = lv_obj_get_child(hdr, 2);
+
+    lv_obj_t *grid = lv_obj_create(s_ctrl.sub_picker);
+    lv_obj_set_pos(grid, 16, 66);
+    lv_obj_set_size(grid, 608, 352);
+    lv_obj_set_style_bg_opa(grid, 0, 0);
+    lv_obj_set_style_border_width(grid, 0, 0);
+    lv_obj_set_style_pad_all(grid, 0, 0);
+    lv_obj_set_style_pad_row(grid, 6, 0);
+    lv_obj_set_style_pad_column(grid, 10, 0);
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    zvp_ui_style_scrollbar_3px(grid);
+    lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+
+    for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; ++i) {
         if (!zoom_func_visible((zvp_zoom_func_t)i)) {
-            s_drop.btns[i] = NULL;
+            s_ctrl.pk_btns[i] = NULL;
             continue;
         }
-        lv_obj_t *zb = lv_button_create(s_drop.list);
-        lv_obj_set_size(zb, 368, 42);
-        zvp_ui_style_mono_btn(zb);
-        lv_obj_set_style_radius(zb, 6, 0);
-        lv_obj_set_style_pad_hor(zb, 12, 0);
-        lv_obj_add_event_cb(zb, on_zoom_drop_item_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
-        lv_obj_t *zl = zvp_ui_make_label(zb, zoom_func_ui_label((zvp_zoom_func_t)i), &zvp_font_zh20, ZVP_COLOR_WHITE);
-        lv_obj_align(zl, LV_ALIGN_LEFT_MID, 0, 0);
-        s_drop.btns[i] = zb;
+        lv_obj_t *zb = lv_button_create(grid);
+        lv_obj_set_size(zb, 294, 44);
+        zvp_ui_style_m1_row(zb);
+        lv_obj_add_event_cb(zb, on_pk_item_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+
+        lv_obj_t *zl = zvp_ui_make_label(zb, zoom_func_ui_label((zvp_zoom_func_t)i),
+                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
+        lv_obj_align(zl, LV_ALIGN_LEFT_MID, 14, 0);
+        s_ctrl.pk_btns[i] = zb;
     }
-    lv_obj_add_flag(s_drop.backdrop, LV_OBJ_FLAG_HIDDEN);
 }
 
-static lv_obj_t *zoom_initial_focus(zvp_ui_t *ui, zvp_runtime_t *rt)
+static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 {
     (void)ui;
-    (void)rt;
-    return s_zoom.btn_zoom_w_card;
+    if (!rt || !s_ctrl.row_btns[0]) return;
+
+    zvp_zoom_func_t wf = zoom_func_visible(rt->input.zoom_w_func)
+                             ? rt->input.zoom_w_func
+                             : ZVP_ZOOM_FUNC_STOCK;
+    zvp_zoom_func_t tf = zoom_func_visible(rt->input.zoom_t_func)
+                             ? rt->input.zoom_t_func
+                             : ZVP_ZOOM_FUNC_STOCK;
+
+    char wbuf[64], tbuf[64];
+    snprintf(wbuf, sizeof(wbuf), "%s >", zoom_func_ui_label(wf));
+    snprintf(tbuf, sizeof(tbuf), "%s >", zoom_func_ui_label(tf));
+    zvp_ui_set_label_if_changed(s_ctrl.row_vals[0], wbuf);
+    lv_obj_set_style_text_color(s_ctrl.row_vals[0],
+                                (wf != ZVP_ZOOM_FUNC_STOCK) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB, 0);
+    zvp_ui_set_label_if_changed(s_ctrl.row_vals[1], tbuf);
+    lv_obj_set_style_text_color(s_ctrl.row_vals[1],
+                                (tf != ZVP_ZOOM_FUNC_STOCK) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB, 0);
+
+    bool c1_excl = (rt->input.c1_mode == ZVP_C1_MODE_SHORT_EXCLUSIVE);
+    zvp_ui_set_label_if_changed(s_ctrl.row_vals[2],
+                                c1_excl ? ZVP_TR("短按独占开关", "Short Tap", "Nhấn ngắn")
+                                        : ZVP_TR("长按 1s 呼出", "Hold 1s", "Giữ 1s"));
+    lv_obj_set_style_text_color(s_ctrl.row_vals[2], ZVP_COLOR_WHITE, 0);
+
+    zvp_ui_set_label_if_changed(s_ctrl.row_vals[3],
+                                rt->input.fn_long_enabled
+                                    ? ZVP_TR("已启用 (长按开调色盘)", "Enabled (Hold=Pad)", "Bật (Giữ=Bảng)")
+                                    : ZVP_TR("已关闭 (原厂 Fn)", "Disabled (Stock Fn)", "Tắt (Fn gốc)"));
+    lv_obj_set_style_text_color(s_ctrl.row_vals[3],
+                                rt->input.fn_long_enabled ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
+
+    zvp_ui_set_m1_card_active(s_ctrl.card_edge, rt->input.edge_swipe_enabled);
+    zvp_ui_set_m1_badge(s_ctrl.badge_edge, s_ctrl.lbl_edge_badge,
+                        rt->input.edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật")
+                                                     : ZVP_TR("已关闭", "OFF", "Tắt"),
+                        rt->input.edge_swipe_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
+
+    zvp_menu_touch_stats_t mtf;
+    zvp_menu_touch_get_stats(&mtf);
+    zvp_ui_set_m1_card_active(s_ctrl.card_mtouch, rt->native_menu_touch_enabled);
+    zvp_ui_set_m1_badge(s_ctrl.badge_mtouch, s_ctrl.lbl_mtouch_badge,
+                        rt->native_menu_touch_enabled ? ZVP_TR("已开启", "ON", "Bật")
+                                                      : ZVP_TR("已关闭", "OFF", "Tắt"),
+                        rt->native_menu_touch_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
+    if (s_ctrl.lbl_mtouch_desc) {
+        char mtbuf[64];
+        snprintf(mtbuf, sizeof(mtbuf),
+                 rt->native_menu_touch_enabled
+                     ? ZVP_TR("已激活 · 触摸 %u 次", "Active · %u hits", "Bật · %u lần")
+                     : ZVP_TR("恢复原厂无触控逻辑", "Stock non-touch menu", "Menu gốc"),
+                 (unsigned)mtf.events_handled);
+        zvp_ui_set_label_if_changed(s_ctrl.lbl_mtouch_desc, mtbuf);
+    }
+
+    if (s_ctrl.sub_picker && s_ctrl.submode == ZVP_CTRL_SUB_PICKER) {
+        zvp_zoom_func_t cur_f = (s_ctrl.pk_target == 0u) ? wf : tf;
+        if (s_ctrl.lbl_pk_info) {
+            zvp_ui_set_label_if_changed(s_ctrl.lbl_pk_info, zoom_func_ui_label(cur_f));
+        }
+        for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; ++i) {
+            lv_obj_t *zb = s_ctrl.pk_btns[i];
+            if (!zb) continue;
+            bool act = ((zvp_zoom_func_t)i == cur_f);
+            zvp_ui_set_m1_card_active(zb, act);
+            lv_obj_t *zl = lv_obj_get_child(zb, 0);
+            if (zl) lv_obj_set_style_text_color(zl, act ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE, 0);
+        }
+    }
 }
 
-static bool zoom_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
+static lv_obj_t *control_initial_focus(void)
 {
-    if (!s_drop.open) {
-        return false;
+    if (s_ctrl.submode == ZVP_CTRL_SUB_PICKER) {
+        return s_ctrl.btn_pk_back;
     }
+    return s_ctrl.row_btns[0];
+}
+
+static bool control_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
+{
+    if (s_ctrl.submode != ZVP_CTRL_SUB_PICKER) return false;
+    (void)rt;
     lv_obj_t *cur = ui->focused_obj;
-    int cur_idx = -1;
-    for (int i = 0; i < (int)ZVP_ZOOM_FUNC_COUNT; i++) {
-        if (cur == s_drop.btns[i]) {
-            cur_idx = i;
-            break;
+
+    if (cur == s_ctrl.btn_pk_back) {
+        if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_LEFT)) {
+            ctrl_exit_picker(ui);
+            return true;
         }
-    }
-    if (cur_idx < 0) {
-        zvp_zoom_func_t sel_f = (s_drop.target == 0u) ? rt->input.zoom_w_func : rt->input.zoom_t_func;
-        cur_idx = zoom_func_visible(sel_f) ? (int)sel_f : 0;
-        if (!s_drop.btns[cur_idx]) {
-            cur_idx = 0;
-        }
-        if (s_drop.btns[cur_idx]) {
-            zvp_ui_set_focus_obj(ui, s_drop.btns[cur_idx]);
-        }
-        return true;
-    }
-    if (act_mask & ZVP_ACT_NAV_LEFT) {
-        close_zoom_drop(rt, true);
-        return true;
-    }
-    if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
-        int prev = cur_idx;
-        for (int step = 0; step < (int)ZVP_ZOOM_FUNC_COUNT; ++step) {
-            prev = (prev + (int)ZVP_ZOOM_FUNC_COUNT - 1) % (int)ZVP_ZOOM_FUNC_COUNT;
-            if (s_drop.btns[prev]) {
-                break;
+        if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT | ZVP_ACT_NAV_RIGHT)) {
+            for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; ++i) {
+                if (s_ctrl.pk_btns[i]) {
+                    zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[i]);
+                    break;
+                }
             }
-        }
-        if (s_drop.btns[prev]) {
-            zvp_ui_set_focus_obj(ui, s_drop.btns[prev]);
+            return true;
         }
         return true;
     }
-    if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
-        int next = cur_idx;
-        for (int step = 0; step < (int)ZVP_ZOOM_FUNC_COUNT; ++step) {
-            next = (next + 1) % (int)ZVP_ZOOM_FUNC_COUNT;
-            if (s_drop.btns[next]) {
-                break;
-            }
+
+    int vis_idx[ZVP_ZOOM_FUNC_COUNT];
+    int vis_cnt = 0;
+    int cur_vis = -1;
+    for (int i = 0; i < (int)ZVP_ZOOM_FUNC_COUNT; ++i) {
+        if (s_ctrl.pk_btns[i]) {
+            if (s_ctrl.pk_btns[i] == cur) cur_vis = vis_cnt;
+            vis_idx[vis_cnt++] = i;
         }
-        if (s_drop.btns[next]) {
-            zvp_ui_set_focus_obj(ui, s_drop.btns[next]);
-        }
-        return true;
     }
+    if (cur_vis < 0 && vis_cnt > 0) cur_vis = 0;
+
     if (act_mask & ZVP_ACT_NAV_ENTER) {
-        select_zoom_drop_item(rt, (zvp_zoom_func_t)cur_idx, "key");
+        select_pk_item(ui, rt, (uint32_t)vis_idx[cur_vis]);
         return true;
     }
-    return true;
-}
-
-static bool zoom_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
-{
-    lv_obj_t *cur = ui->focused_obj;
-    bool is_t = (cur == s_zoom.btn_zoom_t_card);
-    if (cur != s_zoom.btn_zoom_w_card && !is_t) {
-        zvp_ui_set_focus_obj(ui, s_zoom.btn_zoom_w_card);
+    if (act_mask & ZVP_ACT_DIAL_PREV) {
+        if (cur_vis > 0) zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis - 1]]);
+        else zvp_ui_set_focus_obj(ui, s_ctrl.btn_pk_back);
+        return true;
+    }
+    if (act_mask & ZVP_ACT_DIAL_NEXT) {
+        if (cur_vis + 1 < vis_cnt) zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis + 1]]);
         return true;
     }
     if (act_mask & ZVP_ACT_NAV_LEFT) {
-        zvp_ui_set_focus_obj(ui, ui->nav_btns[ZVP_PAGE_ZOOM_LEVER]);
-    } else if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_PREV | ZVP_ACT_DIAL_NEXT)) {
-        zvp_ui_set_focus_obj(ui, is_t ? s_zoom.btn_zoom_w_card : s_zoom.btn_zoom_t_card);
-    } else if (act_mask & ZVP_ACT_NAV_ENTER) {
-        open_zoom_drop(rt, is_t ? 1u : 0u, is_t ? "key_t" : "key_w");
+        if ((cur_vis % 2) == 1 && cur_vis > 0) {
+            zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis - 1]]);
+        } else {
+            ctrl_exit_picker(ui);
+        }
+        return true;
     }
-    return true;
+    if (act_mask & ZVP_ACT_NAV_RIGHT) {
+        if ((cur_vis % 2) == 0 && (cur_vis + 1) < vis_cnt) {
+            zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis + 1]]);
+        }
+        return true;
+    }
+    if (act_mask & ZVP_ACT_NAV_UP) {
+        if (cur_vis >= 2) zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis - 2]]);
+        else zvp_ui_set_focus_obj(ui, s_ctrl.btn_pk_back);
+        return true;
+    }
+    if (act_mask & ZVP_ACT_NAV_DOWN) {
+        if (cur_vis + 2 < vis_cnt) zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis + 2]]);
+        return true;
+    }
+    return false;
 }
 
-static void zoom_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
+static bool control_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
-    struct {
-        lv_obj_t *badge;
-        lv_obj_t *lbl;
-        zvp_zoom_func_t func;
-    } zcards[2] = {
-        { s_zoom.badge_zoom_w, s_zoom.lbl_zoom_w_badge, rt->input.zoom_w_func },
-        { s_zoom.badge_zoom_t, s_zoom.lbl_zoom_t_badge, rt->input.zoom_t_func }
-    };
-    for (int zi = 0; zi < 2; zi++) {
-        if (zcards[zi].badge && zcards[zi].lbl) {
-            zvp_zoom_func_t eff_func = zoom_func_visible(zcards[zi].func)
-                                           ? zcards[zi].func
-                                           : ZVP_ZOOM_FUNC_STOCK;
-            char zbuf[48];
-            snprintf(zbuf, sizeof(zbuf), "%s ▼", zoom_func_ui_label(eff_func));
-            zvp_ui_set_badge_checked(zcards[zi].badge, zcards[zi].lbl,
-                                     eff_func != ZVP_ZOOM_FUNC_STOCK, zbuf);
+    lv_obj_t *cur = ui->focused_obj;
+
+    for (int i = 0; i < 4; ++i) {
+        if (cur == s_ctrl.row_btns[i]) {
+            if (act_mask & ZVP_ACT_NAV_UP) {
+                if (i == 0) zvp_ui_shell_focus_active_tab(ui);
+                else zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[i - 1]);
+            } else if (act_mask & ZVP_ACT_DIAL_PREV) {
+                if (i == 0) zvp_ui_shell_focus_active_tab(ui);
+                else zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[i - 1]);
+            } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
+                if (i < 3) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[i + 1]);
+                else zvp_ui_set_focus_obj(ui, s_ctrl.card_edge);
+            } else if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_RIGHT)) {
+                if (i == 0 || i == 1) ctrl_enter_picker(ui, (uint8_t)i);
+                else if (i == 2) trigger_c1_mode_toggle(rt, "key");
+                else trigger_fn_long_toggle(rt, "key");
+            }
+            return true;
         }
     }
-    sync_zoom_drop_popup(ui, rt);
+
+    if (cur == s_ctrl.card_edge) {
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[3]);
+        else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_ctrl.card_mtouch);
+        else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_edge_swipe_toggle(rt, "key");
+        return true;
+    }
+    if (cur == s_ctrl.card_mtouch) {
+        if (act_mask & ZVP_ACT_NAV_UP) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[3]);
+        else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_ctrl.card_edge);
+        else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_native_touch_toggle(rt, "key");
+        return true;
+    }
+    return false;
 }
 
-static void zoom_sync_overlay(zvp_ui_t *ui, const zvp_runtime_t *rt, bool menu_visible, bool active)
+static void control_on_leave(zvp_ui_t *ui, zvp_runtime_t *rt)
 {
-    (void)ui;
     (void)rt;
-    if (!menu_visible || !active) {
-        s_drop.open = false;
-        if (s_drop.backdrop) {
-            lv_obj_add_flag(s_drop.backdrop, LV_OBJ_FLAG_HIDDEN);
-        }
+    if (s_ctrl.submode != ZVP_CTRL_SUB_HOME) {
+        ctrl_exit_picker(ui);
     }
 }
 
-static void zoom_reset_state(zvp_ui_t *ui)
+static void control_reset_state(void)
 {
-    (void)ui;
-    s_drop.open = false;
+    s_ctrl.submode = ZVP_CTRL_SUB_HOME;
 }
 
-const zvp_ui_page_ops_t g_zvp_ui_page_zoom_lever = {
-    .build             = zoom_build,
-    .build_layers      = zoom_build_layers,
-    .get_initial_focus = zoom_initial_focus,
-    .on_enter          = NULL,
-    .handle_modal_key  = zoom_handle_modal_key,
-    .on_key            = zoom_on_key,
-    .refresh           = zoom_refresh,
-    .sync_overlay      = zoom_sync_overlay,
-    .reset_state       = zoom_reset_state
+const zvp_ui_page_ops_t g_zvp_ui_page_control = {
+    .build             = control_build,
+    .build_layers      = NULL,
+    .refresh           = control_refresh,
+    .sync_overlay      = NULL,
+    .get_initial_focus = control_initial_focus,
+    .on_key            = control_on_key,
+    .handle_modal_key  = control_handle_modal_key,
+    .on_leave          = control_on_leave,
+    .reset_state       = control_reset_state,
 };

@@ -1,16 +1,15 @@
 #include "zvp_ui_internal.h"
-#include <stdio.h>
-#include <string.h>
+#include "zvp_safety_shutter.h"
 
 #define ZVP_SAFETY_UI_ROW_COUNT 6
 
 typedef struct zvp_safety_ui_ctx {
-    lv_obj_t *st_card;
-    lv_obj_t *row_btns[ZVP_SAFETY_UI_ROW_COUNT];
-    lv_obj_t *row_badges[ZVP_SAFETY_UI_ROW_COUNT];
-    lv_obj_t *row_badge_lbls[ZVP_SAFETY_UI_ROW_COUNT];
-    lv_obj_t *lbl_live_lens;
-    lv_obj_t *lbl_eff_tv;
+    lv_obj_t       *root;
+    lv_obj_t       *btn_back;
+    lv_obj_t       *lbl_head_info;
+    zvp_ui_pm_row_t rows[ZVP_SAFETY_UI_ROW_COUNT];
+    int             editing_row;
+    void          (*on_exit)(zvp_ui_t *ui);
 } zvp_safety_ui_ctx_t;
 
 typedef struct zvp_safety_toast_ctx {
@@ -21,140 +20,345 @@ typedef struct zvp_safety_toast_ctx {
 static zvp_safety_ui_ctx_t    s_saf;
 static zvp_safety_toast_ctx_t s_saf_toast;
 
-static uint8_t safety_wrap_step(uint8_t cur, size_t cnt, int delta)
+static uint32_t safety_wrap_step(uint32_t cur, uint32_t count, int delta)
 {
-    if (cnt == 0u) {
+    if (count == 0u) {
         return 0u;
     }
-    int n = (int)cnt;
-    int s = ((int)cur + delta) % n;
-    if (s < 0) s += n;
-    return (uint8_t)s;
+    int32_t v = ((int32_t)cur + (delta % (int32_t)count) + (int32_t)count) % (int32_t)count;
+    return (uint32_t)v;
 }
 
 static void trigger_safety_step(zvp_runtime_t *rt, uint32_t row_idx, int delta, const char *src)
 {
-    if (!rt || row_idx >= ZVP_SAFETY_UI_ROW_COUNT) return;
+    if (!rt || row_idx >= ZVP_SAFETY_UI_ROW_COUNT) {
+        return;
+    }
     switch (row_idx) {
     case 0u:
         rt->safety.preset = (zvp_safety_preset_t)safety_wrap_step(
-            (uint8_t)rt->safety.preset, ZVP_SAFETY_PRESET_COUNT, delta);
+            (uint32_t)rt->safety.preset, (uint32_t)ZVP_SAFETY_PRESET_COUNT, delta);
         break;
     case 1u:
-        rt->safety.manual_focal_idx = safety_wrap_step(
+        rt->safety.manual_focal_idx = (uint8_t)safety_wrap_step(
             rt->safety.manual_focal_idx, zvp_safety_focal_count(), delta);
         break;
     case 2u:
-        rt->safety.mult_idx = safety_wrap_step(
+        rt->safety.mult_idx = (uint8_t)safety_wrap_step(
             rt->safety.mult_idx, zvp_safety_mult_count(), delta);
         break;
     case 3u:
         rt->safety.crop_15x = !rt->safety.crop_15x;
         break;
     case 4u:
-        rt->safety.steady_speed_idx = safety_wrap_step(
+        rt->safety.steady_speed_idx = (uint8_t)safety_wrap_step(
             rt->safety.steady_speed_idx, zvp_safety_speed_count(), delta);
         rt->safety.preset = ZVP_SAFETY_PRESET_STEADY;
         break;
     case 5u:
-        rt->safety.action_speed_idx = safety_wrap_step(
+        rt->safety.action_speed_idx = (uint8_t)safety_wrap_step(
             rt->safety.action_speed_idx, zvp_safety_speed_count(), delta);
         rt->safety.preset = ZVP_SAFETY_PRESET_ACTION;
         break;
     default:
-        return;
+        break;
     }
+
     int rc = zvp_safety_apply(&rt->safety);
     zvp_runtime_save_prefs();
-    zvp_logf("ui safety row=%u delta=%d preset=%u mult=%u rc=%d src=%s",
-             (unsigned)row_idx, delta,
-             (unsigned)rt->safety.preset,
-             (unsigned)rt->safety.mult_idx, rc, src ? src : "?");
+    zvp_logf("[safety] %s row=%u delta=%d preset=%u rc=%d",
+             src ? src : "?", (unsigned)row_idx, delta,
+             (unsigned)rt->safety.preset, rc);
     zvp_ui_refresh(&rt->ui);
+}
+
+static void on_safety_back_clicked(lv_event_t *e)
+{
+    (void)e;
+    s_saf.editing_row = -1;
+    for (int i = 0; i < ZVP_SAFETY_UI_ROW_COUNT; ++i) {
+        zvp_ui_set_row_editing(s_saf.rows[i].row, false);
+    }
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt && s_saf.on_exit) {
+        s_saf.on_exit(&rt->ui);
+    }
 }
 
 static void on_safety_row_clicked(lv_event_t *e)
 {
     uint32_t row_idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt || row_idx >= ZVP_SAFETY_UI_ROW_COUNT) return;
-    zvp_ui_set_focus_obj(&rt->ui, s_saf.row_btns[row_idx]);
-    trigger_safety_step(rt, row_idx, 1, "touch");
+    if (!rt || row_idx >= ZVP_SAFETY_UI_ROW_COUNT) {
+        return;
+    }
+    zvp_ui_set_focus_obj(&rt->ui, s_saf.rows[row_idx].row);
+    trigger_safety_step(rt, row_idx, 1, "touch_row");
 }
 
-static void on_safety_pm_clicked(lv_event_t *e)
+static void on_safety_minus_clicked(lv_event_t *e)
 {
-    uintptr_t packed = (uintptr_t)lv_event_get_user_data(e);
-    uint32_t row_idx = (uint32_t)(packed & 0xFFu);
-    int delta = ((packed & 0x100u) != 0u) ? -1 : 1;
+    uint32_t row_idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt || row_idx >= ZVP_SAFETY_UI_ROW_COUNT) return;
-    zvp_ui_set_focus_obj(&rt->ui, s_saf.row_btns[row_idx]);
-    trigger_safety_step(rt, row_idx, delta, delta < 0 ? "touch_minus" : "touch_plus");
+    if (!rt || row_idx >= ZVP_SAFETY_UI_ROW_COUNT) {
+        return;
+    }
+    zvp_ui_set_focus_obj(&rt->ui, s_saf.rows[row_idx].row);
+    trigger_safety_step(rt, row_idx, -1, "touch_minus");
 }
 
-static void safety_build(zvp_ui_t *ui, lv_obj_t *page)
+static void on_safety_plus_clicked(lv_event_t *e)
+{
+    uint32_t row_idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt || row_idx >= ZVP_SAFETY_UI_ROW_COUNT) {
+        return;
+    }
+    zvp_ui_set_focus_obj(&rt->ui, s_saf.rows[row_idx].row);
+    trigger_safety_step(rt, row_idx, 1, "touch_plus");
+}
+
+void zvp_ui_safety_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
+                                 void (*on_exit)(zvp_ui_t *ui))
 {
     (void)ui;
     memset(&s_saf, 0, sizeof(s_saf));
+    s_saf.editing_row = -1;
+    s_saf.root = parent;
+    s_saf.on_exit = on_exit;
 
-    lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(page, 6, 0);
-    lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_add_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    (void)zvp_ui_make_m1_subhead(parent,
+                                 ZVP_TR("安全快门", "Safety Shutter", "Tốc độ an toàn"),
+                                 on_safety_back_clicked, NULL,
+                                 &s_saf.btn_back, &s_saf.lbl_head_info);
 
-    /* 实时焦段/快门卡片置于滚出顶栏位置，默认不占位，向下拖拽即可手动滑出 */
-    lv_obj_t *st_card = zvp_ui_create_card(page, 430, 54);
-    lv_obj_set_style_pad_hor(st_card, 10, 0);
-    lv_obj_set_style_pad_ver(st_card, 5, 0);
-    lv_obj_set_flex_flow(st_card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(st_card, 2, 0);
-    s_saf.st_card = st_card;
-
-    s_saf.lbl_live_lens = zvp_ui_make_label(st_card,
-        ZVP_TR("镜头焦距: 检测中...", "Lens: Detecting...", "Ống kính: Đang kiểm tra..."),
-        &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_width(s_saf.lbl_live_lens, 406);
-    lv_label_set_long_mode(s_saf.lbl_live_lens, LV_LABEL_LONG_CLIP);
-
-    s_saf.lbl_eff_tv = zvp_ui_make_label(st_card,
-        ZVP_TR("拍照: 原厂", "Still: Stock", "Ảnh: Gốc"),
-        &zvp_font_zh18, ZVP_COLOR_WHITE);
-    lv_obj_set_width(s_saf.lbl_eff_tv, 406);
-    lv_label_set_long_mode(s_saf.lbl_eff_tv, LV_LABEL_LONG_CLIP);
+    lv_obj_t *list = lv_obj_create(parent);
+    lv_obj_set_pos(list, 16, 66);
+    lv_obj_set_size(list, 608, 352);
+    lv_obj_set_style_bg_opa(list, 0, 0);
+    lv_obj_set_style_border_width(list, 0, 0);
+    lv_obj_set_style_pad_all(list, 0, 0);
+    lv_obj_set_style_pad_row(list, 8, 0);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    zvp_ui_style_scrollbar_3px(list);
+    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
 
     static const char *const k_row_titles[ZVP_SAFETY_UI_ROW_COUNT] = {
-        ZVP_TR("拍照预设模式", "Still Preset", "Chế độ ảnh"),
-        ZVP_TR("手动镜头焦距", "Manual Focal", "Tiêu cự tay"),
-        ZVP_TR("安全倍率(5档)", "Safety Level (5)", "Mức an toàn (5)"),
-        ZVP_TR("APS-C 1.5x 等效", "APS-C 1.5x Crop", "Hệ số 1.5x APS-C"),
-        ZVP_TR("稳拍档快门", "Steady Speed", "Tốc độ ổn định"),
-        ZVP_TR("抓拍档快门", "Action Speed", "Tốc độ bắt nét")
+        ZVP_TR("预设模式", "Preset Mode", "Chế độ"),
+        ZVP_TR("手动焦距 (无触点)", "Manual Focal", "Tiêu cự tay"),
+        ZVP_TR("安全倍率系数", "Safety Mult", "Hệ số an toàn"),
+        ZVP_TR("APS-C 1.5x 系数", "1.5x Crop Factor", "Hệ số 1.5x"),
+        ZVP_TR("稳妥固定速度", "Steady Speed", "Tốc độ ổn định"),
+        ZVP_TR("抓拍固定速度", "Action Speed", "Tốc độ hành động"),
     };
-    static const bool k_row_pm[ZVP_SAFETY_UI_ROW_COUNT] = {
-        false, true, true, false, true, true
-    };
-    for (uint32_t i = 0u; i < ZVP_SAFETY_UI_ROW_COUNT; i++) {
-        zvp_ui_make_pm_option_row(page, i, k_row_titles[i], k_row_pm[i],
-                                  on_safety_row_clicked, on_safety_pm_clicked,
-                                  &s_saf.row_btns[i],
-                                  &s_saf.row_badges[i],
-                                  &s_saf.row_badge_lbls[i]);
+
+    for (uint32_t i = 0u; i < ZVP_SAFETY_UI_ROW_COUNT; ++i) {
+        zvp_ui_make_m1_pm_row(list, k_row_titles[i],
+                              on_safety_minus_clicked, on_safety_plus_clicked,
+                              (void *)(uintptr_t)i, &s_saf.rows[i]);
+        if (i == 0u || i == 3u) {
+            /* 模式切换与 1.5x 开关仅用整行点按即可，隐藏加减双格避免冗余 */
+            lv_obj_add_flag(s_saf.rows[i].btn_minus, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(s_saf.rows[i].btn_plus, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(s_saf.rows[i].lbl_val, 290, 14);
+            lv_obj_set_width(s_saf.rows[i].lbl_val, 292);
+            lv_obj_add_event_cb(s_saf.rows[i].row, on_safety_row_clicked,
+                                LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+        }
+    }
+}
+
+void zvp_ui_safety_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
+{
+    (void)ui;
+    if (!rt || !s_saf.rows[0].row) {
+        return;
     }
 
-    lv_obj_t *tip_card = zvp_ui_create_card(page, 430, 50);
-    lv_obj_set_style_pad_hor(tip_card, 10, 0);
-    lv_obj_set_style_pad_ver(tip_card, 6, 0);
-    lv_obj_t *tip_lbl = zvp_ui_make_label(tip_card,
-        ZVP_TR("提示: 下拉可查看顶部焦段；P/A且ISO=AUTO下若达ISO上限将放慢快门保曝光。",
-               "Tip: Pull down for live lens info; slower shutter if ISO hits AUTO max.",
-               "Mẹo: Kéo xuống để xem tiêu cự; tốc độ giảm nếu ISO chạm trần AUTO."),
-        &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_width(tip_lbl, 406);
+    const zvp_safety_shutter_ctx_t *sc = &rt->safety;
+    const int ui_lang = ZVP_TR(1, 0, 2);
+    uint16_t mf = zvp_safety_focal_at(sc->manual_focal_idx);
 
-    lv_obj_update_layout(page);
-    lv_obj_scroll_to_y(page, 60, LV_ANIM_OFF);
+    if (s_saf.lbl_head_info) {
+        char hbuf[96];
+        char sspd[24];
+        zvp_ui_format_safety_frac(sc->eff_still_numer, sc->eff_still_denom, sspd, sizeof(sspd));
+        if (sc->has_electronic_lens && sc->live_focal_x10 > 0u) {
+            snprintf(hbuf, sizeof(hbuf), "%u.%umm(E) · %s",
+                     (unsigned)(sc->live_focal_x10 / 10u),
+                     (unsigned)(sc->live_focal_x10 % 10u),
+                     (sc->preset == ZVP_SAFETY_PRESET_OFF) ? ZVP_TR("原厂", "Stock", "Gốc") : sspd);
+        } else {
+            snprintf(hbuf, sizeof(hbuf), "%umm · %s",
+                     (unsigned)mf,
+                     (sc->preset == ZVP_SAFETY_PRESET_OFF) ? ZVP_TR("原厂", "Stock", "Gốc") : sspd);
+        }
+        zvp_ui_set_label_if_changed(s_saf.lbl_head_info, hbuf);
+    }
+
+    char vbuf[40];
+    zvp_ui_set_label_if_changed(s_saf.rows[0].lbl_val, zvp_safety_preset_label(sc->preset, ui_lang));
+    lv_obj_set_style_text_color(s_saf.rows[0].lbl_val,
+                                (sc->preset != ZVP_SAFETY_PRESET_OFF) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB, 0);
+
+    snprintf(vbuf, sizeof(vbuf), "%umm", (unsigned)mf);
+    zvp_ui_set_label_if_changed(s_saf.rows[1].lbl_val, vbuf);
+    lv_obj_set_style_text_color(s_saf.rows[1].lbl_val,
+                                (!sc->has_electronic_lens && sc->preset == ZVP_SAFETY_PRESET_AUTO_LENS)
+                                    ? ZVP_COLOR_FOCUS_AMBER
+                                    : ZVP_COLOR_WHITE,
+                                0);
+
+    zvp_ui_set_label_if_changed(s_saf.rows[2].lbl_val, zvp_safety_mult_label(sc->mult_idx, ui_lang));
+    lv_obj_set_style_text_color(s_saf.rows[2].lbl_val,
+                                (sc->mult_idx != 2u) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE, 0);
+
+    zvp_ui_set_label_if_changed(s_saf.rows[3].lbl_val, sc->crop_15x ? "1.5x" : "1.0x");
+    lv_obj_set_style_text_color(s_saf.rows[3].lbl_val,
+                                sc->crop_15x ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB, 0);
+
+    const zvp_safety_speed_item_t *st_sp = zvp_safety_speed_at(sc->steady_speed_idx);
+    zvp_ui_set_label_if_changed(s_saf.rows[4].lbl_val, st_sp ? st_sp->label : "--");
+    lv_obj_set_style_text_color(s_saf.rows[4].lbl_val,
+                                (sc->preset == ZVP_SAFETY_PRESET_STEADY) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE, 0);
+
+    const zvp_safety_speed_item_t *ac_sp = zvp_safety_speed_at(sc->action_speed_idx);
+    zvp_ui_set_label_if_changed(s_saf.rows[5].lbl_val, ac_sp ? ac_sp->label : "--");
+    lv_obj_set_style_text_color(s_saf.rows[5].lbl_val,
+                                (sc->preset == ZVP_SAFETY_PRESET_ACTION) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE, 0);
 }
+
+lv_obj_t *zvp_ui_safety_subpage_initial_focus(void)
+{
+    return s_saf.rows[0].row ? s_saf.rows[0].row : s_saf.btn_back;
+}
+
+bool zvp_ui_safety_subpage_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
+{
+    if (!ui || !rt || !s_saf.rows[0].row) {
+        return false;
+    }
+
+    /* 行内编辑态 (#44DD88)：方向键/拨轮直接步进，OK 退出编辑态 */
+    if (s_saf.editing_row >= 0 && s_saf.editing_row < ZVP_SAFETY_UI_ROW_COUNT) {
+        int r = s_saf.editing_row;
+        if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_PREV)) {
+            trigger_safety_step(rt, (uint32_t)r, -1, "key_edit");
+            return true;
+        }
+        if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_NEXT)) {
+            trigger_safety_step(rt, (uint32_t)r, 1, "key_edit");
+            return true;
+        }
+        if (act_mask & ZVP_ACT_NAV_ENTER) {
+            zvp_ui_set_row_editing(s_saf.rows[r].row, false);
+            s_saf.editing_row = -1;
+            return true;
+        }
+        return true;
+    }
+
+    lv_obj_t *cur = ui->focused_obj;
+    if (cur == s_saf.btn_back) {
+        if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_LEFT)) {
+            if (s_saf.on_exit) {
+                s_saf.on_exit(ui);
+            }
+            return true;
+        }
+        if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT | ZVP_ACT_NAV_RIGHT)) {
+            zvp_ui_set_focus_obj(ui, s_saf.rows[0].row);
+            return true;
+        }
+        return true;
+    }
+
+    int cur_idx = 0;
+    for (int i = 0; i < ZVP_SAFETY_UI_ROW_COUNT; ++i) {
+        if (cur == s_saf.rows[i].row) {
+            cur_idx = i;
+            break;
+        }
+    }
+
+    if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
+        if (cur_idx == 0) {
+            zvp_ui_set_focus_obj(ui, s_saf.btn_back);
+        } else {
+            zvp_ui_set_focus_obj(ui, s_saf.rows[cur_idx - 1].row);
+        }
+        return true;
+    }
+    if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
+        if (cur_idx + 1 < ZVP_SAFETY_UI_ROW_COUNT) {
+            zvp_ui_set_focus_obj(ui, s_saf.rows[cur_idx + 1].row);
+        }
+        return true;
+    }
+    if (act_mask & ZVP_ACT_NAV_LEFT) {
+        if (s_saf.on_exit) {
+            s_saf.on_exit(ui);
+        }
+        return true;
+    }
+    if (act_mask & ZVP_ACT_NAV_ENTER) {
+        if (cur_idx == 0 || cur_idx == 3) {
+            trigger_safety_step(rt, (uint32_t)cur_idx, 1, "key");
+        } else {
+            s_saf.editing_row = cur_idx;
+            zvp_ui_set_row_editing(s_saf.rows[cur_idx].row, true);
+        }
+        return true;
+    }
+    if (act_mask & ZVP_ACT_NAV_RIGHT) {
+        if (cur_idx == 0 || cur_idx == 3) {
+            trigger_safety_step(rt, (uint32_t)cur_idx, 1, "key_right");
+        } else {
+            s_saf.editing_row = cur_idx;
+            zvp_ui_set_row_editing(s_saf.rows[cur_idx].row, true);
+        }
+        return true;
+    }
+    return false;
+}
+
+void zvp_ui_safety_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap, bool *out_active)
+{
+    if (!rt || !buf || cap == 0u) {
+        return;
+    }
+    const zvp_safety_shutter_ctx_t *sc = &rt->safety;
+    const int ui_lang = ZVP_TR(1, 0, 2);
+    char sspd[24];
+    zvp_ui_format_safety_frac(sc->eff_still_numer, sc->eff_still_denom, sspd, sizeof(sspd));
+    if (out_active) {
+        *out_active = (sc->preset != ZVP_SAFETY_PRESET_OFF);
+    }
+    if (sc->preset == ZVP_SAFETY_PRESET_OFF) {
+        snprintf(buf, cap, "%s", ZVP_TR("已关闭 · 原厂逻辑", "OFF · Stock", "Tắt · Gốc"));
+    } else if (sc->has_electronic_lens && sc->live_focal_x10 > 0u) {
+        snprintf(buf, cap, "%u.%umm · %s (%s)",
+                 (unsigned)(sc->live_focal_x10 / 10u),
+                 (unsigned)(sc->live_focal_x10 % 10u),
+                 sspd, zvp_safety_preset_label(sc->preset, ui_lang));
+    } else {
+        snprintf(buf, cap, "%umm · %s (%s)",
+                 (unsigned)zvp_safety_focal_at(sc->manual_focal_idx),
+                 sspd, zvp_safety_preset_label(sc->preset, ui_lang));
+    }
+}
+
+void zvp_ui_safety_reset_state(void)
+{
+    s_saf.editing_row = -1;
+    for (int i = 0; i < ZVP_SAFETY_UI_ROW_COUNT; ++i) {
+        zvp_ui_set_row_editing(s_saf.rows[i].row, false);
+    }
+}
+
+/* ============================================================================
+ * 快捷键循环安全快门时顶部 B1 Toast 浮标
+ * ========================================================================== */
 
 void zvp_ui_safety_toast_build(zvp_ui_t *ui, lv_obj_t *scr)
 {
@@ -162,28 +366,30 @@ void zvp_ui_safety_toast_build(zvp_ui_t *ui, lv_obj_t *scr)
     memset(&s_saf_toast, 0, sizeof(s_saf_toast));
 
     s_saf_toast.win = lv_obj_create(scr);
-    lv_obj_set_pos(s_saf_toast.win, 140, 12);
+    lv_obj_set_pos(s_saf_toast.win, 140, 14);
     lv_obj_set_size(s_saf_toast.win, 360, 42);
-    zvp_ui_style_glass_panel(s_saf_toast.win, 10);
-    lv_obj_set_style_bg_opa(s_saf_toast.win, 205, 0);
-    lv_obj_set_style_border_opa(s_saf_toast.win, 220, 0);
+    lv_obj_set_style_bg_color(s_saf_toast.win, ZVP_COLOR_BG_BLACK, 0);
+    lv_obj_set_style_bg_opa(s_saf_toast.win, ZVP_UI_OPA_B1_DEEP, 0);
+    lv_obj_set_style_border_width(s_saf_toast.win, 1, 0);
+    lv_obj_set_style_border_color(s_saf_toast.win, ZVP_COLOR_WHITE, 0);
+    lv_obj_set_style_border_opa(s_saf_toast.win, ZVP_UI_OPA_B1_DIVIDER, 0);
+    lv_obj_set_style_radius(s_saf_toast.win, 0, 0);
+    lv_obj_set_style_shadow_width(s_saf_toast.win, 0, 0);
     lv_obj_set_style_pad_hor(s_saf_toast.win, 12, 0);
-    lv_obj_set_style_pad_ver(s_saf_toast.win, 4, 0);
+    lv_obj_set_style_pad_ver(s_saf_toast.win, 0, 0);
     lv_obj_set_scrollbar_mode(s_saf_toast.win, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_clear_flag(s_saf_toast.win, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(s_saf_toast.win, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(s_saf_toast.win, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
     s_saf_toast.lbl = zvp_ui_make_label(s_saf_toast.win, "", &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_set_width(s_saf_toast.lbl, 332);
+    lv_obj_set_width(s_saf_toast.lbl, 336);
     lv_label_set_long_mode(s_saf_toast.lbl, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(s_saf_toast.lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(s_saf_toast.lbl);
     lv_obj_add_flag(s_saf_toast.win, LV_OBJ_FLAG_HIDDEN);
 }
 
-void zvp_ui_safety_toast_hide(zvp_ui_t *ui)
+void zvp_ui_safety_toast_hide(void)
 {
-    (void)ui;
     if (s_saf_toast.win) {
         lv_obj_add_flag(s_saf_toast.win, LV_OBJ_FLAG_HIDDEN);
     }
@@ -194,142 +400,23 @@ void zvp_ui_show_safety_toast(zvp_ui_t *ui, const zvp_runtime_t *rt)
     if (!ui || !ui->built || !s_saf_toast.win || !s_saf_toast.lbl || !rt) {
         return;
     }
-    bool show = (!rt->input.menu_visible) && (rt->safety_toast_until_ms != 0u);
+    bool show = (!rt->input.menu_visible && !rt->input.lut_drawer_open) &&
+                (rt->safety_toast_until_ms != 0u);
     if (!show) {
         lv_obj_add_flag(s_saf_toast.win, LV_OBJ_FLAG_HIDDEN);
         return;
     }
+
     const zvp_safety_shutter_ctx_t *sc = &rt->safety;
     const int ui_lang = ZVP_TR(1, 0, 2);
     char sspd[24], tbuf[96];
     zvp_ui_format_safety_frac(sc->eff_still_numer, sc->eff_still_denom, sspd, sizeof(sspd));
     if (sc->preset == ZVP_SAFETY_PRESET_OFF) {
-        snprintf(tbuf, sizeof(tbuf), ZVP_TR("安全快门: 原厂关闭", "Safety Shutter: OFF", "Chớp an toàn: Tắt"));
+        snprintf(tbuf, sizeof(tbuf), "%s", ZVP_TR("安全快门: 已关闭 (原厂)", "Safety: OFF (Stock)", "An toàn: Tắt"));
     } else {
-        snprintf(tbuf, sizeof(tbuf), ZVP_TR("安全快门: %s · %s", "Safety: %s · %s", "An toàn: %s · %s"),
+        snprintf(tbuf, sizeof(tbuf), ZVP_TR("安全快门: %s (%s)", "Safety: %s (%s)", "An toàn: %s (%s)"),
                  zvp_safety_preset_label(sc->preset, ui_lang), sspd);
     }
     zvp_ui_set_label_if_changed(s_saf_toast.lbl, tbuf);
     lv_obj_clear_flag(s_saf_toast.win, LV_OBJ_FLAG_HIDDEN);
 }
-
-static lv_obj_t *safety_initial_focus(zvp_ui_t *ui, zvp_runtime_t *rt)
-{
-    (void)ui;
-    (void)rt;
-    return s_saf.row_btns[0];
-}
-
-static void safety_on_enter(zvp_ui_t *ui, zvp_runtime_t *rt)
-{
-    if (rt && zvp_safety_poll_lens(&rt->safety)) {
-        zvp_ui_refresh(ui);
-    }
-    if (ui->pages[ZVP_PAGE_SAFETY_SHUTTER]) {
-        lv_obj_update_layout(ui->pages[ZVP_PAGE_SAFETY_SHUTTER]);
-        lv_obj_scroll_to_y(ui->pages[ZVP_PAGE_SAFETY_SHUTTER], 60, LV_ANIM_OFF);
-    }
-}
-
-static bool safety_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
-{
-    lv_obj_t *cur = ui->focused_obj;
-    int cur_idx = -1;
-    for (int i = 0; i < ZVP_SAFETY_UI_ROW_COUNT; i++) {
-        if (cur == s_saf.row_btns[i]) {
-            cur_idx = i;
-            break;
-        }
-    }
-    if (cur_idx < 0) {
-        zvp_ui_set_focus_obj(ui, s_saf.row_btns[0]);
-        return true;
-    }
-    if (act_mask & ZVP_ACT_NAV_LEFT) {
-        zvp_ui_set_focus_obj(ui, ui->nav_btns[ZVP_PAGE_SAFETY_SHUTTER]);
-    } else if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
-        int prev = (cur_idx + ZVP_SAFETY_UI_ROW_COUNT - 1) % ZVP_SAFETY_UI_ROW_COUNT;
-        zvp_ui_set_focus_obj(ui, s_saf.row_btns[prev]);
-    } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
-        int next = (cur_idx + 1) % ZVP_SAFETY_UI_ROW_COUNT;
-        zvp_ui_set_focus_obj(ui, s_saf.row_btns[next]);
-    } else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_NAV_ENTER)) {
-        trigger_safety_step(rt, (uint32_t)cur_idx, 1, "key");
-    }
-    return true;
-}
-
-static void safety_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
-{
-    (void)ui;
-    if (!s_saf.row_btns[0]) return;
-
-    const zvp_safety_shutter_ctx_t *sc = &rt->safety;
-    const int ui_lang = ZVP_TR(1, 0, 2);
-    uint16_t mf = zvp_safety_focal_at(sc->manual_focal_idx);
-
-    if (s_saf.lbl_live_lens) {
-        char lbuf[112];
-        if (sc->has_electronic_lens && sc->live_focal_x10 > 0u) {
-            uint32_t eq_x10 = sc->crop_15x ? ((sc->live_focal_x10 * 3u + 1u) / 2u) : sc->live_focal_x10;
-            snprintf(lbuf, sizeof(lbuf),
-                     ZVP_TR("镜头: %u.%umm(电) -> %u.%umm (%s)",
-                            "Lens: %u.%umm(E) -> %u.%umm (%s)",
-                            "Ống kính: %u.%umm(E) -> %u.%umm (%s)"),
-                     (unsigned)(sc->live_focal_x10 / 10u), (unsigned)(sc->live_focal_x10 % 10u),
-                     (unsigned)(eq_x10 / 10u), (unsigned)(eq_x10 % 10u),
-                     sc->crop_15x ? "1.5x" : "1.0x");
-        } else {
-            uint32_t eq_x10 = sc->crop_15x ? ((uint32_t)mf * 15u) : ((uint32_t)mf * 10u);
-            snprintf(lbuf, sizeof(lbuf),
-                     ZVP_TR("镜头: 无触点 -> 手动 %umm (等效 %u.%umm)",
-                            "Lens: Manual %umm -> Eq %u.%umm",
-                            "Ống kính: Tay %umm -> Quy đổi %u.%umm"),
-                     (unsigned)mf, (unsigned)(eq_x10 / 10u), (unsigned)(eq_x10 % 10u));
-        }
-        zvp_ui_set_label_if_changed(s_saf.lbl_live_lens, lbuf);
-    }
-    if (s_saf.lbl_eff_tv) {
-        char sspd[24], ebuf[96];
-        zvp_ui_format_safety_frac(sc->eff_still_numer, sc->eff_still_denom, sspd, sizeof(sspd));
-        snprintf(ebuf, sizeof(ebuf),
-                 ZVP_TR("拍照门槛: %s (%s)",
-                        "Still: %s (%s)",
-                        "Ảnh: %s (%s)"),
-                 (sc->preset == ZVP_SAFETY_PRESET_OFF) ? ZVP_TR("原厂", "Stock", "Gốc") : sspd,
-                 zvp_safety_preset_label(sc->preset, ui_lang));
-        zvp_ui_set_label_if_changed(s_saf.lbl_eff_tv, ebuf);
-    }
-
-    char vbuf[32];
-    zvp_ui_set_badge_checked(s_saf.row_badges[0], s_saf.row_badge_lbls[0],
-                             sc->preset != ZVP_SAFETY_PRESET_OFF,
-                             zvp_safety_preset_label(sc->preset, ui_lang));
-    snprintf(vbuf, sizeof(vbuf), "%umm", (unsigned)mf);
-    zvp_ui_set_badge_checked(s_saf.row_badges[1], s_saf.row_badge_lbls[1],
-                             !sc->has_electronic_lens && sc->preset == ZVP_SAFETY_PRESET_AUTO_LENS, vbuf);
-    zvp_ui_set_badge_checked(s_saf.row_badges[2], s_saf.row_badge_lbls[2],
-                             sc->mult_idx != 2u,
-                             zvp_safety_mult_label(sc->mult_idx, ui_lang));
-    zvp_ui_set_badge_checked(s_saf.row_badges[3], s_saf.row_badge_lbls[3],
-                             sc->crop_15x, sc->crop_15x ? "1.5x" : "1.0x");
-    const zvp_safety_speed_item_t *st_sp = zvp_safety_speed_at(sc->steady_speed_idx);
-    zvp_ui_set_badge_checked(s_saf.row_badges[4], s_saf.row_badge_lbls[4],
-                             sc->preset == ZVP_SAFETY_PRESET_STEADY,
-                             st_sp ? st_sp->label : "--");
-    const zvp_safety_speed_item_t *ac_sp = zvp_safety_speed_at(sc->action_speed_idx);
-    zvp_ui_set_badge_checked(s_saf.row_badges[5], s_saf.row_badge_lbls[5],
-                             sc->preset == ZVP_SAFETY_PRESET_ACTION,
-                             ac_sp ? ac_sp->label : "--");
-}
-
-const zvp_ui_page_ops_t g_zvp_ui_page_safety = {
-    .build             = safety_build,
-    .build_layers      = NULL,
-    .get_initial_focus = safety_initial_focus,
-    .on_enter          = safety_on_enter,
-    .handle_modal_key  = NULL,
-    .on_key            = safety_on_key,
-    .refresh           = safety_refresh,
-    .sync_overlay      = NULL
-};

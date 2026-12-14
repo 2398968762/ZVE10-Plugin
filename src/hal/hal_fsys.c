@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,18 +22,9 @@ typedef int      (*zvp_fn_fsys_find_first_t)(const char *pattern, uint32_t attr_
 typedef int      (*zvp_fn_fsys_find_next_t)(void *find_info);
 typedef int      (*zvp_fn_fsys_open_t)(const char *path, int *out_handle, int mode);
 typedef int      (*zvp_fn_fsys_read_t)(int handle, void *buf, uint32_t size);
-typedef int      (*zvp_fn_fsys_write_t)(int hdl, const void *buf, int size);
-typedef int      (*zvp_fn_fsys_seek_t)(int fh, int64_t offset, int whence, int64_t *out_pos);
 typedef int      (*zvp_fn_fsys_close_t)(int handle);
-typedef int      (*zvp_fn_fsys_wdirect_t)(const char *path, const void *time24,
-                                          uint32_t filesize, const zvp_craw_extent_t *exts,
-                                          uint32_t count);
 typedef int      (*zvp_fn_fsys_get_free_t)(int drv_char, uint32_t *out_info);
 typedef int      (*zvp_fn_fsys_remove_t)(const char *path);
-typedef int      (*zvp_fn_mcmn_set_dir_t)(uint32_t filesize, uint32_t align_size,
-                                          const zvp_craw_extent_t *exts, uint32_t count,
-                                          uint32_t *out_token, uint32_t *out_aligned_size);
-typedef int      (*zvp_fn_mcmn_clr_dir_t)(uint32_t token);
 
 static zvp_fn_fsys_mounts_t     s_fsys_mounts     = NULL;
 static zvp_fn_fsys_find_first_t s_fsys_find_first = NULL;
@@ -40,19 +32,40 @@ static zvp_fn_fsys_find_next_t  s_fsys_find_next  = NULL;
 static zvp_fn_fsys_open_t       s_fsys_open       = NULL;
 static zvp_fn_fsys_read_t       s_fsys_read       = NULL;
 static zvp_fn_fsys_close_t      s_fsys_close      = NULL;
-static zvp_fn_fsys_write_t      s_fsys_write      = NULL;
-static zvp_fn_fsys_seek_t       s_fsys_seek       = NULL;
-static zvp_fn_fsys_wdirect_t    s_fsys_wdirect    = NULL;
 static zvp_fn_fsys_get_free_t   s_fsys_free       = NULL;
 static zvp_fn_fsys_remove_t     s_fsys_remove     = NULL;
-static zvp_fn_mcmn_set_dir_t    s_mcmn_set        = NULL;
-static zvp_fn_mcmn_clr_dir_t    s_mcmn_clr        = NULL;
 
-/* Fsys_Open 必须解析到 libInfraFsys 的原始实现，不能用 zvp_hal_find_sym(RTLD_DEFAULT)：
- * 插件自身导出了同名钩子（zvp_fopen_hook.c），走 RTLD_DEFAULT 会命中钩子，
- * 于是 zvp_hal_read_sd_head() -> Fsys_Open(钩子) -> zvp_pb_focus_note_open()
- * 会把「插件自己读头」当成一次回放打开，重入回放对焦框状态机。 */
-static zvp_fn_fsys_open_t s_fsys_open_raw = NULL;
+/* Fsys_Open / Fsys_Remove 必须解析到 libInfraFsys 的原始实现，不能用
+ * zvp_hal_find_sym(RTLD_DEFAULT)：插件自身导出了同名钩子（zvp_fopen_hook.c），
+ * 走 RTLD_DEFAULT 会命中钩子，导致读头重入状态机或 Fsys_Remove 自递归。 */
+static pthread_mutex_t       s_fsys_io_lock   = PTHREAD_MUTEX_INITIALIZER;
+static zvp_fn_fsys_open_t    s_fsys_open_raw  = NULL;
+static zvp_fn_fsys_remove_t  s_fsys_remove_raw = NULL;
+
+void zvp_hal_fsys_io_lock(void)
+{
+    (void)pthread_mutex_lock(&s_fsys_io_lock);
+}
+
+void zvp_hal_fsys_io_unlock(void)
+{
+    (void)pthread_mutex_unlock(&s_fsys_io_lock);
+}
+
+static void *resolve_libinfrafsys_sym(const char *name)
+{
+    void *fn = dlsym(RTLD_NEXT, name);
+    if (!fn) {
+        void *h = dlopen("libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+        if (!h) {
+            h = dlopen("/usr/lib/libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
+        }
+        if (h) {
+            fn = dlsym(h, name);
+        }
+    }
+    return fn;
+}
 
 static zvp_fn_fsys_open_t resolve_fsys_open_raw(void)
 {
@@ -60,18 +73,22 @@ static zvp_fn_fsys_open_t resolve_fsys_open_raw(void)
     if (fn) {
         return fn;
     }
-    fn = (zvp_fn_fsys_open_t)dlsym(RTLD_NEXT, "Fsys_Open");
-    if (!fn) {
-        void *h = dlopen("libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
-        if (!h) {
-            h = dlopen("/usr/lib/libInfraFsys.so", RTLD_LAZY | RTLD_NOLOAD);
-        }
-        if (h) {
-            fn = (zvp_fn_fsys_open_t)dlsym(h, "Fsys_Open");
-        }
-    }
+    fn = (zvp_fn_fsys_open_t)resolve_libinfrafsys_sym("Fsys_Open");
     if (fn) {
         __atomic_store_n(&s_fsys_open_raw, fn, __ATOMIC_RELEASE);
+    }
+    return fn;
+}
+
+static zvp_fn_fsys_remove_t resolve_fsys_remove_raw(void)
+{
+    zvp_fn_fsys_remove_t fn = __atomic_load_n(&s_fsys_remove_raw, __ATOMIC_ACQUIRE);
+    if (fn) {
+        return fn;
+    }
+    fn = (zvp_fn_fsys_remove_t)resolve_libinfrafsys_sym("Fsys_Remove");
+    if (fn) {
+        __atomic_store_n(&s_fsys_remove_raw, fn, __ATOMIC_RELEASE);
     }
     return fn;
 }
@@ -84,13 +101,8 @@ static void resolve_fsys_syms(void)
     if (!s_fsys_open)       s_fsys_open       = resolve_fsys_open_raw();
     if (!s_fsys_read)       s_fsys_read       = (zvp_fn_fsys_read_t)zvp_hal_find_sym("Fsys_Read", NULL);
     if (!s_fsys_close)      s_fsys_close      = (zvp_fn_fsys_close_t)zvp_hal_find_sym("Fsys_Close", NULL);
-    if (!s_fsys_write)      s_fsys_write      = (zvp_fn_fsys_write_t)zvp_hal_find_sym("Fsys_Write", NULL);
-    if (!s_fsys_seek)       s_fsys_seek       = (zvp_fn_fsys_seek_t)zvp_hal_find_sym("Fsys_Seek", NULL);
-    if (!s_fsys_wdirect)    s_fsys_wdirect    = (zvp_fn_fsys_wdirect_t)zvp_hal_find_sym("Fsys_WriteDirectFile", NULL);
     if (!s_fsys_free)       s_fsys_free       = (zvp_fn_fsys_get_free_t)zvp_hal_find_sym("Fsys_GetFreeSpace", NULL);
-    if (!s_fsys_remove)     s_fsys_remove     = (zvp_fn_fsys_remove_t)zvp_hal_find_sym("Fsys_Remove", NULL);
-    if (!s_mcmn_set)        s_mcmn_set        = (zvp_fn_mcmn_set_dir_t)zvp_hal_find_sym("mcmn_buf_SetDirectFileArea", NULL);
-    if (!s_mcmn_clr)        s_mcmn_clr        = (zvp_fn_mcmn_clr_dir_t)zvp_hal_find_sym("mcmn_buf_ClearDirectFileArea", NULL);
+    if (!s_fsys_remove)     s_fsys_remove     = resolve_fsys_remove_raw();
 }
 
 static bool is_fsys_drive_path(const char *p)
@@ -157,72 +169,6 @@ int zvp_hal_remove_file(const char *path)
         return -(errno > 0 ? errno : EIO);
     }
     return 0;
-}
-
-int zvp_hal_fsys_seek(int fh, uint64_t offset, int whence)
-{
-    resolve_fsys_syms();
-    if (!s_fsys_seek) {
-        return -1;
-    }
-    int64_t new_pos = 0;
-    return s_fsys_seek(fh, (int64_t)offset, whence, &new_pos);
-}
-
-int zvp_hal_fsys_open_direct(const char *path, int *out_fh)
-{
-    resolve_fsys_syms();
-    if (!s_fsys_open || !path || !out_fh) {
-        return -1;
-    }
-    int fh = -1;
-    int rc = s_fsys_open(path, &fh, 0x26);
-    if (rc != 0 || fh < 0) {
-        return rc ? rc : -2;
-    }
-    *out_fh = fh;
-    return 0;
-}
-
-int zvp_hal_fsys_write_direct(int fh, uint32_t align_sz,
-                              const zvp_craw_extent_t *exts, uint32_t count,
-                              uint32_t total_bytes)
-{
-    resolve_fsys_syms();
-    if (!s_mcmn_set || !s_mcmn_clr || !s_fsys_write ||
-        !exts || count == 0u || count > 8u || total_bytes == 0u) {
-        return -1;
-    }
-    uint32_t tok = 0u;
-    uint32_t aligned_sz = 0u;
-    int sdc = s_mcmn_set(total_bytes, align_sz, exts, count, &tok, &aligned_sz);
-    if (sdc != 0 || tok == 0u) {
-        return sdc ? sdc : -2;
-    }
-    int wr = s_fsys_write(fh, (const void *)(uintptr_t)tok, (int)aligned_sz);
-    (void)s_mcmn_clr(tok);
-    return wr;
-}
-
-int zvp_hal_fsys_close(int fh)
-{
-    resolve_fsys_syms();
-    if (!s_fsys_close) {
-        return -1;
-    }
-    return s_fsys_close(fh);
-}
-
-int zvp_hal_fsys_write_file_direct(const char *path, uint32_t total_bytes,
-                                   const zvp_craw_extent_t *exts, uint32_t count)
-{
-    resolve_fsys_syms();
-    if (!s_fsys_wdirect || !path || !exts || count == 0u || count > 8u || total_bytes == 0u) {
-        return -1;
-    }
-    uint8_t fsys_time[24];
-    memset(fsys_time, 0, sizeof(fsys_time));
-    return s_fsys_wdirect(path, fsys_time, total_bytes, exts, count);
 }
 
 int zvp_hal_fsys_get_free_mb_drv(int drv_char, uint32_t *out_free_mb)
@@ -458,9 +404,11 @@ int zvp_hal_read_sd_head(const char *path, void *buf, size_t cap, size_t *out_le
         if (!s_fsys_open || !s_fsys_read || !s_fsys_close) {
             return -ENOSYS;
         }
+        zvp_hal_fsys_io_lock();
         int fh = -1;
         int rc = s_fsys_open(path, &fh, 0);
         if (rc != 0 || fh < 0) {
+            zvp_hal_fsys_io_unlock();
             return rc ? rc : -ENOENT;
         }
         size_t total = 0u;
@@ -479,6 +427,7 @@ int zvp_hal_read_sd_head(const char *path, void *buf, size_t cap, size_t *out_le
             total += (size_t)rd;
         }
         (void)s_fsys_close(fh);
+        zvp_hal_fsys_io_unlock();
         if (err != 0) {
             return err;
         }

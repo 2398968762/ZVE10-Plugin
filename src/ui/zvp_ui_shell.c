@@ -1,182 +1,274 @@
 #include "zvp_ui_internal.h"
-#include <string.h>
+#include "zvp_aspect.h"
+#include "zvp_pb_focus.h"
+#include "zvp_focus_bracket.h"
 
 static const zvp_ui_page_ops_t *const k_page_ops[ZVP_PAGE_COUNT] = {
-    [ZVP_PAGE_CUSTOM_SHUTTER]  = &g_zvp_ui_page_sound,
-    [ZVP_PAGE_ASPECT_RATIO]    = &g_zvp_ui_page_aspect,
-    [ZVP_PAGE_1080P_OVERSAMPLE]= &g_zvp_ui_page_hires,
-    [ZVP_PAGE_COLOR_CAL]       = &g_zvp_ui_page_color_cal,
-    [ZVP_PAGE_ZOOM_LEVER]      = &g_zvp_ui_page_zoom_lever,
-#if ZVP_FEAT_CRAW
-    [ZVP_PAGE_2K_CRAW]         = &g_zvp_ui_page_craw,
-    [ZVP_PAGE_USB_REC]         = NULL,
-#endif
-#if ZVP_FEAT_SAFETY_SHUTTER
-    [ZVP_PAGE_SAFETY_SHUTTER]  = &g_zvp_ui_page_safety,
-#endif
-#if ZVP_FEAT_FOCUS_BRACKET
-    [ZVP_PAGE_FOCUS_BRACKET]   = &g_zvp_ui_page_focus_bracket,
-#endif
-    [ZVP_PAGE_SETTINGS]        = &g_zvp_ui_page_settings
+    &g_zvp_ui_page_display,
+    &g_zvp_ui_page_imaging,
+    &g_zvp_ui_page_tools,
+    &g_zvp_ui_page_control,
+    &g_zvp_ui_page_system,
 };
 
-static const zvp_ui_page_ops_t *page_ops_at(zvp_ui_page_t page)
+static bool s_submode = false;
+
+static void update_tab_visuals(zvp_ui_t *ui)
 {
-    if ((uint32_t)page >= ZVP_PAGE_COUNT) {
-        return NULL;
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        bool act = ((int)ui->active_page == i);
+        if (ui->tab_btns[i]) {
+            lv_obj_set_style_bg_color(ui->tab_btns[i],
+                                      act ? ZVP_COLOR_M1_CARD : ZVP_COLOR_BG_BLACK, 0);
+            lv_obj_set_style_bg_opa(ui->tab_btns[i],
+                                    act ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        }
+        if (ui->tab_lbls[i]) {
+            lv_obj_set_style_text_color(ui->tab_lbls[i],
+                                        act ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB, 0);
+        }
+        if (ui->tab_inds[i]) {
+            if (act) {
+                lv_obj_clear_flag(ui->tab_inds[i], LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(ui->tab_inds[i], LV_OBJ_FLAG_HIDDEN);
+            }
+        }
     }
-    return k_page_ops[page];
 }
 
-static void on_nav_clicked(lv_event_t *e)
+static void on_tab_clicked(lv_event_t *e)
 {
+    zvp_ui_page_t page = (zvp_ui_page_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt) return;
-    uintptr_t idx = (uintptr_t)lv_event_get_user_data(e);
-    zvp_logf("click nav -> page=%u (tp=(%d,%d))",
-             (unsigned)idx, (int)rt->diag_last_tp_x, (int)rt->diag_last_tp_y);
-    zvp_ui_switch_page(&rt->ui, (zvp_ui_page_t)idx);
-    zvp_ui_set_focus_obj(&rt->ui, lv_event_get_target_obj(e));
+    if (!rt) {
+        return;
+    }
+    zvp_ui_switch_page(&rt->ui, page);
+    if (page < ZVP_PAGE_COUNT && rt->ui.tab_btns[page]) {
+        zvp_ui_set_focus_obj(&rt->ui, rt->ui.tab_btns[page]);
+    }
+}
+
+static void on_close_pill_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) {
+        return;
+    }
+    rt->input.menu_visible = false;
+    zvp_runtime_handle_action_mask(ZVP_ACT_CLOSE_MENU);
+}
+
+void zvp_ui_shell_set_submode(zvp_ui_t *ui, bool in_subpage)
+{
+    s_submode = in_subpage;
+    if (!ui || !ui->built || !ui->m1_topbar || !ui->m1_body) {
+        return;
+    }
+    if (in_subpage) {
+        lv_obj_add_flag(ui->m1_topbar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_pos(ui->m1_body, 0, 0);
+        lv_obj_set_size(ui->m1_body, ZVP_SCREEN_WIDTH, 428);
+    } else {
+        lv_obj_clear_flag(ui->m1_topbar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_pos(ui->m1_body, 0, 56);
+        lv_obj_set_size(ui->m1_body, ZVP_SCREEN_WIDTH, 372);
+    }
+}
+
+bool zvp_ui_shell_is_submode(const zvp_ui_t *ui)
+{
+    (void)ui;
+    return s_submode;
+}
+
+void zvp_ui_set_workbench_active(zvp_ui_t *ui, bool active)
+{
+    if (!ui || !ui->built) {
+        return;
+    }
+    ui->workbench_mode = active;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    bool menu_open = rt && rt->input.menu_visible;
+    if (ui->m1_shell) {
+        if (!menu_open || active) {
+            lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_clear_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    zvp_ui_sync_overlay(ui);
+}
+
+void zvp_ui_shell_focus_active_tab(zvp_ui_t *ui)
+{
+    if (!ui || !ui->built || s_submode) {
+        return;
+    }
+    if (ui->active_page < ZVP_PAGE_COUNT && ui->tab_btns[ui->active_page]) {
+        zvp_ui_set_focus_obj(ui, ui->tab_btns[ui->active_page]);
+    }
 }
 
 void zvp_ui_build(zvp_ui_t *ui)
 {
-    zvp_runtime_t *rt = zvp_runtime_get();
-    if (!ui || ui->built || !rt) {
+    if (!ui || ui->built) {
         return;
     }
 
-    ui->input_group = lv_group_create();
+    static const char *const k_tab_labels[ZVP_PAGE_COUNT] = {
+        ZVP_TR("显示", "Display", "Màn"),
+        ZVP_TR("影像", "Image", "Ảnh"),
+        ZVP_TR("工具", "Tools", "Công"),
+        ZVP_TR("操控", "Control", "Phím"),
+        ZVP_TR("系统", "System", "Hệ"),
+    };
 
-    /* 全画幅透明根容器：背景完全透传实时取景与原生参数 */
+    s_submode = false;
+    ui->workbench_mode = false;
+
     ui->scr = lv_screen_active();
-    lv_obj_set_style_bg_opa(ui->scr, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(ui->scr, 0, 0);
+    lv_obj_set_style_bg_color(ui->scr, lv_color_black(), 0);
+    lv_obj_set_style_border_width(ui->scr, 0, 0);
     lv_obj_set_style_pad_all(ui->scr, 0, 0);
     lv_obj_set_scrollbar_mode(ui->scr, LV_SCROLLBAR_MODE_OFF);
     lv_obj_clear_flag(ui->scr, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(ui->scr, LV_OBJ_FLAG_CLICKABLE);
 
-    /* 最底层：纵横比实时取景遮罩与构图线画布 (640x480 全屏，无任何交互) */
-    zvp_ui_overlay_aspect_build(ui, ui->scr);
+    ui->input_group = lv_group_create();
+    lv_group_set_wrap(ui->input_group, true);
 
-    /* 回放对焦框：位于菜单之下、取景之上 */
-    zvp_ui_overlay_pb_focus_build(ui, ui->scr);
+    /* M1 主菜单外壳：避让原厂底栏 y=428..479 */
+    ui->m1_shell = lv_obj_create(ui->scr);
+    lv_obj_set_pos(ui->m1_shell, 0, 0);
+    lv_obj_set_size(ui->m1_shell, ZVP_SCREEN_WIDTH, 428);
+    lv_obj_set_style_bg_color(ui->m1_shell, ZVP_COLOR_M1_CANVAS, 0);
+    lv_obj_set_style_bg_opa(ui->m1_shell, ZVP_UI_OPA_M1_CANVAS, 0);
+    lv_obj_set_style_border_width(ui->m1_shell, 0, 0);
+    lv_obj_set_style_radius(ui->m1_shell, 0, 0);
+    lv_obj_set_style_pad_all(ui->m1_shell, 0, 0);
+    lv_obj_set_style_shadow_width(ui->m1_shell, 0, 0);
+    lv_obj_set_scrollbar_mode(ui->m1_shell, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(ui->m1_shell, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
 
-    /* 左侧一级菜单栏：保持 96x464 紧凑外框，选项扩大至 85x48 防触控误触 */
-    ui->left_nav = lv_obj_create(ui->scr);
-    lv_obj_set_pos(ui->left_nav, 8, 8);
-    lv_obj_set_size(ui->left_nav, 96, 464);
-    zvp_ui_style_glass_panel(ui->left_nav, 10);
-    lv_obj_set_style_pad_hor(ui->left_nav, 3, 0);
-    lv_obj_set_style_pad_ver(ui->left_nav, 4, 0);
-    lv_obj_set_flex_flow(ui->left_nav, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(ui->left_nav, 3, 0);
-    lv_obj_set_scrollbar_mode(ui->left_nav, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_clear_flag(ui->left_nav, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(ui->left_nav, LV_OBJ_FLAG_CLICKABLE);
+    /* 顶部 5 分类标签栏 (640x56) */
+    ui->m1_topbar = lv_obj_create(ui->m1_shell);
+    lv_obj_set_pos(ui->m1_topbar, 0, 0);
+    lv_obj_set_size(ui->m1_topbar, ZVP_SCREEN_WIDTH, 56);
+    lv_obj_set_style_bg_color(ui->m1_topbar, ZVP_COLOR_BG_BLACK, 0);
+    lv_obj_set_style_bg_opa(ui->m1_topbar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(ui->m1_topbar, 0, 0);
+    lv_obj_set_style_radius(ui->m1_topbar, 0, 0);
+    lv_obj_set_style_pad_all(ui->m1_topbar, 0, 0);
+    lv_obj_set_style_shadow_width(ui->m1_topbar, 0, 0);
+    lv_obj_clear_flag(ui->m1_topbar, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* 可垂直滚动的一级菜单列表容器 */
-    ui->nav_list = lv_obj_create(ui->left_nav);
-    lv_obj_remove_style_all(ui->nav_list);
-    lv_obj_set_size(ui->nav_list, 88, 428);
-    lv_obj_set_flex_flow(ui->nav_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(ui->nav_list, 5, 0);
-    lv_obj_set_style_bg_opa(ui->nav_list, LV_OPA_TRANSP, 0);
-    lv_obj_add_flag(ui->nav_list, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(ui->nav_list, LV_DIR_VER);
-    lv_obj_clear_flag(ui->nav_list, LV_OBJ_FLAG_SCROLL_ELASTIC);
-    lv_obj_set_scrollbar_mode(ui->nav_list, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_width(ui->nav_list, 3, LV_PART_SCROLLBAR);
-    lv_obj_set_style_pad_right(ui->nav_list, 0, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(ui->nav_list, lv_color_hex(0xFFFFFF), LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(ui->nav_list, LV_OPA_60, LV_PART_SCROLLBAR);
-    lv_obj_set_style_radius(ui->nav_list, 2, LV_PART_SCROLLBAR);
+    lv_obj_t *top_sep = lv_obj_create(ui->m1_topbar);
+    lv_obj_set_pos(top_sep, 0, 55);
+    lv_obj_set_size(top_sep, ZVP_SCREEN_WIDTH, 1);
+    lv_obj_set_style_bg_color(top_sep, ZVP_COLOR_M1_DIVIDER, 0);
+    lv_obj_set_style_bg_opa(top_sep, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(top_sep, 0, 0);
+    lv_obj_clear_flag(top_sep, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 
-    static const char *nav_titles[ZVP_PAGE_COUNT] = {
-        ZVP_TR("快门音", "Sound", "Âm"),
-        ZVP_TR("比例", "Ratio", "Tỷ lệ"),
-        ZVP_TR("采样", "Sample", "Lấy mẫu"),
-        ZVP_TR("校色", "Color", "Màu"),
-        ZVP_TR("拨杆", "Lever", "Cần zoom"),
-#if ZVP_FEAT_CRAW
-        "cRAW",
-        ZVP_TR("外录", "Rec", "Ghi"),
-#endif
-#if ZVP_FEAT_SAFETY_SHUTTER
-        ZVP_TR("快门限", "Safety", "An toàn"),
-#endif
-#if ZVP_FEAT_FOCUS_BRACKET
-        ZVP_TR("对焦包", "FocusBrk", "Bù nét"),
-#endif
-        ZVP_TR("设置", "Setup", "Cài đặt")
-    };
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        lv_obj_t *btn = lv_button_create(ui->nav_list);
-        lv_obj_set_size(btn, 85, 48);
-        zvp_ui_style_mono_btn(btn);
-        lv_obj_set_style_pad_hor(btn, 2, 0);
-        lv_obj_set_style_pad_ver(btn, 4, 0);
-        lv_obj_add_event_cb(btn, on_nav_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
-        lv_obj_t *lbl = zvp_ui_make_label(btn, nav_titles[i], &zvp_font_zh20, ZVP_COLOR_WHITE);
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        lv_obj_t *tb = lv_button_create(ui->m1_topbar);
+        lv_obj_set_pos(tb, 14 + i * 102, 6);
+        lv_obj_set_size(tb, 100, 48);
+        lv_obj_set_style_bg_color(tb, ZVP_COLOR_BG_BLACK, 0);
+        lv_obj_set_style_bg_opa(tb, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_color(tb, ZVP_COLOR_M1_BTN_BG, LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(tb, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(tb, 0, 0);
+        lv_obj_set_style_radius(tb, 4, 0);
+        lv_obj_set_style_pad_all(tb, 0, 0);
+        lv_obj_set_style_shadow_width(tb, 0, 0);
+        lv_obj_clear_flag(tb, LV_OBJ_FLAG_SCROLLABLE);
+        zvp_ui_apply_focus_ring(tb);
+        lv_obj_add_event_cb(tb, on_tab_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+
+        lv_obj_t *lbl = zvp_ui_make_label(tb, k_tab_labels[i], &zvp_font_zh20, ZVP_COLOR_TEXT_SUB);
         lv_obj_center(lbl);
-        ui->nav_btns[i] = btn;
+
+        lv_obj_t *ind = lv_obj_create(tb);
+        lv_obj_set_pos(ind, 14, 45);
+        lv_obj_set_size(ind, 72, 3);
+        lv_obj_set_style_bg_color(ind, ZVP_COLOR_FOCUS_AMBER, 0);
+        lv_obj_set_style_bg_opa(ind, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(ind, 0, 0);
+        lv_obj_set_style_radius(ind, 0, 0);
+        lv_obj_clear_flag(ind, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(ind, LV_OBJ_FLAG_HIDDEN);
+
+        ui->tab_btns[i] = tb;
+        ui->tab_lbls[i] = lbl;
+        ui->tab_inds[i] = ind;
     }
 
-    ui->lbl_nav_hint = zvp_ui_make_label(ui->left_nav, ZVP_TR("C1 开/关", "C1 Menu", "Menu C1"), &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_width(ui->lbl_nav_hint, 88);
-    lv_obj_set_style_text_align(ui->lbl_nav_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(ui->lbl_nav_hint, 1, 0);
+    /* 右侧 [C1 ×] 关闭按钮（放大并内收避开边缘死区） */
+    ui->btn_close_pill = lv_button_create(ui->m1_topbar);
+    lv_obj_set_pos(ui->btn_close_pill, 532, 8);
+    lv_obj_set_size(ui->btn_close_pill, 94, 44);
+    zvp_ui_style_m1_mini_btn(ui->btn_close_pill, ZVP_UI_TONE_NEUTRAL);
+    lv_obj_add_event_cb(ui->btn_close_pill, on_close_pill_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *cl_lbl = zvp_ui_make_label(ui->btn_close_pill, "C1 ×", &zvp_font_zh18, ZVP_COLOR_WHITE);
+    lv_obj_center(cl_lbl);
 
-    /* 右侧二级操作区：非LUT页为 522x464，LUT页极限压窄至 108x418 留出右半屏透明取景 */
-    ui->right_panel = lv_obj_create(ui->scr);
-    lv_obj_set_pos(ui->right_panel, 110, 8);
-    lv_obj_set_size(ui->right_panel, 522, 464);
-    zvp_ui_style_glass_panel(ui->right_panel, 10);
-    lv_obj_set_style_pad_all(ui->right_panel, 10, 0);
-    lv_obj_set_scrollbar_mode(ui->right_panel, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_clear_flag(ui->right_panel, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(ui->right_panel, LV_OBJ_FLAG_CLICKABLE);
+    /* Bento / 子页主体区 (0, 56, 640, 372) */
+    ui->m1_body = lv_obj_create(ui->m1_shell);
+    lv_obj_set_pos(ui->m1_body, 0, 56);
+    lv_obj_set_size(ui->m1_body, ZVP_SCREEN_WIDTH, 372);
+    lv_obj_set_style_bg_opa(ui->m1_body, 0, 0);
+    lv_obj_set_style_border_width(ui->m1_body, 0, 0);
+    lv_obj_set_style_radius(ui->m1_body, 0, 0);
+    lv_obj_set_style_pad_all(ui->m1_body, 0, 0);
+    lv_obj_set_style_shadow_width(ui->m1_body, 0, 0);
+    lv_obj_set_scrollbar_mode(ui->m1_body, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(ui->m1_body, LV_OBJ_FLAG_SCROLLABLE);
 
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        lv_obj_t *p = lv_obj_create(ui->right_panel);
-        lv_obj_remove_style_all(p);
-        lv_obj_set_pos(p, 0, 0);
-        if (i == ZVP_PAGE_COLOR_CAL) {
-            lv_obj_set_size(p, 124, 452);
-        } else {
-            lv_obj_set_size(p, 502, 444);
-            lv_obj_set_style_pad_left(p, 36, 0);
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        lv_obj_t *pg = lv_obj_create(ui->m1_body);
+        lv_obj_set_pos(pg, 0, 0);
+        lv_obj_set_size(pg, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_style_bg_opa(pg, 0, 0);
+        lv_obj_set_style_border_width(pg, 0, 0);
+        lv_obj_set_style_pad_all(pg, 0, 0);
+        lv_obj_set_scrollbar_mode(pg, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_clear_flag(pg, LV_OBJ_FLAG_SCROLLABLE);
+        if (i != 0) {
+            lv_obj_add_flag(pg, LV_OBJ_FLAG_HIDDEN);
         }
-        lv_obj_clear_flag(p, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-        ui->pages[i] = p;
+        ui->pages[i] = pg;
     }
 
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        const zvp_ui_page_ops_t *ops = k_page_ops[i];
-        if (ops && ops->build && ui->pages[i]) {
-            ops->build(ui, ui->pages[i]);
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        if (k_page_ops[i]->build) {
+            k_page_ops[i]->build(ui, ui->pages[i]);
         }
     }
 
+    /* 独立透明层（透明工作台 / 运行态 HUD / Toast） */
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        if (k_page_ops[i]->build_layers) {
+            k_page_ops[i]->build_layers(ui, ui->scr);
+        }
+    }
+
+    /* 独立拍摄常驻浮窗 */
     zvp_ui_overlay_mini_build(ui, ui->scr);
-#if ZVP_FEAT_SAFETY_SHUTTER
-    zvp_ui_safety_toast_build(ui, ui->scr);
-#endif
     zvp_ui_overlay_palette_build(ui, ui->scr);
     zvp_ui_overlay_lut_drawer_build(ui, ui->scr);
+    zvp_ui_overlay_pb_focus_build(ui, ui->scr);
 
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        const zvp_ui_page_ops_t *ops = k_page_ops[i];
-        if (ops && ops->build_layers) {
-            ops->build_layers(ui, ui->scr);
-        }
-    }
-
+    ui->active_page = ZVP_PAGE_DISPLAY;
     ui->built = true;
-    zvp_ui_switch_page(ui, ZVP_PAGE_CUSTOM_SHUTTER);
-    zvp_ui_set_focus_obj(ui, ui->nav_btns[ZVP_PAGE_CUSTOM_SHUTTER]);
+    update_tab_visuals(ui);
+    zvp_ui_shell_focus_active_tab(ui);
     zvp_ui_refresh(ui);
+    zvp_ui_sync_overlay(ui);
 }
 
 void zvp_ui_switch_page(zvp_ui_t *ui, zvp_ui_page_t page)
@@ -184,151 +276,89 @@ void zvp_ui_switch_page(zvp_ui_t *ui, zvp_ui_page_t page)
     if (!ui || !ui->built || page >= ZVP_PAGE_COUNT) {
         return;
     }
-    zvp_runtime_t *rt = zvp_runtime_get();
-    ui->active_page = page;
-
-    if (ui->right_panel) {
-        if (page == ZVP_PAGE_COLOR_CAL) {
-            lv_obj_set_pos(ui->right_panel, 110, 8);
-            lv_obj_set_size(ui->right_panel, 136, 464);
-            lv_obj_set_style_pad_all(ui->right_panel, 6, 0);
-        } else {
-            lv_obj_set_pos(ui->right_panel, 110, 8);
-            lv_obj_set_size(ui->right_panel, 522, 464);
-            lv_obj_set_style_pad_all(ui->right_panel, 10, 0);
+    if (ui->active_page != page && ui->active_page < ZVP_PAGE_COUNT) {
+        const zvp_ui_page_ops_t *prev_ops = k_page_ops[ui->active_page];
+        zvp_runtime_t *rt = zvp_runtime_get();
+        if (prev_ops->on_leave) {
+            prev_ops->on_leave(ui, rt);
         }
     }
 
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        if (i == (int)page) {
-            lv_obj_add_state(ui->nav_btns[i], LV_STATE_CHECKED);
-            lv_obj_t *lbl = lv_obj_get_child(ui->nav_btns[i], 0);
-            if (lbl) lv_obj_set_style_text_color(lbl, ZVP_COLOR_BG_BLACK, 0);
+    ui->active_page = page;
+    zvp_ui_shell_set_submode(ui, false);
+    zvp_ui_set_workbench_active(ui, false);
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        if (!ui->pages[i]) {
+            continue;
+        }
+        if ((int)page == i) {
             lv_obj_clear_flag(ui->pages[i], LV_OBJ_FLAG_HIDDEN);
         } else {
-            lv_obj_clear_state(ui->nav_btns[i], LV_STATE_CHECKED);
-            lv_obj_t *lbl = lv_obj_get_child(ui->nav_btns[i], 0);
-            if (lbl) lv_obj_set_style_text_color(lbl, ZVP_COLOR_WHITE, 0);
             lv_obj_add_flag(ui->pages[i], LV_OBJ_FLAG_HIDDEN);
         }
     }
-
-    const zvp_ui_page_ops_t *ops = page_ops_at(page);
-    if (ops && ops->on_enter) {
-        ops->on_enter(ui, rt);
-    }
-
-    zvp_ui_sync_overlay(ui);
-}
-
-bool zvp_ui_handle_nav_key(zvp_ui_t *ui, uint32_t act_mask)
-{
-    zvp_runtime_t *rt = zvp_runtime_get();
-    if (!ui || !ui->built || !rt) {
-        return false;
-    }
-
-    if (rt->input.lut_drawer_open && !rt->input.menu_visible) {
-        return zvp_ui_overlay_lut_drawer_on_key(ui, rt, act_mask);
-    }
-
-    const zvp_ui_page_ops_t *active_ops = page_ops_at(ui->active_page);
-
-    /* 0. 优先由当前页面的模态/浮层（如 LUT 微调条、拨杆下拉框、采样二级弹窗）拦截按键 */
-    if (active_ops && active_ops->handle_modal_key &&
-        active_ops->handle_modal_key(ui, rt, act_mask)) {
-        return true;
-    }
-
-    lv_obj_t *cur = ui->focused_obj;
-    if (!cur) {
-        cur = ui->nav_btns[ui->active_page];
-        zvp_ui_set_focus_obj(ui, cur);
-    }
-
-    /* 1. 焦点位于左侧一级菜单栏 */
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        if (cur == ui->nav_btns[i]) {
-            if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
-                int next = (i + ZVP_PAGE_COUNT - 1) % ZVP_PAGE_COUNT;
-                zvp_ui_switch_page(ui, (zvp_ui_page_t)next);
-                zvp_ui_set_focus_obj(ui, ui->nav_btns[next]);
-                return true;
-            }
-            if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
-                int next = (i + 1) % ZVP_PAGE_COUNT;
-                zvp_ui_switch_page(ui, (zvp_ui_page_t)next);
-                zvp_ui_set_focus_obj(ui, ui->nav_btns[next]);
-                return true;
-            }
-            if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_NAV_ENTER)) {
-                zvp_ui_switch_page(ui, (zvp_ui_page_t)i);
-                const zvp_ui_page_ops_t *dst_ops = page_ops_at((zvp_ui_page_t)i);
-                if (dst_ops && dst_ops->get_initial_focus) {
-                    lv_obj_t *first = dst_ops->get_initial_focus(ui, rt);
-                    if (first) {
-                        zvp_ui_set_focus_obj(ui, first);
-                    }
-                }
-                return true;
-            }
-            return true;
-        }
-    }
-
-    /* 2. 分发到当前激活二级页面处理 */
-    if (active_ops && active_ops->on_key) {
-        return active_ops->on_key(ui, rt, act_mask);
-    }
-    return false;
+    update_tab_visuals(ui);
+    zvp_ui_refresh(ui);
 }
 
 void zvp_ui_refresh(zvp_ui_t *ui)
 {
+    if (!ui || !ui->built) {
+        return;
+    }
     zvp_runtime_t *rt = zvp_runtime_get();
-    if (!ui || !ui->built || !rt) {
+    if (!rt) {
         return;
     }
 
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        const zvp_ui_page_ops_t *ops = k_page_ops[i];
-        if (ops && ops->refresh) {
-            ops->refresh(ui, rt);
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        if (k_page_ops[i]->refresh) {
+            k_page_ops[i]->refresh(ui, rt);
         }
     }
-
     zvp_ui_overlay_mini_refresh(ui, rt);
     zvp_ui_overlay_palette_refresh(ui, rt);
-    if (rt->input.lut_drawer_open) {
-        zvp_ui_overlay_lut_drawer_refresh(ui, rt);
-    }
+    zvp_ui_overlay_lut_drawer_refresh(ui, rt);
+    zvp_ui_sync_overlay(ui);
 }
 
 void zvp_ui_sync_overlay(zvp_ui_t *ui)
 {
+    if (!ui) {
+        return;
+    }
     zvp_runtime_t *rt = zvp_runtime_get();
-    if (!ui || !rt) {
+    if (!rt) {
         return;
     }
 
-    bool show_menu = rt->input.menu_visible && !rt->input.lut_drawer_open;
-    bool show_drawer = rt->input.lut_drawer_open && !rt->input.menu_visible;
-    rt->input.palette_active = rt->palette.enabled;
-    bool show_mini = (!show_menu && !show_drawer) && rt->mini_widget_enabled;
-    bool show_pal = (!show_menu && !show_drawer) && rt->palette.enabled;
-    bool show_pal_picker = zvp_ui_overlay_palette_picker_open(show_pal);
-    bool show_aspect = zvp_aspect_should_display(&rt->aspect, show_menu || show_drawer);
-#if ZVP_FEAT_SAFETY_SHUTTER
-    bool show_safety_toast = (!show_menu && !show_drawer) && (rt->safety_toast_until_ms != 0u);
-#else
-    bool show_safety_toast = false;
-#endif
-    int pbf_x = 0, pbf_y = 0, pbf_w = 0, pbf_h = 0;
-    bool show_pb_focus = (!show_menu && !show_drawer) &&
-                         zvp_pb_focus_screen_rect(&pbf_x, &pbf_y, &pbf_w, &pbf_h);
-    bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_aspect ||
-                        show_safety_toast || show_pb_focus;
+    bool show_menu = rt->input.menu_visible;
+    bool drawer_open = rt->input.lut_drawer_open;
+    bool show_drawer = (!show_menu && drawer_open);
 
+    int pb_x = 0, pb_y = 0, pb_w = 0, pb_h = 0;
+    bool show_pb_focus = (!show_menu && !show_drawer) &&
+                         zvp_pb_focus_screen_rect(&pb_x, &pb_y, &pb_w, &pb_h);
+    bool pb_open = show_pb_focus || rt->aspect.hw.camera_in_playback || rt->input.playback_active;
+
+    bool show_mini = (!show_menu && !show_drawer && !pb_open && rt->mini_widget_enabled);
+    bool show_pal = (!show_menu && !show_drawer && !pb_open && rt->palette.enabled);
+    bool show_pal_picker = zvp_ui_overlay_palette_picker_open(show_pal);
+    bool show_toast = false;
+    bool show_fb_hud = false;
+
+#if ZVP_FEAT_SAFETY_SHUTTER
+    show_toast = (!show_menu && !show_drawer && rt->safety_toast_until_ms != 0u);
+#endif
+#if ZVP_FEAT_FOCUS_BRACKET
+    show_fb_hud = (!show_menu && !show_drawer && !pb_open && zvp_fb_is_running(&rt->fb));
+#endif
+
+    bool show_aspect = zvp_aspect_should_display(&rt->aspect,
+                                                 (show_menu && !ui->workbench_mode) || show_drawer);
+
+    bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_pal_picker ||
+                        show_aspect || show_toast || show_pb_focus || show_fb_hud;
     static bool s_was_overlay = false;
 
     if (need_overlay) {
@@ -338,91 +368,76 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             }
             if (rt->lvgl.initialized && !ui->built) {
                 if (show_menu || show_drawer || show_mini || show_pal ||
-                    show_aspect || show_safety_toast) {
+                    show_aspect || show_toast || show_fb_hud) {
                     zvp_ui_build(ui);
                 } else {
-                    /* 仅回放对焦框：不构建整页 UI，避免回放时触发音量扫描等副作用 */
                     zvp_ui_overlay_pb_focus_build(ui, lv_screen_active());
                 }
             }
-        }
-        if (ui->built) {
-            if (show_menu) {
-                lv_obj_clear_flag(ui->left_nav, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_clear_flag(ui->right_panel, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                lv_obj_add_flag(ui->left_nav, LV_OBJ_FLAG_HIDDEN);
-                lv_obj_add_flag(ui->right_panel, LV_OBJ_FLAG_HIDDEN);
-            }
-            for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-                const zvp_ui_page_ops_t *ops = k_page_ops[i];
-                if (ops && ops->sync_overlay) {
-                    ops->sync_overlay(ui, rt, show_menu, ui->active_page == (zvp_ui_page_t)i);
+            if (ui->built) {
+                if (ui->m1_shell) {
+                    if (show_menu && !ui->workbench_mode) {
+                        lv_obj_clear_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
+                    } else {
+                        lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
+                    }
                 }
+                zvp_ui_overlay_mini_sync(ui, show_mini);
+                zvp_ui_overlay_palette_sync(ui, show_pal, show_pal_picker);
+                zvp_ui_overlay_lut_drawer_sync(ui, rt, show_drawer);
+                zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
+                for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+                    if (k_page_ops[i]->sync_overlay) {
+                        k_page_ops[i]->sync_overlay(ui, rt);
+                    }
+                }
+                if (!s_was_overlay && ui->scr) {
+                    lv_obj_invalidate(ui->scr);
+                }
+            } else {
+                zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
             }
-            zvp_ui_overlay_mini_sync(ui, show_mini);
-            zvp_ui_overlay_palette_sync(ui, show_pal, show_pal_picker);
-            zvp_ui_overlay_aspect_sync(ui, rt, show_aspect);
-            zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pbf_x, pbf_y, pbf_w, pbf_h);
-            zvp_ui_overlay_lut_drawer_sync(ui, rt, show_drawer);
-#if ZVP_FEAT_SAFETY_SHUTTER
-            zvp_ui_show_safety_toast(ui, rt);
-#endif
-            zvp_ui_refresh(ui);
-#if ZVP_FEAT_SAFETY_SHUTTER
-            if (!s_was_overlay && ui->active_page == ZVP_PAGE_SAFETY_SHUTTER &&
-                ui->pages[ZVP_PAGE_SAFETY_SHUTTER]) {
-                lv_obj_update_layout(ui->pages[ZVP_PAGE_SAFETY_SHUTTER]);
-                lv_obj_scroll_to_y(ui->pages[ZVP_PAGE_SAFETY_SHUTTER], 60, LV_ANIM_OFF);
-            }
-#endif
-            if (!s_was_overlay && ui->scr) {
-                lv_obj_invalidate(ui->scr);
-            }
-        } else {
-            /* 未构建整页 UI 时只同步回放对焦框 */
-            zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pbf_x, pbf_y, pbf_w, pbf_h);
         }
-        zvp_input_set_mini_widget(&rt->input,
-                                  show_mini,
-                                  ZVP_MINI_WIDGET_X,
-                                  ZVP_MINI_WIDGET_Y,
-                                  ZVP_MINI_WIDGET_W,
-                                  ZVP_MINI_WIDGET_H);
+        zvp_input_set_mini_widget(&rt->input, show_mini,
+                                  ZVP_MINI_WIDGET_X, ZVP_MINI_WIDGET_Y,
+                                  ZVP_MINI_WIDGET_W, ZVP_MINI_WIDGET_H);
         zvp_input_set_extra_float(&rt->input, 0u, show_pal,
-                                  ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y, ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
+                                  ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y,
+                                  ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
         zvp_input_set_extra_float(&rt->input, 1u, show_pal_picker,
-                                  ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y, ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
+                                  ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y,
+                                  ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
+        zvp_input_set_extra_float(&rt->input, 2u, show_fb_hud,
+                                  ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
+                                  ZVP_FB_HUD_W, ZVP_FB_HUD_H);
         zvp_bridge_set_overlay_visible(&rt->bridge, true);
         s_was_overlay = true;
     } else {
-        zvp_input_set_mini_widget(&rt->input,
-                                  false,
-                                  ZVP_MINI_WIDGET_X,
-                                  ZVP_MINI_WIDGET_Y,
-                                  ZVP_MINI_WIDGET_W,
-                                  ZVP_MINI_WIDGET_H);
+        zvp_input_set_mini_widget(&rt->input, false,
+                                  ZVP_MINI_WIDGET_X, ZVP_MINI_WIDGET_Y,
+                                  ZVP_MINI_WIDGET_W, ZVP_MINI_WIDGET_H);
         zvp_input_set_extra_float(&rt->input, 0u, false,
-                                  ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y, ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
+                                  ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y,
+                                  ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
         zvp_input_set_extra_float(&rt->input, 1u, false,
-                                  ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y, ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
+                                  ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y,
+                                  ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
+        zvp_input_set_extra_float(&rt->input, 2u, false,
+                                  ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
+                                  ZVP_FB_HUD_W, ZVP_FB_HUD_H);
         if (ui->built) {
-            lv_obj_add_flag(ui->left_nav, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(ui->right_panel, LV_OBJ_FLAG_HIDDEN);
-            for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-                const zvp_ui_page_ops_t *ops = k_page_ops[i];
-                if (ops && ops->sync_overlay) {
-                    ops->sync_overlay(ui, rt, false, false);
-                }
+            if (ui->m1_shell) {
+                lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
             }
             zvp_ui_overlay_mini_sync(ui, false);
             zvp_ui_overlay_palette_sync(ui, false, false);
             zvp_ui_overlay_lut_drawer_sync(ui, rt, false);
             zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
-#if ZVP_FEAT_SAFETY_SHUTTER
-            zvp_ui_safety_toast_hide(ui);
-#endif
-            zvp_ui_overlay_aspect_sync(ui, rt, false);
+            for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+                if (k_page_ops[i]->sync_overlay) {
+                    k_page_ops[i]->sync_overlay(ui, rt);
+                }
+            }
         } else {
             zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
         }
@@ -436,18 +451,151 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 
 void zvp_ui_set_visible(zvp_ui_t *ui, bool visible)
 {
-    (void)visible;
+    if (!ui) {
+        return;
+    }
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!visible && ui->built) {
+        if (ui->active_page < ZVP_PAGE_COUNT && k_page_ops[ui->active_page]->on_leave) {
+            k_page_ops[ui->active_page]->on_leave(ui, rt);
+        }
+        ui->workbench_mode = false;
+        zvp_ui_shell_set_submode(ui, false);
+        if (rt && rt->lvgl.initialized && rt->lvgl.indev_touch) {
+            lv_indev_reset(rt->lvgl.indev_touch, NULL);
+        }
+    }
+
     zvp_ui_sync_overlay(ui);
+
+    if (visible && ui->built) {
+        zvp_ui_refresh(ui);
+        if (!ui->workbench_mode) {
+            if (s_submode && ui->active_page < ZVP_PAGE_COUNT &&
+                k_page_ops[ui->active_page]->get_initial_focus) {
+                lv_obj_t *ini = k_page_ops[ui->active_page]->get_initial_focus();
+                if (ini) {
+                    zvp_ui_set_focus_obj(ui, ini);
+                }
+            } else {
+                zvp_ui_shell_focus_active_tab(ui);
+            }
+        }
+    }
+}
+
+bool zvp_ui_handle_nav_key(zvp_ui_t *ui, uint32_t act_mask)
+{
+    if (!ui || !ui->built) {
+        return false;
+    }
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) {
+        return false;
+    }
+
+#if ZVP_FEAT_FOCUS_BRACKET
+    if (!rt->input.menu_visible && !rt->input.lut_drawer_open &&
+        rt->input.extra_floats[2].visible && (act_mask & ZVP_ACT_NAV_ENTER)) {
+        return zvp_ui_fb_hud_on_key(ui, rt, act_mask);
+    }
+#endif
+
+    if (rt->input.lut_drawer_open) {
+        return zvp_ui_overlay_lut_drawer_on_key(ui, rt, act_mask);
+    }
+    if (!rt->input.menu_visible) {
+        return false;
+    }
+
+    const zvp_ui_page_ops_t *cur_ops = (ui->active_page < ZVP_PAGE_COUNT)
+                                           ? k_page_ops[ui->active_page]
+                                           : NULL;
+    if (cur_ops && cur_ops->handle_modal_key &&
+        cur_ops->handle_modal_key(ui, rt, act_mask)) {
+        return true;
+    }
+
+    lv_obj_t *cur_focus = ui->focused_obj;
+
+    /* 顶栏 5 分类标签 + [C1 ×] 焦点路由（仅在非子页非工作台模式下有效） */
+    if (!s_submode && !ui->workbench_mode) {
+        int top_idx = -1;
+        for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+            if (cur_focus == ui->tab_btns[i]) {
+                top_idx = i;
+                break;
+            }
+        }
+        if (cur_focus == ui->btn_close_pill) {
+            top_idx = (int)ZVP_PAGE_COUNT;
+        }
+
+        if (top_idx >= 0) {
+            /* 实体方向键与拨轮仅在 5 个主分类标签 0..4 间无缝循环，跳过右上 [C1 ×] */
+            if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) {
+                int nxt = (top_idx < (int)ZVP_PAGE_COUNT)
+                              ? ((top_idx - 1 + (int)ZVP_PAGE_COUNT) % (int)ZVP_PAGE_COUNT)
+                              : (int)ui->active_page;
+                zvp_ui_switch_page(ui, (zvp_ui_page_t)nxt);
+                zvp_ui_set_focus_obj(ui, ui->tab_btns[nxt]);
+                return true;
+            }
+            if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) {
+                int nxt = (top_idx < (int)ZVP_PAGE_COUNT)
+                              ? ((top_idx + 1) % (int)ZVP_PAGE_COUNT)
+                              : (int)ui->active_page;
+                zvp_ui_switch_page(ui, (zvp_ui_page_t)nxt);
+                zvp_ui_set_focus_obj(ui, ui->tab_btns[nxt]);
+                return true;
+            }
+            if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_NAV_ENTER)) {
+                if (top_idx == (int)ZVP_PAGE_COUNT && (act_mask & ZVP_ACT_NAV_ENTER)) {
+                    rt->input.menu_visible = false;
+                    zvp_runtime_handle_action_mask(ZVP_ACT_CLOSE_MENU);
+                    return true;
+                }
+                if (cur_ops && cur_ops->get_initial_focus) {
+                    lv_obj_t *ini = cur_ops->get_initial_focus();
+                    if (ini) {
+                        zvp_ui_set_focus_obj(ui, ini);
+                    }
+                }
+                return true;
+            }
+            if (act_mask & ZVP_ACT_NAV_UP) {
+                return true;
+            }
+        }
+    }
+
+    if (cur_ops && cur_ops->on_key && cur_ops->on_key(ui, rt, act_mask)) {
+        return true;
+    }
+
+    return false;
 }
 
 void zvp_ui_reset_state(zvp_ui_t *ui)
 {
-    for (int i = 0; i < ZVP_PAGE_COUNT; ++i) {
-        const zvp_ui_page_ops_t *ops = k_page_ops[i];
-        if (ops && ops->reset_state) {
-            ops->reset_state(ui);
+    s_submode = false;
+    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
+        if (k_page_ops[i]->reset_state) {
+            k_page_ops[i]->reset_state();
         }
     }
     zvp_ui_overlay_palette_reset_state();
     zvp_ui_overlay_lut_drawer_reset_state();
+#if ZVP_FEAT_FOCUS_BRACKET
+    zvp_ui_fb_reset_state();
+#endif
+    zvp_ui_aspect_workbench_reset_state();
+    if (ui) {
+        ui->workbench_mode = false;
+        ui->active_page = ZVP_PAGE_DISPLAY;
+        if (ui->built) {
+            zvp_ui_switch_page(ui, ZVP_PAGE_DISPLAY);
+            zvp_ui_shell_focus_active_tab(ui);
+        }
+    }
 }
