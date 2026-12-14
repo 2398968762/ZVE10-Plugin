@@ -2307,6 +2307,155 @@ static void test_menu_touch_logic(void)
     assert(!zvp_menu_touch_is_fn_grid_state(3u));
 }
 
+/* 回放图层栈顶层活跃视图判定。
+ * roles 与 ViewManager.layers_arr 同序：索引 0 = 最底层，count-1 = 最顶层。
+ *
+ * 真机 bug 现场：删除一张图 → ViewDeleteThis4Single 确认框关闭后，它的图层槽位
+ * 仍留在 layers_arr 顶层但 `[view+4] == 0`（非激活）。旧实现「遇到第一个非空
+ * wrap 就判否」被这个残留槽位永久挡住，对焦框再也不回来，必须退出重进回放。 */
+static void test_menu_touch_top_layer(void)
+{
+    const uint8_t SKIP = (uint8_t)ZVP_MTF_LAYER_SKIP;
+    const uint8_t TGT  = (uint8_t)ZVP_MTF_LAYER_TARGET;
+    const uint8_t ACT  = (uint8_t)ZVP_MTF_LAYER_ACTIVE;
+
+    /* 1. 底层为单图预览、上层全是空槽位 → 目标就是最顶层活跃视图 */
+    {
+        const uint8_t r[] = { SKIP, TGT, SKIP };
+        assert(zvp_mtf_resolve_top_layer(r, 3) == ZVP_MTF_LAYER_TARGET);
+    }
+
+    /* 2. 只有一层且就是目标 */
+    {
+        const uint8_t r[] = { TGT };
+        assert(zvp_mtf_resolve_top_layer(r, 1) == ZVP_MTF_LAYER_TARGET);
+    }
+
+    /* 3. 删图后的现场：顶层残留一个已关闭视图（st=0），必须跳过 → 仍显示 */
+    {
+        const uint8_t r[] = { SKIP, TGT, SKIP, SKIP };
+        assert(zvp_mtf_resolve_top_layer(r, 4) == ZVP_MTF_LAYER_TARGET);
+    }
+    /* 连续两个残留层也要能穿透（确认框 + Caution 叠加过的情况） */
+    {
+        const uint8_t r[] = { TGT, SKIP, SKIP, SKIP, SKIP };
+        assert(zvp_mtf_resolve_top_layer(r, 5) == ZVP_MTF_LAYER_TARGET);
+    }
+
+    /* 4. 高层有活跃的放大 / 删除确认框 / 菜单 / 九宫格 → 必须隐藏 */
+    {
+        const uint8_t r[] = { SKIP, TGT, ACT };
+        assert(zvp_mtf_resolve_top_layer(r, 3) == ZVP_MTF_LAYER_ACTIVE);
+    }
+    /* 活跃层在中间、上面还压着残留层：结论仍然是隐藏（残留层不改变判定） */
+    {
+        const uint8_t r[] = { TGT, ACT, SKIP, SKIP };
+        assert(zvp_mtf_resolve_top_layer(r, 4) == ZVP_MTF_LAYER_ACTIVE);
+    }
+    /* 两个活跃层：取最上面那个（同为 ACTIVE，语义一致） */
+    {
+        const uint8_t r[] = { TGT, ACT, ACT };
+        assert(zvp_mtf_resolve_top_layer(r, 3) == ZVP_MTF_LAYER_ACTIVE);
+    }
+
+    /* 5. 目标层在活跃层上方（放大退出后残留的放大层在下、预览在上）→ 显示 */
+    {
+        const uint8_t r[] = { ACT, TGT, SKIP };
+        assert(zvp_mtf_resolve_top_layer(r, 3) == ZVP_MTF_LAYER_TARGET);
+    }
+
+    /* 6. 整栈没有活跃层 / 目标不在栈里 → SKIP（Fail-Closed） */
+    {
+        const uint8_t r[] = { SKIP, SKIP, SKIP };
+        assert(zvp_mtf_resolve_top_layer(r, 3) == ZVP_MTF_LAYER_SKIP);
+    }
+    {
+        const uint8_t r[] = { SKIP, ACT, SKIP };   /* ACT 下面没有目标 */
+        assert(zvp_mtf_resolve_top_layer(r, 3) == ZVP_MTF_LAYER_ACTIVE);
+    }
+
+    /* 7. 边界：空指针 / 非正 count 一律 SKIP，不得越界读 */
+    assert(zvp_mtf_resolve_top_layer(NULL, 4) == ZVP_MTF_LAYER_SKIP);
+    assert(zvp_mtf_resolve_top_layer(NULL, 0) == ZVP_MTF_LAYER_SKIP);
+    {
+        const uint8_t r[] = { TGT };
+        assert(zvp_mtf_resolve_top_layer(r, 0) == ZVP_MTF_LAYER_SKIP);
+        assert(zvp_mtf_resolve_top_layer(r, -1) == ZVP_MTF_LAYER_SKIP);
+    }
+}
+
+/* 回放单图预览可见性（zvp_mtf_pb_preview_visible）。
+ *
+ * 真机 bug 现场（第七轮日志实证）：删除一张图后，ViewSinglePb 被相机重新挂进
+ * 上层容器视图——layer[1] 的 cur_idx 变成 -1，pb 槽位仍在 entries[14] 且虚表
+ * 不变（0x177178a8），wrap 与 st 重建（st 由 1 变 5）。于是
+ * get_topmost_pb_view() 扫完 layers_arr 直接 NOTFOUND 返回 0，
+ * 「最顶层活跃视图必须是 pb」这条判据永远不成立 → 对焦框永久消失。
+ *
+ * 修法：判据 A（在栈上）保持原样；判据 B（不在栈上）回退原厂状态。
+ * 这里的用例把两条分支的边界全部钉死，尤其确认回退不会把框画到
+ * 九宫格索引 / 放大 / 菜单 / 确认框上面，也不会在符号缺失时误开。 */
+static void test_menu_touch_pb_visible(void)
+{
+    const zvp_mtf_pb_miss_t NONE     = ZVP_MTF_PB_MISS_NONE;
+    const zvp_mtf_pb_miss_t BADVM    = ZVP_MTF_PB_MISS_BADVM;
+    const zvp_mtf_pb_miss_t SETMENU  = ZVP_MTF_PB_MISS_SETMENU;
+    const zvp_mtf_pb_miss_t ZOOM     = ZVP_MTF_PB_MISS_ZOOM;
+    const zvp_mtf_pb_miss_t NOTFOUND = ZVP_MTF_PB_MISS_NOTFOUND;
+
+    /* ---- 判据 A：视图还在图层栈上，只认「最顶层活跃视图就是它」 ---- */
+    /* 正常单图预览（健康基线 pb_ok）：不管原厂符号是否解析都要显示 */
+    assert(zvp_mtf_pb_preview_visible(true, true, NONE, 16, false, false, true));
+    assert(zvp_mtf_pb_preview_visible(true, true, NONE, -1, false, false, false));
+    /* 上方压着活跃的放大 / 菜单 / 九宫格 / 确认框 → 隐藏 */
+    assert(!zvp_mtf_pb_preview_visible(true, false, NONE, 16, false, false, true));
+    /* 判据 A 不受 miss 取值影响（hit 非 0 时 miss 必为 NONE，这里只是加固） */
+    assert(zvp_mtf_pb_preview_visible(true, true, NOTFOUND, 16, false, false, true));
+
+    /* ---- 判据 B：不在栈上（删图后视图被容器重挂） ---- */
+    /* 删图自动切到下一张：pbBase=16、菜单/确认框关、回放中 → 立刻恢复 */
+    assert(zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 16, false, false, true));
+    /* 取消删除后同理（状态与上面完全一致，确认框关闭即恢复） */
+    assert(zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 16, false, false, true));
+
+    /* 退出回放（取景/其它模式）：pbBase 可能滞后一帧，必须隐藏 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 16, false, false, false));
+    /* 原生菜单打开 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 16, true, false, true));
+    /* 删除确认框（Caution）弹出 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 16, false, true, true));
+
+    /* 九宫格索引 / 其它回放基底：原厂明确报 0x20 或其它值 → 隐藏 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 0x20, false, false, true));
+    assert(!zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 0x00, false, false, true));
+    assert(!zvp_mtf_pb_preview_visible(false, false, NOTFOUND, 0x11, false, false, true));
+    /* 符号未解析（-1）→ Fail-Closed，绝不靠猜 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, NOTFOUND, -1, false, false, true));
+
+    /* 被活跃的放大 / 原生菜单明确挡下：原因码不是 NOTFOUND，回退不成立 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, ZOOM, 16, false, false, true));
+    assert(!zvp_mtf_pb_preview_visible(false, false, SETMENU, 16, false, false, true));
+    /* ViewManager 结构异常：连图层都读不到，一律隐藏 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, BADVM, 16, false, false, true));
+    /* 不可能态（不在栈上却又没有 miss 原因）：按 Fail-Closed 处理 */
+    assert(!zvp_mtf_pb_preview_visible(false, false, NONE, 16, false, false, true));
+
+    /* ---- 判据 B 的全真值表：任一原厂条件不满足都必须隐藏 ---- */
+    for (int pb_base = -1; pb_base <= 0x21; ++pb_base) {
+        for (int menu = 0; menu <= 1; ++menu) {
+            for (int caution = 0; caution <= 1; ++caution) {
+                for (int open = 0; open <= 1; ++open) {
+                    bool expect = (pb_base == ZVP_MTF_PB_BASE_SINGLE) &&
+                                  !menu && !caution && open;
+                    bool got = zvp_mtf_pb_preview_visible(false, false, NOTFOUND, pb_base,
+                                                          menu != 0, caution != 0, open != 0);
+                    assert(got == expect);
+                }
+            }
+        }
+    }
+}
+
 #include "zvp_color_cal.h"
 
 static uint8_t g_mock_vph_ram[0x1000];
@@ -7563,6 +7712,8 @@ int main(void)
     test_lut_p0_color_engine_upgrades();
     test_lut_p1_orthogonality_and_adaptive_dyn_coef();
     test_menu_touch_logic();
+    test_menu_touch_top_layer();
+    test_menu_touch_pb_visible();
     test_color_cal_logic();
     test_color_cal_source_templates();
     test_color_cal_multi_brightness();
