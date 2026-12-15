@@ -5388,8 +5388,12 @@ static void test_safety_shutter_logic(void)
     for (size_t i = 0u; i < 32u; i++) {
         assert(g_mock_safety.still_stat_buf[i] == 0u);
     }
-    /* 验证 Still Stub (+0x000) 第 2 条指令为 mov r4, r1 (0x0C 0x46) 与末尾 magic 字 */
+    /* 验证 Still Stub (+0x000) 第 2 条指令 mov r4, r1 (0x0C 0x46)、[EC_ctx+0x2e0] 门控指令与末尾 magic 字 */
+    assert(sizeof(zvp_safety_shm_t) == 32u && sizeof(zvp_safety_still_stat_t) == 32u);
     assert(g_mock_safety.code_buf[0x002u] == 0x0Cu && g_mock_safety.code_buf[0x003u] == 0x46u);
+    assert(g_mock_safety.code_buf[0x016u] == 0xD4u && g_mock_safety.code_buf[0x017u] == 0xF8u &&
+           g_mock_safety.code_buf[0x018u] == 0xE0u && g_mock_safety.code_buf[0x019u] == 0x32u); /* ldr.w r3, [r4, #0x2e0] */
+    assert(g_mock_safety.code_buf[0x026u] == 0x10u && g_mock_safety.code_buf[0x027u] == 0xD9u); /* bls skip_override */
     assert(g_mock_safety.code_buf[124u] == 0x53u && g_mock_safety.code_buf[125u] == 0x53u &&
            g_mock_safety.code_buf[126u] == 0x56u && g_mock_safety.code_buf[127u] == 0x5Au);
     assert(g_mock_safety.code_buf[128u] == 0u);
@@ -5445,13 +5449,14 @@ static void test_safety_shutter_logic(void)
         sstat.last_orig_tv = 0x1600u;
         sstat.last_out_tv  = 0x1C00u;
         sstat.last_r0      = 2u;
-        sstat.last_r1      = 0u;
+        sstat.last_r1      = 2u; /* ZV-E10 P/A 拍照态 SET_SHUT_DRIVE_MODE 常为 2，不再阻断覆写 */
+        sstat.last_mode    = 0u; /* EC_ctx+0x2e0 = 0 (拍照) */
         memcpy(g_mock_safety.still_stat_buf, &sstat, sizeof(sstat));
 
         uint32_t logs_before = g_mock_safety.log_calls;
         (void)zvp_safety_poll_lens(&ctx);
         assert(ctx.still_stat_seen && ctx.last_still_hits == 7u &&
-               ctx.last_still_r0 == 2u && ctx.last_still_r1 == 0u &&
+               ctx.last_still_r0 == 2u && ctx.last_still_r1 == 2u && ctx.last_still_mode == 0u &&
                ctx.last_still_orig_tv == 0x1600u && ctx.last_still_out_tv == 0x1C00u);
         assert(g_mock_safety.log_calls == logs_before + 1u);
 
@@ -5462,13 +5467,13 @@ static void test_safety_shutter_logic(void)
         assert(ctx.last_still_hits == 25u);
         assert(g_mock_safety.log_calls == logs_before + 1u);
 
-        /* r1 切换为 2 (视频模式下仍保留原厂透传) -> 字段变化，输出 1 条 still 日志 */
+        /* mode 切换为 1 (视频模式下原厂透传) -> 字段变化，输出 1 条 still 日志 */
         sstat.still_hits   = 30u;
-        sstat.last_r1      = 2u;
+        sstat.last_mode    = 1u;
         sstat.last_out_tv  = 0x1600u;
         memcpy(g_mock_safety.still_stat_buf, &sstat, sizeof(sstat));
         (void)zvp_safety_poll_lens(&ctx);
-        assert(ctx.last_still_r1 == 2u && ctx.last_still_out_tv == 0x1600u);
+        assert(ctx.last_still_mode == 1u && ctx.last_still_out_tv == 0x1600u);
         assert(g_mock_safety.log_calls == logs_before + 2u);
 
         /* hits 先清 0 再变非 0（0->非0）应再次输出日志 */

@@ -20,7 +20,8 @@ extern "C" {
  *   2. 拍照 A/P/Auto 档 - 精细自定义与多档快捷切换：
  *      - 绕过原厂菜单仅整档限制与 1/500s 上限，支持精细速度至 1/4000s
  *      - 4 档 preset 循环一键切换 (关闭 / 焦距联动 / 稳拍档 / 抓拍档)
- *      - Still Stub (0x6472B000) 仅在拍照模式 ([EC_ctx,#0x744]!=2) 生效，视频模式直接透传原厂
+ *      - Still Stub (0x6472B000) 依据固件 0x63e18dfc 逻辑判别拍摄/视频：仅在非视频路径
+ *        (([EC_ctx,#0x2e0]-1) > 2u，即 mode==0 拍照或 mode==4 放行；1..3 为视频/S&Q 直接透传) 且 STILL_ACT 置位时生效
  * ========================================================================== */
 
 #define ZVP_SAFETY_AVCAM_PA_BASE      0x035C6000u
@@ -68,9 +69,10 @@ typedef struct zvp_safety_still_stat {
     uint32_t still_hits;   /* +0x00: Still Stub 执行计数 */
     uint16_t last_orig_tv; /* +0x04: 原厂 0x63BD3FDD 写入的 EC_ctx+0x50a */
     uint16_t last_out_tv;  /* +0x06: Stub 最终保留的 EC_ctx+0x50a */
-    uint8_t  last_r0;      /* +0x08: (uint8)[EC_ctx+0x37c] 曝光模式 (3=S, 4=M) */
-    uint8_t  last_r1;      /* +0x09: (uint8)[EC_ctx+0x744] AE 路径大类 (2=视频) */
-    uint16_t pad;          /* +0x0A */
+    uint8_t  last_r0;      /* +0x08: (uint8)[EC_ctx+0x37c] (FW SET_STROBE_MODE，非 P/A/S/M) */
+    uint8_t  last_r1;      /* +0x09: (uint8)[EC_ctx+0x744] (FW SET_SHUT_DRIVE_MODE，ZV-E10 P/A 常为 2) */
+    uint8_t  last_mode;    /* +0x0A: (uint8)[EC_ctx+0x2e0] (Still=0/4, Movie/S&Q=1..3, 0x63e18dfc) */
+    uint8_t  pad;          /* +0x0B */
     uint32_t reserved[5];  /* +0x0C..0x1F */
 } zvp_safety_still_stat_t;
 
@@ -135,6 +137,7 @@ typedef struct zvp_safety_shutter_ctx {
     uint32_t last_still_hits;
     uint8_t  last_still_r0;
     uint8_t  last_still_r1;
+    uint8_t  last_still_mode;
     uint16_t last_still_orig_tv;
     uint16_t last_still_out_tv;
     uint32_t last_still_log_flags;

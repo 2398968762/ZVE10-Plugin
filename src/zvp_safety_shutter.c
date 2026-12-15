@@ -62,18 +62,37 @@ static const uint16_t k_mult_x100_table[] = {
 #define ZVP_SAFETY_DEFAULT_MULT_IDX 2u /* 标准 1.0x */
 
 /* 经 arm-linux-gnueabi-as -mcpu=cortex-a5 -mthumb 编译并由 Capstone 校验的拍照通道 Stub (128 字节)
- *   +0x000 (0x6472B000, 128B): Still Stub — 先调原厂 0x63BD3FDD，仅在 [r4,#0x744]!=2 (拍照) 且 STILL_ACT 置位时
- *                               覆写 [r4,#0x500..#0x50a]；[r4,#0x744]==2 (视频) 时直接透传原厂；
- *                               无条件更新 0x6472A020 并 DCCMVAC + dsb sy 刷回 DRAM。
+ *   +0x000 (0x6472B000, 128B): Still Stub
+ *     [根因说明] av-cam.bin 静态反汇编证实：
+ *       - [EC_ctx,#0x744] 来自 FW SET_SHUT_DRIVE_MODE (0x63c1e79e -> 0x63bd2a54)，ZV-E10 P/A 拍照常为 2；
+ *       - [EC_ctx,#0x37c] 来自 FW SET_STROBE_MODE (0x63c1eba6 -> 0x63bc8cde)，非曝光模式；
+ *       - 真正区分 Still/Movie 的字段是 [EC_ctx,#0x2e0] (uint32)：0x63e18dfc/0x63e155e2 判定 (mode-1)<=2u
+ *         即 mode in {1,2,3} 为视频/S&Q AE 路径（直接透传原厂），0(常规拍照) 与 4 放行覆写。
+ *     指令清单 (@ 0x6472B000..0x6472B07F):
+ *       +0x00: push {r4, r5, r6, lr}; mov r4, r1; ldr r3, [pc,#0x6c]; blx r3       (调原厂 0x63BD3FDD)
+ *       +0x08: ldr r5, [pc,#0x6c]; mcr p15,#0,r5,c7,c6,#1; dsb sy                  (DCIMVAC 0x6472A000)
+ *       +0x12: ldrh.w r6, [r4,#0x50a]; ldr.w r3, [r4,#0x2e0]                       (取 orig_tv 与 mode)
+ *       +0x1a: ldr r0, [r5,#0]; ldr r1, [pc,#0x5c]; cmp r0, r1; bne +0x4a          (校验 magic "ZVSS")
+ *       +0x22: subs r1, r3, #1; cmp r1, #2; bls +0x4a                              (1..3 视频路径直接透传)
+ *       +0x28: ldr r0, [r5,#4]; tst.w r0, #2; beq +0x4a                            (检查 STILL_ACT)
+ *       +0x30: ldrh r1, [r5,#0xc]; cbz r1, +0x4a                                   (检查 still_tv != 0)
+ *       +0x34: movs r0, #0; str.w r0, [r4,#0x500]; ldr r2, [r5,#0x10];             (覆写 auto_mode/denom/numer/tv)
+ *              str.w r2, [r4,#0x504]; ldr r2, [r5,#0x14]; strh.w r2, [r4,#0x508]; strh.w r1, [r4,#0x50a]
+ *       +0x4a: add.w r0, r5, #0x20; ldr r1,[r0]; adds r1,#1; str r1,[r0]           (still_hits++)
+ *       +0x54: strh r6, [r0,#4]; ldrh.w r2, [r4,#0x50a]; strh r2, [r0,#6]          (last_orig_tv / last_out_tv)
+ *       +0x5c: ldrb.w r1,[r4,#0x37c]; ldrb.w r2,[r4,#0x744]; strb r1,[r0,#8];      (last_r0 / last_r1 / last_mode)
+ *              strb r2,[r0,#9]; strb r3,[r0,#0xa]
+ *       +0x6a: mcr p15,#0,r0,c7,c10,#1; dsb sy; pop {r4, r5, r6, pc}               (DCCMVAC + 返回)
+ *       +0x74: .word 0x63BD3FDD, 0x6472A000, 0x5A565353
  */
 static const uint8_t k_safety_stub_bin[128] = {
     0x70u, 0xB5u, 0x0Cu, 0x46u, 0x1Bu, 0x4Bu, 0x98u, 0x47u, 0x1Bu, 0x4Du, 0x07u, 0xEEu, 0x36u, 0x5Fu, 0xBFu, 0xF3u,
-    0x4Fu, 0x8Fu, 0xB4u, 0xF8u, 0x0Au, 0x65u, 0x28u, 0x68u, 0x18u, 0x49u, 0x88u, 0x42u, 0x16u, 0xD1u, 0x94u, 0xF8u,
-    0x44u, 0x17u, 0x02u, 0x29u, 0x12u, 0xD0u, 0x68u, 0x68u, 0x10u, 0xF0u, 0x02u, 0x0Fu, 0x0Eu, 0xD0u, 0xE9u, 0x68u,
-    0x89u, 0xB2u, 0x00u, 0x29u, 0x0Au, 0xD0u, 0x00u, 0x20u, 0xC4u, 0xF8u, 0x00u, 0x05u, 0x2Au, 0x69u, 0xC4u, 0xF8u,
-    0x04u, 0x25u, 0x6Au, 0x69u, 0xA4u, 0xF8u, 0x08u, 0x25u, 0xA4u, 0xF8u, 0x0Au, 0x15u, 0x15u, 0xF1u, 0x20u, 0x00u,
-    0x01u, 0x68u, 0x01u, 0x31u, 0x01u, 0x60u, 0x86u, 0x80u, 0xB4u, 0xF8u, 0x0Au, 0x25u, 0xC2u, 0x80u, 0x94u, 0xF8u,
-    0x7Cu, 0x13u, 0x94u, 0xF8u, 0x44u, 0x27u, 0x01u, 0x72u, 0x42u, 0x72u, 0x07u, 0xEEu, 0x3Au, 0x0Fu, 0xBFu, 0xF3u,
+    0x4Fu, 0x8Fu, 0xB4u, 0xF8u, 0x0Au, 0x65u, 0xD4u, 0xF8u, 0xE0u, 0x32u, 0x28u, 0x68u, 0x17u, 0x49u, 0x88u, 0x42u,
+    0x13u, 0xD1u, 0x59u, 0x1Eu, 0x02u, 0x29u, 0x10u, 0xD9u, 0x68u, 0x68u, 0x10u, 0xF0u, 0x02u, 0x0Fu, 0x0Cu, 0xD0u,
+    0xA9u, 0x89u, 0x51u, 0xB1u, 0x00u, 0x20u, 0xC4u, 0xF8u, 0x00u, 0x05u, 0x2Au, 0x69u, 0xC4u, 0xF8u, 0x04u, 0x25u,
+    0x6Au, 0x69u, 0xA4u, 0xF8u, 0x08u, 0x25u, 0xA4u, 0xF8u, 0x0Au, 0x15u, 0x05u, 0xF1u, 0x20u, 0x00u, 0x01u, 0x68u,
+    0x01u, 0x31u, 0x01u, 0x60u, 0x86u, 0x80u, 0xB4u, 0xF8u, 0x0Au, 0x25u, 0xC2u, 0x80u, 0x94u, 0xF8u, 0x7Cu, 0x13u,
+    0x94u, 0xF8u, 0x44u, 0x27u, 0x01u, 0x72u, 0x42u, 0x72u, 0x83u, 0x72u, 0x07u, 0xEEu, 0x3Au, 0x0Fu, 0xBFu, 0xF3u,
     0x4Fu, 0x8Fu, 0x70u, 0xBDu, 0xDDu, 0x3Fu, 0xBDu, 0x63u, 0x00u, 0xA0u, 0x72u, 0x64u, 0x53u, 0x53u, 0x56u, 0x5Au
 };
 
@@ -348,7 +367,7 @@ static int ensure_site_state(const zvp_safety_platform_ops_t *ops,
 }
 
 /* 永久禁止写入全局无差别 DRAM 调试覆写（PA 0x04528D06 mode_en 保持 0），避免把拍照快门灌入视频曲线；
- * 仅用于清零残留调试覆写字段。拍照/视频 [EC_ctx+0x500/+0x50a] 由 Still Stub 按 [r4,#0x744] 严格分流写入。 */
+ * 仅用于清零残留调试覆写字段。拍照/视频 [EC_ctx+0x500/+0x50a] 由 Still Stub 按 [r4,#0x2e0] 严格分流写入。 */
 static int write_ae_data_override(const zvp_safety_shutter_ctx_t *ctx, bool enable)
 {
     (void)enable;
@@ -433,6 +452,7 @@ static int safety_clear_stub_stats(zvp_safety_shutter_ctx_t *ctx)
     ctx->last_still_hits      = 0u;
     ctx->last_still_r0        = 0u;
     ctx->last_still_r1        = 0u;
+    ctx->last_still_mode      = 0u;
     ctx->last_still_orig_tv   = 0u;
     ctx->last_still_out_tv    = 0u;
     ctx->last_still_log_flags = 0u;
@@ -451,17 +471,20 @@ static void safety_poll_stub_stats(zvp_safety_shutter_ctx_t *ctx)
         uint16_t out  = safety_rd_le16(sb + 0x06u);
         uint8_t  r0   = sb[0x08u];
         uint8_t  r1   = sb[0x09u];
-        /* 仅在首次 hits > 0（含由 0 变非 0）、或 r0/r1/orig/out/active_flags 变化时记录日志，避免仅因 hits 自增持续刷盘 */
+        uint8_t  mode = sb[0x0Au];
+        /* 仅在首次 hits > 0（含由 0 变非 0）、或 mode/r0/r1/orig/out/active_flags 变化时记录日志，避免仅因 hits 自增持续刷盘 */
         bool first_nonzero = (hits > 0u) && (!ctx->still_stat_seen || ctx->last_still_hits == 0u);
         bool field_changed = ctx->still_stat_seen && (hits > 0u || ctx->last_still_hits > 0u) &&
                              (r0   != ctx->last_still_r0      ||
                               r1   != ctx->last_still_r1      ||
+                              mode != ctx->last_still_mode    ||
                               orig != ctx->last_still_orig_tv ||
                               out  != ctx->last_still_out_tv  ||
                               ctx->active_flags != ctx->last_still_log_flags);
         ctx->last_still_hits      = hits;
         ctx->last_still_r0        = r0;
         ctx->last_still_r1        = r1;
+        ctx->last_still_mode      = mode;
         ctx->last_still_orig_tv   = orig;
         ctx->last_still_out_tv    = out;
         ctx->last_still_log_flags = ctx->active_flags;
@@ -469,10 +492,10 @@ static void safety_poll_stub_stats(zvp_safety_shutter_ctx_t *ctx)
             ctx->still_stat_seen = true;
         }
         if ((first_nonzero || field_changed) && ctx->ops.log_msg) {
-            char lbuf[144];
+            char lbuf[160];
             snprintf(lbuf, sizeof(lbuf),
-                     "[safety] still stub stat: hits=%u r0=%u r1=%u orig=0x%04X out=0x%04X (flags=0x%X target=%u/%u tv=0x%04X)",
-                     (unsigned)hits, (unsigned)r0, (unsigned)r1,
+                     "[safety] still stub stat: hits=%u mode=%u r0=%u r1=%u orig=0x%04X out=0x%04X (flags=0x%X target=%u/%u tv=0x%04X)",
+                     (unsigned)hits, (unsigned)mode, (unsigned)r0, (unsigned)r1,
                      (unsigned)orig, (unsigned)out,
                      (unsigned)ctx->active_flags,
                      (unsigned)ctx->eff_still_numer, (unsigned)ctx->eff_still_denom,
