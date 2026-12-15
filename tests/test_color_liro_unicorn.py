@@ -169,7 +169,21 @@ OFF_SHM_DIAG_SEQ = OFF_SHM_CAP_HOOK_HITS + 28            # 6028
 OFF_SHM_DIAG_EVENTS = OFF_SHM_DIAG_SEQ + 4               # 6032 (64 * 24B)
 OFF_SHM_MAT_CACHE_EXT = 7620                             # 12 * 44 = 528B
 OFF_SHM_MAT_CACHE_LRU = OFF_SHM_MAT_CACHE_EXT + 528      # 16 * 4 = 64B
-OFF_SHM_MAT_CACHE_CLOCK = OFF_SHM_MAT_CACHE_LRU + 64     # 4B
+OFF_SHM_MAT_CACHE_CLOCK = OFF_SHM_MAT_CACHE_LRU + 64     # 4B -> 8216
+OFF_SHM_COORD_LUT_GEN = OFF_SHM_MAT_CACHE_CLOCK + 4      # 64B -> 8280
+OFF_SHM_COORD_STOCK_PTR = OFF_SHM_COORD_LUT_GEN + 64     # 64B -> 8344
+OFF_SHM_COORD_LUT_REFRESH = OFF_SHM_COORD_STOCK_PTR + 64 # 16B -> 8360
+OFF_SHM_COORD_LUT_DIRTY = OFF_SHM_COORD_LUT_REFRESH + 16 # 16B -> 8376
+OFF_SHM_COORD_STOCK_BYTES = OFF_SHM_COORD_LUT_DIRTY + 16 # 80B -> 8456
+OFF_SHM_COORD_LUT_PAD = OFF_SHM_COORD_STOCK_BYTES + 80   # 16B -> 8472
+OFF_SHM_COORD_STOCK_COEF8 = OFF_SHM_COORD_LUT_PAD + 16   # 256B -> 8728
+OFF_SHM_COORD_POST_COEF8 = OFF_SHM_COORD_STOCK_COEF8 + 256  # 256B -> 8984
+OFF_SHM_COORD_COEF_DIRTY = OFF_SHM_COORD_POST_COEF8 + 256   # 16B -> 9000
+OFF_SHM_HW_LUT3D_DIRTY = OFF_SHM_COORD_COEF_DIRTY + 16      # 4B -> 9004
+OFF_SHM_HW_LUT3D_FLUSH_LEFT = OFF_SHM_HW_LUT3D_DIRTY + 4    # 4B -> 9008
+OFF_SHM_HW_LUT3D_STOCK_NUDGES = OFF_SHM_HW_LUT3D_FLUSH_LEFT + 4  # 4B -> 9012
+OFF_SHM_HW_LUT3D_BYPASS_TRIES = OFF_SHM_HW_LUT3D_STOCK_NUDGES + 4 # 4B -> 9016
+OFF_SHM_ZERO_LUT3D_HW = OFF_SHM_HW_LUT3D_BYPASS_TRIES + 4   # 1620B -> 10636
 
 
 def align_up(v: int, a: int = 0x1000) -> int:
@@ -1125,4 +1139,307 @@ def test_five_coord_pingpong_collision_and_skip_rewrite_no_mul_blowup(fw_and_blo
     # 验证 diag_events 仅记录极少数初始事件（不再每帧 NEW_COORD 刷爆），且全部跳过帧均被安全复原
     assert u32(uc, SHM_VMA + OFF_SHM_MAT_SKIP_HITS) == 38
     assert u32(uc, SHM_VMA + OFF_SHM_DIAG_SEQ) <= 5
+    assert ro_violations == []
+
+
+def test_issue80_strong_lut3d_bypass_steady_flushes_sram_and_stops_dma(fw_and_blob):
+    """复现并回归 Issue #80：强 3D LUT 切回 BYPASS 后，即便 orig_fn 稳态写 LUT_ENABLE=1/PTR=0/WF=0，也会触发 3 帧全零 3D LUT DMA 冲洗硬件 SRAM 并收敛。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    stock_mat = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    stock_coef = [10, -20, 30, -40, 50, -60, 70, -80]
+    install_in_vm(uc, hdr)
+
+    stub_steady0 = STUB_CODE_VA
+    uc.mem_write(stub_steady0, struct.pack("<I", 0xE12FFF1E))
+
+    def on_steady0_stub(mu, _address, _size, _user):
+        # 模拟真实 0x63aff918 state==0 稳态：写回 stock_mat/coef 且每帧写 LUT_ENABLE=1, BY=32, BC=32, MF=1, PTR=0, WF=0
+        p2 = mu.reg_read(UC_ARM_REG_R1)
+        co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+        mu.mem_write(co + 0x50, struct.pack("<9h", *stock_mat))
+        mu.mem_write(co + 0x36, struct.pack("<8h", *stock_coef))
+        mu.mem_write(co + 0x0C, bytes([1, 32, 32, 1, 0]))
+        mu.mem_write(co + 0x14, struct.pack("<I", 0))
+        mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_steady0_stub, begin=stub_steady0, end=stub_steady0 + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 8 * 4, stub_steady0)
+
+    p1, p2, coord_a, _, r4_buf, _, hw_lut = setup_param2_and_r4(uc, STUB_DATA_VA)
+    coord_b = STUB_DATA_VA + 0x1200
+    uc.mem_write(coord_b, b"\x00" * 0x100)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    live_mat = [1150, -120, 30, 40, 960, -50, -20, 60, 1080]
+    live_coef = [200, -150, 180, -120, 140, 160, 190, 210]
+    lut3d_vals = [0x00102030 + (i & 0xF) for i in range(405)]
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_MATRIX | CH_COEF8 | CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LIVE_MAT, struct.pack("<9h", *live_mat))
+    uc.mem_write(bank0 + OFF_BANK_LIVE_COEF, struct.pack("<8h", *live_coef))
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    uc.mem_write(bank0 + OFF_BANK_LUT3D, struct.pack("<405I", *lut3d_vals))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+
+    # 1) ACTIVE 态污染硬件 3D LUT SRAM（A/B 双缓冲切换）
+    for fidx in range(4):
+        co = coord_a if (fidx & 1) == 0 else coord_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert u32(uc, co + 0x14) == bank0 + OFF_BANK_LUT3D
+        assert uc.mem_read(co + 0x18, 1)[0] == 1
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 1
+
+    # 2) 切回 BYPASS（模拟用户关闭强效果滤镜），观察 A/B 各帧演变：
+    #    - coord_a 首帧 & coord_b 首帧：先清净各自残留 dirty 槽位
+    #    - 随后 3 帧：因 hw_lut3d_dirty==1 且原厂稳态未发 DMA，强制用 zero_lut3d_hw + wf=1 冲洗硬件 SRAM
+    #    - 第 6 帧起：hw_lut3d_dirty==0，稳态彻底收敛到 PTR=0, WF=0（零 DMA 风暴）
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+    flush_frames = []
+    for fidx in range(12):
+        co = coord_a if (fidx & 1) == 0 else coord_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert list(struct.unpack("<9h", uc.mem_read(co + 0x50, 18))) == stock_mat
+        assert list(struct.unpack("<8h", uc.mem_read(co + 0x36, 16))) == stock_coef
+        ptr = u32(uc, co + 0x14)
+        wf = uc.mem_read(co + 0x18, 1)[0]
+        if wf == 1:
+            assert ptr == SHM_VMA + OFF_SHM_ZERO_LUT3D_HW
+            assert uc.mem_read(co + 0x0C, 1)[0] == 1
+            # 经真实固件 CC_Packer3DLUT 验证写出的 405 字零恒等 LUT 地址合法
+            w32(uc, r4_buf + 0xAC, ptr)
+            uc.mem_write(r4_buf + 0xB0, bytes([wf]))
+            call_arm_fn(uc, CC_PACKER_LUT3D_VA, (hw_lut, r4_buf))
+            assert u32(uc, hw_lut + 0x14) == SHM_VMA + OFF_SHM_ZERO_LUT3D_HW
+            assert struct.unpack("<405I", uc.mem_read(ptr, 405 * 4)) == (0,) * 405
+            flush_frames.append(fidx)
+        else:
+            assert ptr == 0
+
+    assert flush_frames == [2, 3, 4], f"预期第 2/3/4 帧执行 3 帧 SRAM 冲洗，实际={flush_frames}"
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 0
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_FLUSH_LEFT) == 0
+
+    # 3) 再次切回 ACTIVE，确认仍可正常重新武装插件 LUT 且清空冲洗状态
+    w32(uc, bank0 + OFF_BANK_GEN, 2)
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 2)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+    w32(uc, p2 + 0x64, coord_a)
+    call_arm_fn(uc, fn_b17, (p1, p2))
+    assert u32(uc, coord_a + 0x14) == bank0 + OFF_BANK_LUT3D
+    assert uc.mem_read(coord_a + 0x18, 1)[0] == 1
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 1
+    assert ro_violations == []
+
+
+def test_issue80_lut_st_safe_nudge_allows_stock_3dlut_rebuild(fw_and_blob):
+    """验证 LiveView 下当 lut_st 合法且状态机空闲时，zvp_cc_pre 安全唤醒原厂重算并完整放行动态 DRAM 原厂 3D LUT DMA。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+    install_in_vm(uc, hdr)
+
+    stub_lv = STUB_CODE_VA
+    uc.mem_write(stub_lv, struct.pack("<I", 0xE12FFF1E))
+    dram_lut_buf = STUB_DATA_VA + 0x3000  # 模拟原厂动态 DRAM 3D LUT（位于 STUB_DATA，非固件静态区）
+    lut_st = STUB_DATA_VA + 0x4000
+    uc.mem_write(dram_lut_buf, b"\x11" * 0x654)
+    uc.mem_write(lut_st, b"\x00" * 0x800)
+    w32(uc, lut_st + 0x6B8, dram_lut_buf)  # 模拟已分配的原厂 LUT DRAM 缓冲区
+
+    def on_lv_stub(mu, _address, _size, _user):
+        p2 = mu.reg_read(UC_ARM_REG_R1)
+        co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+        st = struct.unpack("<I", mu.mem_read(p2 + 0x68, 4))[0]
+        state = mu.mem_read(st + 0x27, 1)[0]
+        if state == 1:
+            # 模拟 0x63aff918 state==1：重算原厂 Vivid 3D LUT 到 dram_lut_buf 并置 wf=1
+            mu.mem_write(co + 0x0C, bytes([1, 32, 32, 1, 0]))
+            mu.mem_write(co + 0x14, struct.pack("<I", dram_lut_buf))
+            mu.mem_write(co + 0x18, b"\x01")
+            mu.mem_write(st + 0x27, b"\x02")
+        elif state == 2:
+            mu.mem_write(co + 0x0C, bytes([1, 32, 32, 1, 0]))
+            mu.mem_write(co + 0x14, struct.pack("<I", 0))
+            mu.mem_write(co + 0x18, b"\x00")
+            mu.mem_write(st + 0x27, b"\x00")
+        else:
+            mu.mem_write(co + 0x0C, bytes([1, 32, 32, 1, 0]))
+            mu.mem_write(co + 0x14, struct.pack("<I", 0))
+            mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_lv_stub, begin=stub_lv, end=stub_lv + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 8 * 4, stub_lv)
+
+    p1, p2, coord_out, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    w32(uc, p2 + 0x68, lut_st)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+    call_arm_fn(uc, fn_b17, (p1, p2))
+    assert u32(uc, coord_out + 0x14) == bank0 + OFF_BANK_LUT3D
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 1
+
+    # 切回 BYPASS：zvp_cc_pre 将 lut_st[0x27] 置 1 唤醒原厂重建，zvp_cc_post 放行 dram_lut_buf 并清零脏位
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+    call_arm_fn(uc, fn_b17, (p1, p2))
+    assert u32(uc, coord_out + 0x14) == dram_lut_buf
+    assert uc.mem_read(coord_out + 0x18, 1)[0] == 1
+    assert uc.mem_read(coord_out + 0x0C, 1)[0] == 1
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 0
+    assert uc.mem_read(lut_st + 0x27, 1)[0] == 2
+
+    # 后续帧 state 2 -> 0 稳态，不再被 zero_lut3d_hw 覆盖
+    call_arm_fn(uc, fn_b17, (p1, p2))
+    assert u32(uc, coord_out + 0x14) == 0
+    assert uc.mem_read(coord_out + 0x18, 1)[0] == 0
+    assert uc.mem_read(lut_st + 0x27, 1)[0] == 0
+    assert ro_violations == []
+
+
+def test_issue80_skip_frame_on_bypass_restores_matrix_and_coef8(fw_and_blob):
+    """验证即使未开启 MATRIX_MUL（覆盖矩阵）且开启 COEF8+LUT3D，当 BYPASS 瞬间 orig_fn 跳过写盘时仍完整恢复原厂矩阵与 coef8 并冲洗 SRAM。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+    install_in_vm(uc, hdr)
+
+    stock_mat = [1050, -30, 15, 20, 1020, -10, -25, 18, 1060]
+    stock_coef = [-120, 40, -107, 15, 30, 45, 60, 75]
+    live_mat = [1400, 0, 0, 0, 900, 0, 0, 0, 800]
+    live_coef = [333, -222, 111, -55, 190, 210, 230, 250]
+
+    stub_skip = STUB_CODE_VA
+    uc.mem_write(stub_skip, struct.pack("<I", 0xE12FFF1E))
+    state = {"skip": False}
+
+    def on_skip(mu, _address, _size, _user):
+        if not state["skip"]:
+            p2 = mu.reg_read(UC_ARM_REG_R1)
+            co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+            mu.mem_write(co + 0x50, struct.pack("<9h", *stock_mat))
+            p58 = struct.unpack("<I", mu.mem_read(p2 + 0x58, 4))[0]
+            aux_p = struct.unpack("<I", mu.mem_read(p58, 4))[0]
+            mu.mem_write(aux_p + 0xAE, struct.pack("<9h", *stock_mat))
+            mu.mem_write(co + 0x36, struct.pack("<8h", *stock_coef))
+            mu.mem_write(co + 0x0C, bytes([1, 32, 32, 1, 0]))
+            mu.mem_write(co + 0x14, struct.pack("<I", 0))
+            mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_skip, begin=stub_skip, end=stub_skip + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 8 * 4, stub_skip)
+
+    p1, p2, coord_out, aux, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_MATRIX | CH_COEF8 | CH_LUT3D)
+    w32(uc, bank0 + OFF_BANK_FLAGS, 0)  # 非 MATRIX_MUL 覆盖型矩阵
+    uc.mem_write(bank0 + OFF_BANK_LIVE_MAT, struct.pack("<9h", *live_mat))
+    uc.mem_write(bank0 + OFF_BANK_LIVE_COEF, struct.pack("<8h", *live_coef))
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+    call_arm_fn(uc, fn_b17, (p1, p2))
+    assert list(struct.unpack("<9h", uc.mem_read(coord_out + 0x50, 18))) == live_mat
+    assert list(struct.unpack("<8h", uc.mem_read(coord_out + 0x36, 16))) == live_coef
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 1
+
+    # 切 BYPASS 且 orig_fn 从第一帧起就完全跳过写盘
+    state["skip"] = True
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+
+    # 第 1 帧：matrix/aux/coef8 立刻恢复原厂值，LUT3D 清净退出
+    call_arm_fn(uc, fn_b17, (p1, p2))
+    assert list(struct.unpack("<9h", uc.mem_read(coord_out + 0x50, 18))) == stock_mat
+    assert list(struct.unpack("<9h", uc.mem_read(aux + 0xAE, 18))) == stock_mat
+    assert list(struct.unpack("<8h", uc.mem_read(coord_out + 0x36, 16))) == stock_coef
+    assert u32(uc, coord_out + 0x14) == 0
+
+    # 第 2..4 帧：触发 3 帧零表 SRAM 冲洗；第 5 帧若 orig_fn 仍跳过写盘，SHM zero_lut3d_hw 指针也被安全收回至 0
+    for expect_wf, expect_ptr in [(1, SHM_VMA + OFF_SHM_ZERO_LUT3D_HW),
+                                   (1, SHM_VMA + OFF_SHM_ZERO_LUT3D_HW),
+                                   (1, SHM_VMA + OFF_SHM_ZERO_LUT3D_HW),
+                                   (0, 0)]:
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert uc.mem_read(coord_out + 0x18, 1)[0] == expect_wf
+        assert u32(uc, coord_out + 0x14) == expect_ptr
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 0
+    assert ro_violations == []
+
+
+def test_issue80_capture_to_bypass_and_non_lut_bank_flush(fw_and_blob):
+    """验证仅 Capture 写入 3D LUT 后直接切 BYPASS（LiveView 新接管），以及从 CH_LUT3D 切到纯 CH_MATRIX 银行时均冲洗硬件 SRAM。"""
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    stock_mat = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    stock_coef = [0] * 8
+    stub_steady = write_stock_slot_stub(uc, STUB_CODE_VA, stock_mat, stock_coef, 0)
+    install_in_vm(uc, hdr, stub_cap_fn=stub_steady, stub_live_fn=stub_steady)
+
+    p1, p2, coord_live, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    coord_cap = STUB_DATA_VA + 0x1400
+    uc.mem_write(coord_cap, b"\x00" * 0x100)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    # 1) 仅 Capture 写一次强 3D LUT（coord_live 尚未被 ACTIVE 写过）
+    w32(uc, p2 + 0x64, coord_cap)
+    call_arm_fn(uc, u32(uc, VTABLE_A_VA + 0 * 4), (p1, p2))
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 1
+
+    # 2) 直接切回 BYPASS 并改由 coord_live 接管：coord_live 须立即执行 3 帧零表 SRAM 冲洗
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+    w32(uc, p2 + 0x64, coord_live)
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+    for exp_wf in (1, 1, 1, 0):
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert uc.mem_read(coord_live + 0x18, 1)[0] == exp_wf
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 0
+
+    # 3) 切回 ACTIVE+CH_LUT3D 后，再切到仅含 CH_MATRIX（无 CH_LUT3D）的 ACTIVE 银行，同样触发冲洗
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+    call_arm_fn(uc, fn_b17, (p1, p2))
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 1
+
+    bank1 = SHM_VMA + OFF_SHM_BANKS + BANK_SIZE
+    w32(uc, bank1 + OFF_BANK_GEN, 2)
+    w32(uc, bank1 + OFF_BANK_MASK, CH_MATRIX)
+    uc.mem_write(bank1 + OFF_BANK_LIVE_MAT, struct.pack("<9h", *stock_mat))
+    w32(uc, SHM_VMA + OFF_SHM_ACTIVE_BANK, 1)
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 2)
+
+    wfs = []
+    for _ in range(5):
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        wfs.append(uc.mem_read(coord_live + 0x18, 1)[0])
+    assert wfs == [0, 1, 1, 1, 0]
+    assert u32(uc, SHM_VMA + OFF_SHM_HW_LUT3D_DIRTY) == 0
     assert ro_violations == []

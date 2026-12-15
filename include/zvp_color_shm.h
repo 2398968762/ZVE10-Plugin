@@ -217,6 +217,18 @@ typedef struct zvp_color_shm {
     volatile uint8_t      coord_lut_dirty[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
     volatile uint8_t      coord_stock_lut_bytes[ZVP_COLOR_MAT_CACHE_TOTAL_CNT][5]; /* en, by, bc, mf, bh */
     volatile uint8_t      coord_lut_pad[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+
+    /* 每个 coord_out 实例独立的 coef8 脏标记与原厂还原快照（防条件跳过帧残留） */
+    volatile int16_t      coord_stock_coef8[ZVP_COLOR_MAT_CACHE_TOTAL_CNT][8];
+    volatile int16_t      coord_post_coef8[ZVP_COLOR_MAT_CACHE_TOTAL_CNT][8];
+    volatile uint8_t      coord_coef_dirty[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+
+    /* Issue #80: BIONZ X 硬件 3D LUT SRAM 全局脏标记与安全冲洗状态 */
+    volatile uint32_t     hw_lut3d_dirty;        /* 0=SRAM干净, 1=曾触发插件 3D LUT DMA 写入 */
+    volatile uint32_t     hw_lut3d_flush_left;   /* BYPASS/非LUT3D 使用零偏移恒等表冲洗 SRAM 的剩余帧数 */
+    volatile uint32_t     hw_lut3d_stock_nudges; /* 当前脏周期内安全尝试唤醒原厂重算 LUT 的次数 */
+    volatile uint32_t     hw_lut3d_bypass_tries; /* 进入 BYPASS 后尚未观测到原厂真实 DMA 的帧数 */
+    uint32_t              zero_lut3d_hw[405]; /* 405×4B 全零恒等 3D LUT */
 } zvp_color_shm_t;
 
 /* LIRO Hook 二进制固定头部（位于 0x64724000） */
