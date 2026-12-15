@@ -198,7 +198,8 @@ typedef struct zvp_infra_input_event {
 #define ZVP_CUST_FID_AFMF_HOLD       0x17u /* AF/MF 按住 AFMFHold (菜单 29) */
 #define ZVP_CUST_FID_PICTURE_PROFILE 0x3Fu /* 图像配置文件 PictureProfile (菜单 49，待实机复核) */
 
-/* ZV-E10 控制拨轮 / 机顶波轮事件码（正向与 180° 翻转态） */
+/* ZV-E10 FW 2.03，正常与 180° 翻转事件码。
+ * TOP 为机顶控制拨盘，WHEEL 为中央键外圈。对应关系由 R208 实机操作确认。 */
 #define ZVP_KEY_DIAL_TOP             0x15070030u /* hw 0x10000013 */
 #define ZVP_KEY_DIAL_WHEEL           0x15070040u /* hw 0x10000016 */
 #define ZVP_KEY_DIAL_TOP_R180        0x150700D0u

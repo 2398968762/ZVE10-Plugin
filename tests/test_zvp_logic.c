@@ -3113,8 +3113,8 @@ static void test_zoom_lever_remap(void)
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_T_AUX));
     assert(!zvp_input_is_zoom_keycode(ZVP_KEY_ISO));
 
-    /* 验证全部 25 个配置项的标签与目标键码表有效性 */
-    assert(ZVP_ZOOM_FUNC_COUNT == 25);
+    /* 验证全部 26 个配置项的标签与目标键码表有效性（虚拟模式拨盘不占原厂键槽） */
+    assert(ZVP_ZOOM_FUNC_COUNT == 26);
     for (uint32_t f = 0u; f < ZVP_ZOOM_FUNC_COUNT; f++) {
         const char *zh = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_ZH);
         const char *en = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_EN);
@@ -3124,7 +3124,8 @@ static void test_zoom_lever_remap(void)
         uint32_t kc = zvp_zoom_func_target_keycode(&st, true);
         if (!zvp_zoom_func_selectable((zvp_zoom_func_t)f) ||
             f == ZVP_ZOOM_FUNC_STOCK || f == ZVP_ZOOM_FUNC_DISABLE ||
-            f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER) {
+            f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER ||
+            f == ZVP_ZOOM_FUNC_MODE_DIAL) {
             assert(kc == 0u);
         } else {
             assert((kc & 0xFFFF0000u) == 0x15010000u);
@@ -3239,6 +3240,7 @@ static void test_zoom_lever_remap(void)
     assert(ZVP_ZOOM_FUNC_FOCUS_MODE == 19 && ZVP_ZOOM_FUNC_FOCUS_AREA == 20);
     assert(ZVP_ZOOM_FUNC_FACE_DETECT == 21 && ZVP_ZOOM_FUNC_SOFT_SKIN == 22);
     assert(ZVP_ZOOM_FUNC_PORTRAIT_FRAME == 23 && ZVP_ZOOM_FUNC_LOCK_ON_AF == 24);
+    assert(ZVP_ZOOM_FUNC_MODE_DIAL == 25); /* 本地枚举接续在 24 之后，勿与上游同值复用 */
 
     /* 每个新增功能都必须可选，且单独分配时写入对应 FuncID 到存活槽 */
     {
@@ -3410,6 +3412,87 @@ static int mock_hires_phys_write(uint32_t pa, const void *in_buf, size_t len)
         }
     }
     return -1;
+}
+
+static void test_mode_dial_lever_edges(void)
+{
+    zvp_input_state_t st;
+    zvp_input_init(&st, 0u);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_WB, ZVP_ZOOM_FUNC_DISABLE);
+    zvp_input_set_mode_dial_ready(&st, true);
+    const uint32_t w_edge = ZVP_ACT_MODE_DIAL_W | ZVP_ACT_CONSUME_SYS;
+    const uint32_t t_edge = ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS;
+
+    /* The auxiliary packet can arrive on either side of the primary press. */
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, true, 10u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 11u) == w_edge);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 12u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 14u) == t_edge);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T_AUX, true, 15u) == ZVP_ACT_CONSUME_SYS);
+
+    /* Leaving standby while both ends are held preserves both release routes. */
+    zvp_input_set_mode_dial_ready(&st, false);
+    st.playback_active = true;
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, false, 25u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 26u) == w_edge);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 27u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 28u) == t_edge);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T_AUX, false, 29u) == ZVP_ACT_CONSUME_SYS);
+
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, true, 30u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, false, 31u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 32u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, true, 33u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 34u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, false, 35u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 36u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 37u) == ZVP_ACT_CONSUME_SYS);
+
+    st.playback_active = false;
+    zvp_input_set_mode_dial_ready(&st, true);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 40u) == w_edge);
+    st.menu_visible = true;
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 41u) == w_edge);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, false, 42u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 43u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 44u) == ZVP_ACT_CONSUME_SYS);
+
+    st.menu_visible = false;
+    zvp_input_set_mode_dial_ready(&st, false);
+    assert(zvp_zoom_func_target_keycode(&st, true) == ZVP_KEY_CUSTOM4);
+    assert(zvp_zoom_func_target_keycode(&st, false) == 0u);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 50u) ==
+           (ZVP_ACT_ZOOM_W_REMAP | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 51u) ==
+           (ZVP_ACT_ZOOM_W_REMAP | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 52u) == ZVP_ACT_CONSUME_SYS);
+}
+
+static void test_mode_dial_arming_keeps_inflight_zoom_route(void)
+{
+    zvp_input_state_t st;
+    zvp_input_init(&st, 0u);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 10u) == ZVP_ACT_NONE);
+    zvp_input_set_mode_dial_ready(&st, true);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 11u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, true, 12u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 13u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, false, 14u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 15u) ==
+           (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 16u) ==
+           (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_CONSUME_SYS));
+
+    zvp_input_set_mode_dial_ready(&st, false);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_EXP_MODE);
+    const uint32_t legacy_t = ZVP_ACT_ZOOM_T_REMAP | ZVP_ACT_CONSUME_SYS;
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 20u) == legacy_t);
+    zvp_input_set_mode_dial_ready(&st, true);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 21u) == legacy_t);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 30u) ==
+           (ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 31u) ==
+           (ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS));
 }
 
 static void test_hires_49k_oversample_and_guards(void)
@@ -7070,6 +7153,8 @@ int main(void)
     test_fn_long_press_palette_and_short_replay();
     test_full_reset_completeness();
     test_zoom_lever_remap();
+    test_mode_dial_lever_edges();
+    test_mode_dial_arming_keeps_inflight_zoom_route();
     test_lut_drawer_swipe_gates_and_keys();
     test_hires_49k_oversample_and_guards();
     test_hires_writer_container_hook();

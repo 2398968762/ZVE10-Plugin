@@ -6,6 +6,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 14)
 
 option(ZVP_BUILD_HOST_TESTS "构建主机端单元测试" OFF)
+option(ZVP_BUILD_MODE_DIAL_DEMO "Build the LVGL host mode dial demonstration" OFF)
 option(ZVP_LANG_EN "构建英文版 UI 插件" OFF)
 option(ZVP_LANG_VI "Build the Vietnamese UI" OFF)
 option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD 钩子" OFF)
@@ -13,6 +14,9 @@ option(ZVP_FEAT_FOCUS_BRACKET "启用对焦包围模块" ON)
 option(ZVP_FEAT_SAFETY_SHUTTER "启用自定义安全快门模块" ON)
 if(ZVP_LANG_EN AND ZVP_LANG_VI)
     message(FATAL_ERROR "Select only one UI language")
+endif()
+if(ZVP_BUILD_MODE_DIAL_DEMO AND NOT ZVP_BUILD_HOST_TESTS)
+    message(FATAL_ERROR "The mode dial demonstration requires ZVP_BUILD_HOST_TESTS")
 endif()
 
 set(ZVP_FEAT_DEFS "")
@@ -50,8 +54,20 @@ if(ZVP_FEAT_FOCUS_BRACKET)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_focus_bracket.c)
 endif()
 
-# 相机端完整运行时注入库 libzve10plugin.so（仅在完整构建时编译 LVGL）
-if(NOT ZVP_BUILD_HOST_TESTS)
+# Virtual mode dial: pure state machine, layout and stock-model driver (host-testable)
+set(ZVP_MODE_DIAL_SOURCES
+    src/zvp_mode_dial.c
+    src/zvp_mode_dial_layout.c
+    src/zvp_mode_dial_driver.c
+)
+# LVGL view and glyph subsets (camera plugin and host demo).
+# zvp_dial_fonts.c: tools/gen_dial_font.py, Roboto Condensed (SIL OFL 1.1).
+set(ZVP_MODE_DIAL_VIEW_SOURCES
+    src/zvp_mode_dial_view.c
+    src/zvp_dial_fonts.c
+)
+
+if(NOT ZVP_BUILD_HOST_TESTS OR ZVP_BUILD_MODE_DIAL_DEMO)
     set(LV_CONF_PATH "${CMAKE_CURRENT_SOURCE_DIR}/lv_conf.h" CACHE PATH "" FORCE)
     set(LV_CONF_BUILD_DISABLE_THORVG_INTERNAL ON CACHE BOOL "" FORCE)
     set(LV_CONF_BUILD_DISABLE_EXAMPLES ON CACHE BOOL "" FORCE)
@@ -62,7 +78,10 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         message(FATAL_ERROR "未找到 third_party/lvgl 源码，请先在仓库根目录运行: git submodule update --init --recursive")
     endif()
     add_subdirectory(third_party/lvgl)
+endif()
 
+# 相机端完整运行时注入库 libzve10plugin.so
+if(NOT ZVP_BUILD_HOST_TESTS)
     target_compile_options(lvgl PRIVATE
         -fPIC
         -Os
@@ -110,6 +129,8 @@ if(NOT ZVP_BUILD_HOST_TESTS)
 
     add_library(zve10plugin SHARED
         ${ZVP_LOGIC_SOURCES}
+        ${ZVP_MODE_DIAL_SOURCES}
+        ${ZVP_MODE_DIAL_VIEW_SOURCES}
         src/zvp_mtf_trampoline.S
         src/zvp_hires_trampoline.S
         src/zvp_e49750_trampoline.S
@@ -156,10 +177,12 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
+    # libm: tiny_ttf reads the camera's own icon font (floor/ceil/sqrt, GLIBC_2.4).
     target_link_libraries(zve10plugin PRIVATE
         lvgl
         zvp_dl_stub
         pthread
+        m
     )
 
     target_compile_options(zve10plugin PRIVATE
@@ -192,6 +215,52 @@ endif()
 # 主机端逻辑单元测试可执行文件
 if(ZVP_BUILD_HOST_TESTS)
     enable_testing()
+
+    add_executable(test_zvp_mode_dial_driver
+        tests/test_zvp_mode_dial_driver.c
+        ${ZVP_MODE_DIAL_SOURCES}
+        src/zvp_input_hook.c
+    )
+    target_include_directories(test_zvp_mode_dial_driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_definitions(test_zvp_mode_dial_driver PRIVATE ZVP_HOST_TEST=1)
+    target_compile_options(test_zvp_mode_dial_driver PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(test_zvp_mode_dial_driver PRIVATE m)
+    add_test(NAME zvp_mode_dial_driver_tests COMMAND test_zvp_mode_dial_driver)
+
+    add_executable(test_zvp_mode_dial
+        tests/test_zvp_mode_dial.c
+        ${ZVP_MODE_DIAL_SOURCES}
+        src/zvp_input_hook.c
+    )
+    target_include_directories(test_zvp_mode_dial PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_definitions(test_zvp_mode_dial PRIVATE ZVP_HOST_TEST=1)
+    target_compile_options(test_zvp_mode_dial PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(test_zvp_mode_dial PRIVATE m)
+    add_test(NAME zvp_mode_dial_tests COMMAND test_zvp_mode_dial)
+
+    if(ZVP_BUILD_MODE_DIAL_DEMO)
+        add_executable(zvp_mode_dial_demo
+            tools/zvp_mode_dial_demo.c
+            ${ZVP_MODE_DIAL_SOURCES}
+            ${ZVP_MODE_DIAL_VIEW_SOURCES}
+            src/zvp_input_hook.c
+        )
+        target_include_directories(zvp_mode_dial_demo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        target_compile_definitions(zvp_mode_dial_demo PRIVATE ZVP_HOST_TEST=1)
+        target_compile_options(zvp_mode_dial_demo PRIVATE -Wall -Wextra -Werror)
+        target_link_libraries(zvp_mode_dial_demo PRIVATE lvgl m)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ctest-dial-frames")
+        add_test(NAME zvp_mode_dial_demo_smoke
+            COMMAND zvp_mode_dial_demo "${CMAKE_CURRENT_BINARY_DIR}/ctest-dial-frames")
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME zvp_mode_dial_http_smoke
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_zvp_mode_dial_http.py"
+                        "$<TARGET_FILE:zvp_mode_dial_demo>")
+            set_tests_properties(zvp_mode_dial_http_smoke PROPERTIES TIMEOUT 20)
+        endif()
+    endif()
+
     add_executable(test_zvp_logic
         tests/test_zvp_logic.c
         ${ZVP_LOGIC_SOURCES}

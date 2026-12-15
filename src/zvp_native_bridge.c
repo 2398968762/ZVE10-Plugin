@@ -1288,3 +1288,410 @@ int zvp_bridge_init_fb_ops(zvp_fb_platform_ops_t *out_ops)
     return 0;
 }
 #endif /* ZVP_FEAT_FOCUS_BRACKET */
+
+/* ============================================================================
+ * 虚拟模式拨盘：直接复用原厂曝光模式读写（不驱动原厂选择器界面、不写 Backup）
+ * viewUnified2.so (FW 2.03):
+ *   0x0044121c CmnViewModelWrpCameraExposureMode::getExposureModeActVal()（导出）
+ *              getModelInfo(11, 15) -> ParamList[300] -> raw，读取失败返回 0
+ *   0x004412b0 同类相邻的未导出 setter(int raw)，原厂曝光模式选择器使用：
+ *              requestModelExecute(11, 16, {298: raw}) 后尾调用
+ *              CmnViewBigModelUtil 刷新 (0x0044ad08)
+ * 两个函数整体字节签名均须与 FW 2.03 完全一致才启用，否则拨盘保持不可用。
+ * 上游 fork 直接用 dlsym/bright_find_sym 调原厂模块；本仓已迁到 src/hal，
+ * 故这里改用 zvp_hal_find_module_base / zvp_hal_find_sym 解析同一批符号。
+ * ========================================================================== */
+#define ZVP_EXPMODE_GETTER_OFF 0x0044121Cu
+#define ZVP_EXPMODE_SETTER_OFF 0x004412B0u
+#define ZVP_EXPMODE_RAW_MIN    1  /* P */
+#define ZVP_EXPMODE_RAW_MAX    4  /* M：只写已验证的 P/A/S/M */
+#define ZVP_SHOOT_CATEGORY_BKID 0x01071D27
+#define ZVP_PP_FUNCTION_ID      345
+#define ZVP_PP_STOCK_OFF        10
+
+typedef int    (*zvp_dial_fn_expmode_get_t)(void *self);
+typedef void   (*zvp_dial_fn_expmode_set_t)(int raw);
+typedef int    (*zvp_dial_fn_view_flag_t)(void);
+typedef void   (*zvp_dial_fn_pp_get_t)(void *manager, int func_id, int *value_id);
+typedef void   (*zvp_dial_fn_pp_set_t)(void *manager, int func_id, int value_id);
+typedef void  *(*zvp_dial_fn_wrap_ctor_t)(void *self);
+typedef void  *(*zvp_dial_fn_wrap_dtor_t)(void *self);
+typedef int    (*zvp_dial_fn_wrap_is_rec_t)(void *self, void *view_product);
+typedef int    (*zvp_dial_fn_mwrap_bk_read_t)(int bkid, void *buf);
+typedef void   (*zvp_dial_fn_shoot_commit_t)(void *self, int item);
+typedef void   (*zvp_dial_fn_emit_key_t)(uint32_t, const uint32_t *);
+
+static const uint8_t k_expmode_getter_sig[64] = {
+    0x90u, 0xb5u, 0x87u, 0xb0u, 0x00u, 0xafu, 0x00u, 0x21u, 0x38u, 0x1du, 0x4au, 0xf5u,
+    0xfcu, 0xeeu, 0x0bu, 0x20u, 0x0fu, 0x21u, 0x3au, 0x1du, 0x00u, 0x23u, 0x4au, 0xf5u,
+    0x2cu, 0xebu, 0x40u, 0xb1u, 0x38u, 0x1du, 0x4fu, 0xf4u, 0x96u, 0x71u, 0x4fu, 0xf5u,
+    0x87u, 0xfcu, 0x04u, 0x46u, 0x10u, 0xb1u, 0x4fu, 0xf5u, 0x7fu, 0xfcu, 0x04u, 0x46u,
+    0x38u, 0x1du, 0x4au, 0xf5u, 0x18u, 0xebu, 0x20u, 0x46u, 0x07u, 0xf1u, 0x1cu, 0x07u,
+    0xbdu, 0x46u, 0x90u, 0xbdu,
+};
+
+static const uint8_t k_expmode_setter_sig[70] = {
+    0x2du, 0xe9u, 0xf0u, 0x41u, 0x05u, 0x46u, 0x00u, 0xafu, 0x14u, 0x20u, 0x45u, 0xf5u,
+    0xf8u, 0xecu, 0x00u, 0x21u, 0x04u, 0x46u, 0x4au, 0xf5u, 0xaeu, 0xeeu, 0x14u, 0x20u,
+    0x45u, 0xf5u, 0xf0u, 0xecu, 0x29u, 0x46u, 0x06u, 0x46u, 0x4fu, 0xf5u, 0x1au, 0xfcu,
+    0x20u, 0x46u, 0x32u, 0x46u, 0x4fu, 0xf4u, 0x95u, 0x71u, 0x4au, 0xf5u, 0x12u, 0xe9u,
+    0x0bu, 0x20u, 0x10u, 0x21u, 0x22u, 0x46u, 0x46u, 0xf5u, 0x2au, 0xecu, 0x4au, 0xf5u,
+    0x34u, 0xe9u, 0xbdu, 0xe8u, 0xf0u, 0x41u, 0x09u, 0xf0u, 0x09u, 0xbdu,
+};
+
+/*
+ * 原厂 Shoot Mode 提交 viewUnified2 +0x006dec6c(this, item)。this 不使用，按菜单项号
+ * 分支（跳转表 +0x6dec9e）。照片项 4/5/6/7 = P/A/S/M：Bkup_Write(0x010708bf, 2/3/4/5)
+ * 后 viewManagerIf::openView(0xc3, 0x20000003..6)。ViewStlrec 把打开参数存进
+ * +0x354，左上角模式图标按它选择，所以只调 setter 时图标与该备份停在旧档位。
+ * QEMU r123：setter 到 S 后调用 item 6，0x010708bf 19→4，照片视图重开，左上角
+ * P→S，原厂 getter 仍读回 S，插件在重开后的视图中继续工作。
+ */
+#define ZVP_SHOOT_COMMIT_OFF   0x006DEC6Cu
+#define ZVP_REC_MODE_BKID      0x010708BF
+#define ZVP_STILL_ITEM_BASE    3   /* item = 3 + raw（P=4 … M=7） */
+#define ZVP_STILL_REC_BASE     1   /* 0x010708bf = 1 + raw（P=2 … M=5） */
+/* 菜单项 0xc = Intelligent Auto：Bkup_Write(0x010708bf, 1)、writeBackup(0x01070a5e, 6)、
+ * openView(0xc3, 0x20000001)。QEMU r131：备份 5→1，左上角为 iAuto 图标，getter 仍读回 M。 */
+#define ZVP_STILL_ITEM_IAUTO   0x0c
+#define ZVP_STILL_REC_IAUTO    1u
+/* Movie Shoot Mode items 0x25 through 0x28 share raw P/A/S/M.
+ * Item 0x29 writes rec mode 40 and reopens view 0x7b with 0x20000012. */
+#define ZVP_MOVIE_ITEM_BASE    0x24
+#define ZVP_MOVIE_ITEM_IAUTO   0x29
+#define ZVP_MOVIE_REC_IAUTO    40u
+/* Movie exposure backup: items 0x25..0x28 write 1..4 into it. Every other stock path
+ * that puts movie into Intelligent Auto first stores 6 there with BackupManager::
+ * Bkup_Write, then rec mode 40 and openView(0x7b, 0x20000012). */
+#define ZVP_MOVIE_EXP_BKID     0x01070314u
+#define ZVP_MOVIE_EXP_IAUTO    6u
+
+static const uint8_t k_shoot_commit_sig[20] = {
+    0xb0u, 0xb5u, 0x84u, 0xb0u, 0x00u, 0xafu, 0x0cu, 0x46u, 0xffu, 0xf7u,
+    0xd0u, 0xffu, 0x38u, 0x1du, 0x00u, 0x25u, 0xfdu, 0x73u, 0xbdu, 0x73u,
+};
+
+/* FW 2.03 的 CmnViewProcessDataMgr 虚表 get/set 槽。两者均按功能 ID 转发。 */
+static const uint8_t k_pp_get_sig[] = {
+    0x98, 0xb5, 0x00, 0xaf, 0x14, 0x46, 0xff, 0xf7, 0x5b, 0xfe, 0x20, 0xb1,
+    0x03, 0x68, 0x21, 0x46, 0x5b, 0x69, 0x98, 0x47, 0x98, 0xbd, 0x98, 0xbd,
+};
+static const uint8_t k_pp_set_sig[] = {
+    0x98, 0xb5, 0x00, 0xaf, 0x14, 0x46, 0xff, 0xf7, 0x68, 0xff, 0x20, 0xb1,
+    0x03, 0x68, 0x21, 0x46, 0x1b, 0x6e, 0x98, 0x47, 0x98, 0xbd, 0x98, 0xbd,
+};
+
+static struct {
+    bool                       probed;
+    zvp_dial_fn_expmode_get_t  get;
+    zvp_dial_fn_expmode_set_t  set;
+    /* CmnForUseMultipleViewStatus 静态状态位读取（只读全局标志，无参数） */
+    zvp_dial_fn_view_flag_t    menu;
+    zvp_dial_fn_view_flag_t    fn_menu;
+    zvp_dial_fn_view_flag_t    qnavi_menu;
+    zvp_dial_fn_view_flag_t    pb;
+    zvp_dial_fn_view_flag_t    pb_open;
+    zvp_dial_fn_view_flag_t    movie_mode;
+    zvp_dial_fn_view_flag_t    movie_running;
+    zvp_dial_fn_wrap_ctor_t    wrap_ctor;
+    zvp_dial_fn_wrap_dtor_t    wrap_dtor;
+    zvp_dial_fn_wrap_is_rec_t  is_rec;
+    zvp_dial_fn_mwrap_bk_read_t read_category;
+    zvp_dial_fn_wrap_ctor_t    pp_ctor;
+    zvp_dial_fn_wrap_dtor_t    pp_dtor;
+    const uintptr_t           *pp_vtable;
+    zvp_dial_fn_pp_get_t       pp_get;
+    zvp_dial_fn_pp_set_t       pp_set;
+    zvp_dial_fn_shoot_commit_t shoot_commit;
+    zvp_dial_fn_emit_key_t     emit_key;
+} s_expmode;
+
+static void expmode_resolve(void)
+{
+    if (s_expmode.probed) {
+        return;
+    }
+    s_expmode.probed = true;
+
+    static const char k_vu2[] = "/usr/lib/viewUnified2.so";
+    uintptr_t vb = zvp_hal_find_module_base("viewUnified2.so");
+    void *getter = zvp_hal_find_sym(
+        "_ZN33CmnViewModelWrpCameraExposureMode21getExposureModeActValEv", k_vu2);
+    /* 导出 getter 必须正好落在 FW 2.03 偏移处，用它确认模块基址后才信任相邻的未导出 setter */
+    bool base_ok = vb != 0u && getter == (void *)(vb + ZVP_EXPMODE_GETTER_OFF + 1u);
+    bool get_sig = base_ok && memcmp((const void *)(vb + ZVP_EXPMODE_GETTER_OFF),
+                                     k_expmode_getter_sig, sizeof(k_expmode_getter_sig)) == 0;
+    bool set_sig = base_ok && memcmp((const void *)(vb + ZVP_EXPMODE_SETTER_OFF),
+                                     k_expmode_setter_sig, sizeof(k_expmode_setter_sig)) == 0;
+    if (get_sig && set_sig) {
+        s_expmode.get = (zvp_dial_fn_expmode_get_t)getter;
+        s_expmode.set = (zvp_dial_fn_expmode_set_t)(vb + ZVP_EXPMODE_SETTER_OFF + 1u); /* Thumb */
+
+        /* FW 2.03 center-button event producer. Check the whole helper and its
+         * literal, including the call to the original input filter. */
+        const uint8_t *emit = (const uint8_t *)(vb + 0x428d50u);
+        uint32_t signature = 2166136261u;
+        for (unsigned i = 0; i < 96; ++i) signature = (signature ^ emit[i]) * 16777619u;
+        if (signature == 0xb0b2bb41u)
+            s_expmode.emit_key = (zvp_dial_fn_emit_key_t)(vb + 0x428d51u);
+
+        void *category = zvp_hal_find_sym("_ZN21CmnViewModelIfWrapper10backupReadEiPv", k_vu2);
+        if (category == (void *)(vb + 0x6c9127u)) {
+            s_expmode.read_category = (zvp_dial_fn_mwrap_bk_read_t)category;
+        }
+        if (memcmp((const void *)(vb + ZVP_SHOOT_COMMIT_OFF), k_shoot_commit_sig,
+                   sizeof(k_shoot_commit_sig)) == 0) {
+            s_expmode.shoot_commit = (zvp_dial_fn_shoot_commit_t)(vb + ZVP_SHOOT_COMMIT_OFF + 1u); /* Thumb */
+        }
+        void *ctor = zvp_hal_find_sym("_ZN24CmnViewRemoteDataMgrUtilC1Ev", k_vu2);
+        void *dtor = zvp_hal_find_sym("_ZN24CmnViewRemoteDataMgrUtilD1Ev", k_vu2);
+        if (ctor == (void *)(vb + 0x5cf939u) && dtor == (void *)(vb + 0x5cf8e1u) &&
+            memcmp((const void *)(vb + 0x48dae8u), k_pp_get_sig, sizeof(k_pp_get_sig)) == 0 &&
+            memcmp((const void *)(vb + 0x48d8ceu), k_pp_set_sig, sizeof(k_pp_set_sig)) == 0) {
+            s_expmode.pp_ctor = (zvp_dial_fn_wrap_ctor_t)ctor;
+            s_expmode.pp_dtor = (zvp_dial_fn_wrap_dtor_t)dtor;
+            s_expmode.pp_vtable = (const uintptr_t *)(vb + 0xbaf6b8u);
+            s_expmode.pp_get = (zvp_dial_fn_pp_get_t)(vb + 0x48dae9u);
+            s_expmode.pp_set = (zvp_dial_fn_pp_set_t)(vb + 0x48d8cfu);
+        }
+    }
+
+    s_expmode.menu = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+        "_ZN27CmnForUseMultipleViewStatus22getMenuExistenceStatusEv", k_vu2);
+    s_expmode.fn_menu = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+        "_ZN27CmnForUseMultipleViewStatus24getFnMenuExistenceStatusEv", k_vu2);
+    s_expmode.qnavi_menu = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+        "_ZN27CmnForUseMultipleViewStatus27getQNaviMenuExistenceStatusEv", k_vu2);
+    s_expmode.pb = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+        "_ZN27CmnForUseMultipleViewStatus20getPbExistenceStatusEv", k_vu2);
+    s_expmode.pb_open = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+        "_ZN18WrapperSettingUtil14isPlaybackOpenEv", k_vu2);
+    s_expmode.movie_mode = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+        "_ZN27CmnForUseMultipleViewStatus18getMovieModeStatusEv", k_vu2);
+    s_expmode.movie_running = (zvp_dial_fn_view_flag_t)zvp_hal_find_sym(
+        "_ZN27CmnForUseMultipleViewStatus21getMovieRunningStatusEv", k_vu2);
+    s_expmode.wrap_ctor = (zvp_dial_fn_wrap_ctor_t)zvp_hal_find_sym(
+        "_ZN18WrapperSettingUtilC1Ev", k_vu2);
+    s_expmode.wrap_dtor = (zvp_dial_fn_wrap_dtor_t)zvp_hal_find_sym(
+        "_ZN18WrapperSettingUtilD1Ev", k_vu2);
+    s_expmode.is_rec = (zvp_dial_fn_wrap_is_rec_t)zvp_hal_find_sym(
+        "_ZN18WrapperSettingUtil16isMovieRecordingEP15ViewBaseProduct", k_vu2);
+
+    zvp_logf("[mode_dial] stock exposure model vb=0x%08x getter=%p base=%d sig_get=%d sig_set=%d "
+             "menu=%d fn=%d qn=%d pb=%d pbo=%d mv=%d run=%d rec=%d category=%d pp=%d commit=%d",
+             (unsigned)vb, getter, base_ok ? 1 : 0, get_sig ? 1 : 0, set_sig ? 1 : 0,
+             s_expmode.menu != NULL, s_expmode.fn_menu != NULL, s_expmode.qnavi_menu != NULL,
+             s_expmode.pb != NULL, s_expmode.pb_open != NULL, s_expmode.movie_mode != NULL,
+             s_expmode.movie_running != NULL,
+             s_expmode.wrap_ctor && s_expmode.wrap_dtor && s_expmode.is_rec,
+             s_expmode.read_category != NULL, s_expmode.pp_ctor != NULL,
+             s_expmode.shoot_commit != NULL);
+}
+
+bool zvp_bridge_center_replay_available(void)
+{
+    expmode_resolve();
+    return s_expmode.emit_key != NULL;
+}
+
+void zvp_bridge_replay_center_press(void)
+{
+    /* Called synchronously from the original center release callback only.
+     * Never retain Sony Event objects or call the filter from the UI ticker. */
+    const uint32_t parameter = 0;
+    if (s_expmode.emit_key) s_expmode.emit_key(ZVP_EV_ENTER_PRESS, &parameter);
+}
+
+bool zvp_bridge_exp_mode_available(void)
+{
+    expmode_resolve();
+    return s_expmode.get != NULL && s_expmode.set != NULL &&
+           s_expmode.menu != NULL && s_expmode.fn_menu != NULL &&
+           s_expmode.qnavi_menu != NULL && s_expmode.pb != NULL &&
+           s_expmode.movie_mode != NULL && s_expmode.movie_running != NULL &&
+           s_expmode.read_category != NULL;
+}
+
+bool zvp_bridge_exp_mode_read(int32_t *out_raw)
+{
+    expmode_resolve();
+    if (!s_expmode.get || !out_raw) {
+        return false;
+    }
+    int raw = s_expmode.get(NULL); /* 不使用 this */
+    if (raw == 0) {
+        return false;
+    }
+    *out_raw = (int32_t)raw;
+    return true;
+}
+
+bool zvp_bridge_exp_mode_apply(int32_t raw)
+{
+    expmode_resolve();
+    if (!s_expmode.set || raw < ZVP_EXPMODE_RAW_MIN || raw > ZVP_EXPMODE_RAW_MAX) {
+        return false;
+    }
+    s_expmode.set((int)raw);
+    return true;
+}
+
+int zvp_bridge_shoot_pasm_commit(uint8_t category, int32_t raw)
+{
+    uint8_t current;
+    if (!zvp_bridge_shoot_auto_available() || !zvp_bridge_shoot_category_read(&current) ||
+        current != category || (category != ZVP_DIAL_CATEGORY_STILL && category != ZVP_DIAL_CATEGORY_MOVIE) ||
+        raw < ZVP_EXPMODE_RAW_MIN || raw > ZVP_EXPMODE_RAW_MAX) {
+        return -1;
+    }
+    uint32_t rec = UINT32_MAX;
+    if (s_expmode.read_category(ZVP_REC_MODE_BKID, &rec) != 0) {
+        return -1;
+    }
+    if (category == ZVP_DIAL_CATEGORY_STILL && (rec & 0xffu) == (uint32_t)(ZVP_STILL_REC_BASE + raw)) {
+        return 0; /* 原厂照片档位已是目标：不重开视图 */
+    }
+    int base = category == ZVP_DIAL_CATEGORY_STILL ? ZVP_STILL_ITEM_BASE : ZVP_MOVIE_ITEM_BASE;
+    s_expmode.shoot_commit(NULL, base + (int)raw);
+    return 1;
+}
+
+bool zvp_bridge_shoot_auto_available(void)
+{
+    expmode_resolve();
+    return s_expmode.shoot_commit != NULL && s_expmode.read_category != NULL;
+}
+
+/* 0x010708bf identifies the stock AUTO view while the exposure model is restarting. */
+bool zvp_bridge_shoot_iauto_read(uint8_t category, bool *out_iauto)
+{
+    uint8_t current;
+    uint32_t rec = UINT32_MAX;
+    if (!out_iauto || !zvp_bridge_shoot_category_read(&current) || current != category ||
+        s_expmode.read_category(ZVP_REC_MODE_BKID, &rec) != 0) {
+        return false;
+    }
+    rec &= 0xffu;
+    *out_iauto = (category == ZVP_DIAL_CATEGORY_STILL && rec == ZVP_STILL_REC_IAUTO) ||
+                 (category == ZVP_DIAL_CATEGORY_MOVIE && rec == ZVP_MOVIE_REC_IAUTO);
+    return true;
+}
+
+int zvp_bridge_shoot_auto_commit(uint8_t category)
+{
+    bool iauto;
+    if ((category != ZVP_DIAL_CATEGORY_STILL && category != ZVP_DIAL_CATEGORY_MOVIE) ||
+        !zvp_bridge_shoot_auto_available() || !zvp_bridge_shoot_iauto_read(category, &iauto)) {
+        return -1;
+    }
+    if (iauto) {
+        return 0;
+    }
+    if (category == ZVP_DIAL_CATEGORY_MOVIE) {
+        /* Same write, value and order as the stock movie iAuto paths (see ZVP_MOVIE_EXP_BKID). */
+        uint8_t exp = 0xffu;
+        if (!zvp_hal_sony_ensure_syms() || !movie_read_u8(ZVP_MOVIE_EXP_BKID, true, &exp)) {
+            return -1;
+        }
+        if (exp != ZVP_MOVIE_EXP_IAUTO) {
+            int rc = movie_write_entry(ZVP_MOVIE_EXP_BKID, 0u, ZVP_MOVIE_EXP_IAUTO, true, false);
+            zvp_logf("[mode_dial] movie exposure backup %u -> %u rc=%d", (unsigned)exp,
+                     (unsigned)ZVP_MOVIE_EXP_IAUTO, rc);
+            if (rc != 0) {
+                return -1;
+            }
+        }
+    }
+    int item = category == ZVP_DIAL_CATEGORY_STILL ? ZVP_STILL_ITEM_IAUTO : ZVP_MOVIE_ITEM_IAUTO;
+    s_expmode.shoot_commit(NULL, item);
+    return 1;
+}
+
+bool zvp_bridge_shoot_category_read(uint8_t *out_category)
+{
+    expmode_resolve();
+    uint32_t value = UINT32_MAX;
+    if (!out_category || !s_expmode.read_category ||
+        s_expmode.read_category(ZVP_SHOOT_CATEGORY_BKID, &value) != 0 ||
+        (value & 0xffu) > 2u) {
+        return false;
+    }
+    *out_category = (uint8_t)((value & 0xffu) + ZVP_DIAL_CATEGORY_STILL);
+    return true;
+}
+
+static void *mode_dial_pp_manager(void)
+{
+    expmode_resolve();
+    if (!s_expmode.pp_ctor) {
+        return NULL;
+    }
+    /* 原厂工具的 +4 保存进程级 manager，析构只清理工具自己的容器。 */
+    _Alignas(8) uint8_t util[256] = {0};
+    void *manager = NULL;
+    s_expmode.pp_ctor(util);
+    memcpy(&manager, util + 4u, sizeof(manager));
+    s_expmode.pp_dtor(util);
+
+    const uintptr_t *vtable = NULL;
+    if (manager) {
+        memcpy(&vtable, manager, sizeof(vtable));
+    }
+    if (vtable != s_expmode.pp_vtable ||
+        vtable[3] != (uintptr_t)s_expmode.pp_get ||
+        vtable[17] != (uintptr_t)s_expmode.pp_set) {
+        return NULL;
+    }
+    return manager;
+}
+
+bool zvp_bridge_picture_profile_read(int *out_pp)
+{
+    void *manager = out_pp ? mode_dial_pp_manager() : NULL;
+    if (!manager) {
+        return false;
+    }
+    int value = -1;
+    s_expmode.pp_get(manager, ZVP_PP_FUNCTION_ID, &value);
+    if (value < 0 || value > ZVP_PP_STOCK_OFF) {
+        return false;
+    }
+    *out_pp = value == ZVP_PP_STOCK_OFF ? ZVP_DIAL_PP_OFF : value + 1;
+    return true;
+}
+
+bool zvp_bridge_picture_profile_apply(int pp)
+{
+    void *manager = pp >= ZVP_DIAL_PP_OFF && pp <= ZVP_DIAL_PP_MAX
+                    ? mode_dial_pp_manager() : NULL;
+    if (!manager) {
+        return false;
+    }
+    int value = pp == ZVP_DIAL_PP_OFF ? ZVP_PP_STOCK_OFF : pp - 1;
+    s_expmode.pp_set(manager, ZVP_PP_FUNCTION_ID, value);
+    return true; /* 生效由驱动另行读回 */
+}
+
+void zvp_bridge_read_shoot_state(zvp_shoot_state_t *out)
+{
+    if (!out) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    expmode_resolve();
+    out->valid = s_expmode.menu && s_expmode.pb && s_expmode.movie_mode && s_expmode.movie_running;
+    out->camera_menu = (s_expmode.menu && s_expmode.menu()) ||
+                       (s_expmode.fn_menu && s_expmode.fn_menu()) ||
+                       (s_expmode.qnavi_menu && s_expmode.qnavi_menu());
+    out->playback = (s_expmode.pb && s_expmode.pb()) ||
+                    (s_expmode.pb_open && s_expmode.pb_open());
+    out->movie_mode = s_expmode.movie_mode && s_expmode.movie_mode();
+    out->recording = s_expmode.movie_running && s_expmode.movie_running();
+    if (!out->recording && s_expmode.wrap_ctor && s_expmode.wrap_dtor && s_expmode.is_rec) {
+        uint8_t util_buf[32];
+        memset(util_buf, 0, sizeof(util_buf));
+        s_expmode.wrap_ctor(util_buf);
+        out->recording = s_expmode.is_rec(util_buf, NULL) != 0;
+        s_expmode.wrap_dtor(util_buf);
+    }
+}

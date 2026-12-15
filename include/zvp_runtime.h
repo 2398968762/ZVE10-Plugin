@@ -17,6 +17,8 @@
 #include "zvp_color_cal.h"
 #include "zvp_palette.h"
 #include "zvp_menu_touch.h"
+#include "zvp_mode_dial_driver.h"
+#include "zvp_mode_dial_view.h"
 #include "lvgl.h"
 
 #ifdef __cplusplus
@@ -73,6 +75,33 @@ int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops);
 int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
 int zvp_bridge_init_menu_touch_ops(zvp_menu_touch_ops_t *out_ops);
 int zvp_bridge_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_len);
+
+/* 虚拟模式拨盘：原厂曝光模式 getter/setter 与拍摄待机状态（仅 UI 主线程调用）。
+ * 实现位于 src/zvp_native_bridge.c（经 hal_sony_model / hal_phys 调用原厂符号）。 */
+typedef struct zvp_shoot_state {
+    bool valid;        /* 关键状态符号均已解析 */
+    bool camera_menu;  /* 原厂 MENU / Fn / Quick Navi */
+    bool playback;
+    bool movie_mode;
+    bool recording;
+} zvp_shoot_state_t;
+
+bool zvp_bridge_exp_mode_available(void);
+bool zvp_bridge_center_replay_available(void);
+void zvp_bridge_replay_center_press(void);
+bool zvp_bridge_exp_mode_read(int32_t *out_raw);
+bool zvp_bridge_exp_mode_apply(int32_t raw);
+/* 照片 P/A/S/M：经原厂 Shoot Mode 提交对齐 0x010708bf 与照片视图。0 已一致，1 已提交，-1 不可用 */
+int zvp_bridge_shoot_pasm_commit(uint8_t category, int32_t raw);
+/* 照片 Intelligent Auto：原厂提交可用；当前是否 iAuto（照片类别且 0x010708bf 为 1）；
+ * 经原厂提交菜单项 0xc 进入 iAuto（0 已是，1 已提交，-1 不可用） */
+bool zvp_bridge_shoot_auto_available(void);
+bool zvp_bridge_shoot_iauto_read(uint8_t category, bool *out_iauto);
+int zvp_bridge_shoot_auto_commit(uint8_t category);
+bool zvp_bridge_shoot_category_read(uint8_t *out_category);
+bool zvp_bridge_picture_profile_read(int *out_pp);
+bool zvp_bridge_picture_profile_apply(int pp);
+void zvp_bridge_read_shoot_state(zvp_shoot_state_t *out);
 bool zvp_runtime_should_handle_native_touch(void);
 void zvp_bridge_cleanup_internal_drive_b(void);
 int zvp_bridge_ensure_ticker(zvp_native_bridge_t *br);
@@ -175,6 +204,10 @@ typedef struct zvp_ui {
     lv_obj_t *m1_body;
     lv_obj_t *pages[ZVP_PAGE_COUNT];
 
+    /* 虚拟模式拨盘浮层（首次显示时惰性创建，位于其它悬浮窗之上；设置项状态由操控页自身持有） */
+    zvp_mode_dial_view_t mode_dial_view;
+    bool      mode_dial_view_ready;
+
     /* 调色盘拖拽性能统计（entry / lvgl_port 共享只写计数） */
     uint64_t  pal_drag_start_ms;
     uint32_t  pal_drag_tp_cnt;
@@ -193,6 +226,9 @@ void zvp_ui_switch_page(zvp_ui_t *ui, zvp_ui_page_t page);
 void zvp_ui_set_visible(zvp_ui_t *ui, bool visible);
 void zvp_ui_toggle_palette(zvp_ui_t *ui, const char *src);
 void zvp_ui_sync_overlay(zvp_ui_t *ui);
+/* 每帧推进虚拟模式拨盘旋转动画（仅在拨盘可见且状态变化时调用） */
+void zvp_ui_sync_mode_dial(zvp_ui_t *ui, uint64_t now_ms);
+void zvp_ui_prepare_mode_dial(zvp_ui_t *ui);
 bool zvp_ui_handle_nav_key(zvp_ui_t *ui, uint32_t act_mask);
 void zvp_ui_reset_state(zvp_ui_t *ui);
 
@@ -213,10 +249,27 @@ typedef struct zvp_touch_sample {
 } zvp_touch_sample_t;
 
 typedef struct zvp_keylog_sample {
-    uint32_t w0;
-    uint32_t w2;
+    zvp_infra_input_event_t event;
+    uint32_t arrival_ms;
+    uint8_t source;
     bool consumed;
 } zvp_keylog_sample_t;
+
+/* 虚拟模式拨盘单次按住/滑动的帧时序统计（UI 主线程读写） */
+typedef struct {
+    uint64_t start_ms;
+    uint64_t first_ms;
+    uint64_t last_ms;
+    uint64_t longest_gap_ms;
+    uint64_t longest_refresh_ms;
+    uint64_t callback_end_ms;
+    uint64_t longest_callback_ms;
+    uint64_t longest_wait_ms;
+    zvp_mode_dial_cadence_t cadence;
+    uint32_t gaps_over_66ms;
+    uint32_t frames;
+    int32_t last_angle_mdeg;
+} zvp_dial_frame_stats_t;
 
 typedef struct zvp_edge_diag_sample {
     int16_t raw_x;
@@ -245,6 +298,7 @@ typedef struct zvp_runtime {
     uint64_t last_anim_ms;
     long ui_tid;
     zvp_gate_status_t gate_status;
+    zvp_dial_frame_stats_t dial_frames;
 
     /* 输入线程 -> UI 主线程单生产者单消费者无锁队列 */
     volatile uint32_t act_queue[ZVP_ACT_QUEUE_SIZE];
@@ -323,6 +377,20 @@ typedef struct zvp_runtime {
     bool     wall_mono_is_boottime;
     int64_t  last_wall_mono_diff_ms;
     zvp_input_state_t input;
+    /* 虚拟模式拨盘：输入线程只推送带时间戳的事件，UI 主线程驱动状态机与原厂读写 */
+    zvp_mode_dial_event_queue_t mode_dial_events;
+    zvp_mode_dial_driver_t mode_dial;
+    uint64_t mode_dial_last_poll_ms;
+    int32_t  mode_dial_commit_raw; /* 照片类别中本插件写入的曝光，读回到位后提交；0 为无 */
+    uint64_t mode_dial_active_ms;  /* 拨盘最近一次可见、拨杆按住或有待处理事件的时刻 */
+    /* 未被拨盘接管、交给原厂的外圈拨轮或机顶拨盘最近一次转动（单调毫秒低 32 位，输入线程写） */
+    uint32_t mode_dial_stock_turn_ms;
+    int32_t  mode_dial_leave_raw;  /* 经原厂提交离开 iAuto 后待写入 setter 的曝光；0 为无 */
+    uint64_t mode_dial_leave_ms;   /* 离开 iAuto 的原厂提交时刻 */
+    uint64_t mode_dial_leave_try_ms; /* 离开 iAuto 后最近一次调用 setter 的时刻 */
+    int32_t  mode_dial_leave_from; /* 离开 iAuto 提交时 getter 的读数（iAuto 下为 6） */
+    uint8_t  mode_dial_leave_tries;/* 离开 iAuto 后已调用 setter 的次数 */
+    uint8_t  mode_dial_leave_category; /* 原厂提交所属的拍摄类别 */
     bool     zoom_bk_captured;
     uint8_t  zoom_bk_orig[6]; /* [0/1]=C4 槽 still/movie, [2/3]=槽B, [4/5]=槽C */
     zvp_native_bridge_t bridge;

@@ -155,6 +155,10 @@ void zvp_boot_guard_mark_healthy(const zvp_boot_guard_ops_t *ops,
  * ========================================================================== */
 
 #define ZVP_C1_LONG_PRESS_MS 500u
+#define ZVP_DIAL_CENTER_HOLD_MS 500u
+typedef enum {
+    ZVP_CENTER_PASS, ZVP_CENTER_CONSUME, ZVP_CENTER_REPLAY, ZVP_CENTER_OPEN
+} zvp_center_action_t;
 
 typedef enum {
     ZVP_C1_MODE_LONG_PRESS = 0,     /* 默认：长按 >=500ms 开关菜单；短按透传给相机原功能 */
@@ -188,7 +192,12 @@ typedef enum {
     ZVP_ACT_REPLAY_DEL           = 1 << 22, /* DEL 短按松手时立即回放暂扣的按下事件 */
     ZVP_ACT_TOGGLE_LUT_DRAWER    = 1 << 23, /* 开关独立左滑滤镜抽屉（非菜单快捷入口） */
     ZVP_ACT_OPEN_LUT_DRAWER      = 1 << 24, /* 打开独立滤镜抽屉（左缘右滑触发） */
-    ZVP_ACT_CLOSE_LUT_DRAWER     = 1 << 25  /* 关闭独立滤镜抽屉（抽屉内左滑/返回键） */
+    ZVP_ACT_CLOSE_LUT_DRAWER     = 1 << 25, /* 关闭独立滤镜抽屉（抽屉内左滑/返回键） */
+    /* 虚拟模式拨盘：动作位从 26 起接续到本地既有动作位之后（勿与上游同值复用） */
+    ZVP_ACT_MODE_DIAL_W       = 1 << 26, /* 虚拟模式拨盘：W 端按下/松开边沿（逆时针） */
+    ZVP_ACT_MODE_DIAL_T       = 1 << 27, /* 虚拟模式拨盘：T 端按下/松开边沿（顺时针） */
+    ZVP_ACT_MODE_DIAL_CONFIRM = 1 << 28, /* 拨盘可见时中心键：立即确认 */
+    ZVP_ACT_MODE_DIAL_CANCEL  = 1 << 29  /* 拨盘可见时 MENU / 半按快门：取消 */
 } zvp_input_action_t;
 
 /* 变焦拨杆 (W / T) 可配置功能映射列表（已移除 ISO / 驱动模式 / 曝光补偿 / DISP）
@@ -223,7 +232,8 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_SOFT_SKIN      = 22, /* 柔肤效果 */
     ZVP_ZOOM_FUNC_PORTRAIT_FRAME = 23, /* 肖像构图 */
     ZVP_ZOOM_FUNC_LOCK_ON_AF     = 24, /* 对象跟踪 (Lock-on AF) */
-    ZVP_ZOOM_FUNC_COUNT          = 25
+    ZVP_ZOOM_FUNC_MODE_DIAL      = 25, /* 虚拟模式拨盘（W/T 两端同时占用，不占原厂键槽） */
+    ZVP_ZOOM_FUNC_COUNT          = 26
 } zvp_zoom_func_t;
 
 /* 存活虚拟槽位数量：C4 (0x150103A0) / B (0x150103B0) / C (0x150104C0)。
@@ -238,6 +248,14 @@ typedef struct zvp_zoom_slot_plan {
     uint8_t  vslot_still_fid[ZVP_ZOOM_VSLOT_COUNT];
     uint8_t  vslot_movie_fid[ZVP_ZOOM_VSLOT_COUNT];
 } zvp_zoom_slot_plan_t;
+
+typedef struct zvp_mode_dial_lever {
+    bool down;
+    bool owned;
+    bool aux_down;
+    bool aux_owned;
+    bool ccw; /* latch the chosen direction until the release */
+} zvp_mode_dial_lever_t;
 
 typedef struct zvp_input_state {
     zvp_c1_mode_t c1_mode;
@@ -258,6 +276,24 @@ typedef struct zvp_input_state {
     bool playback_active;
     bool zoom_w_is_down;
     bool zoom_t_is_down;
+
+    /* 虚拟模式拨盘输入态（W/T 两侧各自锁存归属，跨上下文变化保持到松开） */
+    bool mode_dial_ready; /* W/T only */
+    bool dial_reverse;
+    bool dial_center_enabled;
+    bool dial_center_ready;
+    bool dial_wheel_active;
+    uint32_t center_hold;
+    uint32_t center_started_ms;
+    zvp_mode_dial_lever_t mode_dial_w;
+    zvp_mode_dial_lever_t mode_dial_t;
+    /* 拨盘浮层可见时接管中心键（确认）与 MENU（取消）；按下被接管后其松开也一并吞掉 */
+    bool mode_dial_visible;
+    /* 确认后拨盘已收起、写入仍在后台进行：中心键与 MENU 继续由拨盘吞掉（两者此时都是空操作），
+     * 不让 MENU 打开原厂菜单而打断写到一半的模式 + PP */
+    bool mode_dial_applying;
+    bool mode_dial_enter_owned;
+    bool mode_dial_menu_owned;
 
     /* 左缘右滑呼出 / 抽屉内左滑关闭手势跟踪（逻辑坐标系，已随 rot180 换算） */
     bool    edge_watch_active;
@@ -312,6 +348,22 @@ typedef struct zvp_input_state {
 void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode);
 void zvp_input_set_c1_mode(zvp_input_state_t *st, zvp_c1_mode_t mode);
 void zvp_input_set_zoom_map(zvp_input_state_t *st, zvp_zoom_func_t w_func, zvp_zoom_func_t t_func);
+/* Menu pick for one end. The mode dial always takes both ends; leaving it resets the other end. */
+void zvp_input_select_zoom_func(zvp_input_state_t *st, bool is_w, zvp_zoom_func_t func);
+/* Set eligibility for new lever gestures. An owned press keeps its release. */
+void zvp_input_set_mode_dial_ready(zvp_input_state_t *st, bool ready);
+void zvp_input_set_center_ready(zvp_input_state_t *st, bool ready);
+bool zvp_input_center_pending(const zvp_input_state_t *st);
+zvp_center_action_t zvp_input_center_event(zvp_input_state_t *st, uint32_t event, uint64_t now_ms);
+bool zvp_input_center_tick(zvp_input_state_t *st, uint64_t now_ms);
+bool zvp_input_owns_wheel(const zvp_input_state_t *st, uint32_t keycode);
+/* Signed-speed packet or its FW 2.03 directional createEvent. One pulse, one step. */
+int zvp_input_wheel_step(uint32_t event, int32_t speed);
+/* True for the top control dial (Picture Profile strip), false for the rear wheel. */
+bool zvp_input_dial_is_pp(uint32_t keycode);
+/* Overlay visibility: while visible, ENTER confirms and MENU / half-press cancel. */
+void zvp_input_set_mode_dial_visible(zvp_input_state_t *st, bool visible);
+void zvp_input_set_mode_dial_applying(zvp_input_state_t *st, bool applying);
 void zvp_input_set_safety_hotkey(zvp_input_state_t *st, uint8_t hk);
 void zvp_zoom_build_slot_plan(zvp_zoom_func_t w_func,
                               zvp_zoom_func_t t_func,

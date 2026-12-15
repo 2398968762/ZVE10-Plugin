@@ -523,7 +523,10 @@ void zvp_bridge_blit_argb8888(zvp_native_bridge_t *br,
     void *bits = NULL;
     int lock_rc = s_obj.grm_lock_bits(br->bmp_obj, -1, &bits);
     static uint32_t s_blit_logs = 0;
-    if (s_blit_logs < 6u) {
+    /* 虚拟模式拨盘可见时不打印前几次 blit 诊断，避免拖慢拨轮首帧 */
+    const zvp_runtime_t *blit_rt = zvp_runtime_get();
+    bool trace = s_blit_logs < 6u && (!blit_rt || !blit_rt->input.mode_dial_visible);
+    if (trace) {
         s_blit_logs++;
         zvp_logf("blit #%u: rect=(%d,%d)-(%d,%d) lock_rc=%d bits=%p pitch=%d",
                  (unsigned)s_blit_logs, (int)x1, (int)y1, (int)x2, (int)y2,
@@ -537,7 +540,7 @@ void zvp_bridge_blit_argb8888(zvp_native_bridge_t *br,
     int32_t w = x2 - x1 + 1;
     int32_t h = y2 - y1 + 1;
     uint32_t non_zero = 0;
-    bool count_nz = (s_blit_logs <= 2u);
+    bool count_nz = trace && s_blit_logs <= 2u;
 
     for (int32_t row = 0; row < h; ++row) {
         const uint32_t *src_row = argb_pixels + row * buf_stride_px;

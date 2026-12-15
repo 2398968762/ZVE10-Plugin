@@ -596,6 +596,10 @@ void zvp_runtime_save_prefs(void)
     cfg.palette_wb_y10 = g_rt.palette.wb_y10;
     cfg.zoom_w_func = (uint8_t)g_rt.input.zoom_w_func;
     cfg.zoom_t_func = (uint8_t)g_rt.input.zoom_t_func;
+    /* v8 kept these bytes zero. A tag also rejects stale reserved bytes. */
+    cfg.zoom_reserved[0] = 0xd5u;
+    cfg.zoom_reserved[1] = (g_rt.input.dial_reverse ? 1u : 0u) |
+                           (g_rt.input.dial_center_enabled ? 2u : 0u);
     cfg.hires_mode = (uint8_t)g_rt.hires.mode;
     cfg.opengate_mode = (uint8_t)g_rt.opengate.mode;
     cfg.zoom_bk_saved = g_rt.zoom_bk_captured ? 1u : 0u;
@@ -704,6 +708,346 @@ int zvp_runtime_sync_zoom_backup(void)
              (plan.vslot_used & 4u) ? plan.vslot_movie_fid[2] : g_rt.zoom_bk_orig[5],
              err);
     return err;
+}
+
+/* ============================================================================
+ * 虚拟模式拨盘运行时（仅 UI 主线程）：复用原厂曝光模式模型读写与原厂视图状态位
+ * ========================================================================== */
+#define ZVP_DIAL_COMMIT_IDLE_MS 500u /* 照片档位提交前要求的停手时间 */
+/*
+ * 离开 iAuto 时先提交当前类别的原厂 Shoot Mode 菜单项，由原厂更新备份并重开拍摄视图。
+ * 照片模式在自动与 P/A/S/M 之间换类时，原厂重新启动成像引擎（ObjCamera 0x7502/0x7500），
+ * 引擎回报完成后相机按备份切到目标档，getter 从 iAuto 的 6 变为目标（QEMU r135，无需
+ * setter）。完成前 ModelCamera 处于 neutral，丢弃曝光和 PP 写入（r132/r134/r135）。
+ * 因此提交后只等 getter：
+ *  - getter 读到目标即完成；若 getter 从提交起就是目标，至少等 ZVP_DIAL_LEAVE_SETTLE_MS；
+ *  - getter 已变成别的值（引擎就绪但档位不对），或提交后 ZVP_DIAL_LEAVE_FALLBACK_MS 仍未变，
+ *    才调用 setter 补写，两次间隔 ZVP_DIAL_LEAVE_RETRY_MS；
+ *  - 提交后 ZVP_DIAL_LEAVE_WINDOW_MS 仍未到位则放弃，之后照实报告 getter。
+ * 完成之前一直报告 AUTO，驱动据此等待，数字档的 PP 也等离开完成再写。
+ */
+#define ZVP_DIAL_LEAVE_FIRST_MS 150u
+#define ZVP_DIAL_LEAVE_SETTLE_MS 600u
+#define ZVP_DIAL_LEAVE_FALLBACK_MS 2500u
+#define ZVP_DIAL_LEAVE_RETRY_MS 700u
+#define ZVP_DIAL_LEAVE_WINDOW_MS 10000u
+#define ZVP_DIAL_NATIVE_IAUTO 6
+
+static bool mode_dial_read_raw(void *user, int32_t *out_raw)
+{
+    (void)user;
+    if (!zvp_bridge_exp_mode_read(out_raw)) {
+        return false;
+    }
+    /* The backup changes before the engine. Confirm AUTO after the model
+     * reports its Intelligent Auto exposure value. */
+    uint8_t category;
+    bool iauto = false;
+    if (zvp_bridge_shoot_category_read(&category) &&
+        ((g_rt.mode_dial_leave_raw != 0 && g_rt.mode_dial_leave_category == category) ||
+         (*out_raw == ZVP_DIAL_NATIVE_IAUTO &&
+          zvp_bridge_shoot_iauto_read(category, &iauto) && iauto))) {
+        *out_raw = ZVP_EXP_CODE_IAUTO;
+    }
+    return true;
+}
+
+static bool mode_dial_apply_raw(void *user, int32_t raw)
+{
+    (void)user;
+    uint8_t category;
+    if (!zvp_bridge_shoot_category_read(&category)) {
+        return false;
+    }
+    if (raw == ZVP_EXP_CODE_IAUTO) {
+        int rc = zvp_bridge_shoot_auto_commit(category);
+        zvp_logf("[mode_dial] iauto commit category=%u rc=%d", (unsigned)category, rc);
+        if (rc >= 0) {
+            g_rt.mode_dial_commit_raw = 0;
+            g_rt.mode_dial_leave_raw = 0;
+            zvp_mode_dial_set_apply_timeout(&g_rt.mode_dial.dial, ZVP_DIAL_LEAVE_WINDOW_MS);
+        }
+        return rc >= 0;
+    }
+    /* 离开 iAuto（或离开途中改选）：经原厂提交回到 P/A/S/M，由
+     * mode_dial_leave_iauto_step 等 getter 到位（见 ZVP_DIAL_LEAVE_FIRST_MS） */
+    bool iauto = false;
+    if ((g_rt.mode_dial_leave_raw != 0 && g_rt.mode_dial_leave_category == category) ||
+        (zvp_bridge_shoot_iauto_read(category, &iauto) && iauto)) {
+        int32_t from = 0;
+        if (!zvp_bridge_exp_mode_read(&from)) {
+            from = 0;
+        }
+        int rc = zvp_bridge_shoot_pasm_commit(category, raw);
+        zvp_logf("[mode_dial] leave iauto raw=%d from=%d rc=%d", (int)raw, (int)from, rc);
+        if (rc < 0) {
+            g_rt.mode_dial_leave_raw = 0;
+            return false;
+        }
+        g_rt.mode_dial_commit_raw = 0;
+        g_rt.mode_dial_leave_raw = raw;
+        g_rt.mode_dial_leave_category = category;
+        g_rt.mode_dial_leave_from = from;
+        g_rt.mode_dial_leave_ms = zvp_monotonic_ms();
+        g_rt.mode_dial_leave_tries = 0u;
+        /* Category changes restart the engine. Keep this request alive
+         * through that restart, then allow the usual readback budget for PP. */
+        zvp_mode_dial_set_apply_timeout(&g_rt.mode_dial.dial,
+                                        ZVP_DIAL_LEAVE_WINDOW_MS + ZVP_DIAL_TIMEOUT_MS);
+        return true;
+    }
+    int32_t before = 0;
+    int32_t after = 0;
+    (void)zvp_bridge_exp_mode_read(&before);
+    bool ok = zvp_bridge_exp_mode_apply(raw);
+    (void)zvp_bridge_exp_mode_read(&after);
+    zvp_logf("[mode_dial] apply raw %d -> %d ok=%d readback=%d",
+             (int)before, (int)raw, ok ? 1 : 0, (int)after);
+    if (ok && category == ZVP_DIAL_CATEGORY_STILL) {
+        g_rt.mode_dial_commit_raw = raw; /* 读回到位后再经原厂提交对齐照片视图 */
+    }
+    return ok;
+}
+
+/* 离开 iAuto 后等 getter 到位（见 ZVP_DIAL_LEAVE_FIRST_MS）。超出时间窗放弃，之后 getter
+ * 照实报告，驱动按超时与迟到确认处理。离开待机或切换拍摄类别时取消。 */
+static void mode_dial_leave_iauto_step(uint64_t now, const zvp_mode_dial_env_t *env)
+{
+    int32_t raw = g_rt.mode_dial_leave_raw;
+    if (raw == 0) {
+        return;
+    }
+    if (!env->standby || env->category != g_rt.mode_dial_leave_category) {
+        g_rt.mode_dial_leave_raw = 0;
+        zvp_logf("[mode_dial] leave iauto raw=%d dropped", (int)raw);
+        return;
+    }
+    uint64_t elapsed = now >= g_rt.mode_dial_leave_ms ? now - g_rt.mode_dial_leave_ms : 0u;
+    if (elapsed < ZVP_DIAL_LEAVE_FIRST_MS) {
+        return;
+    }
+    int32_t before = 0;
+    bool readable = zvp_bridge_exp_mode_read(&before);
+    if (readable && before == raw) {
+        /* getter 从别的值变成目标，或 setter 被接受，说明引擎已就绪；getter 从提交起就是
+         * 目标时无从判断，至少等稳定时间 */
+        if (g_rt.mode_dial_leave_from != raw || g_rt.mode_dial_leave_tries > 0u ||
+            elapsed >= ZVP_DIAL_LEAVE_SETTLE_MS) {
+            g_rt.mode_dial_leave_raw = 0;
+            zvp_logf("[mode_dial] leave iauto raw=%d done tries=%u after=%llums", (int)raw,
+                     (unsigned)g_rt.mode_dial_leave_tries, (unsigned long long)elapsed);
+        }
+        return;
+    }
+    if (elapsed >= ZVP_DIAL_LEAVE_WINDOW_MS) {
+        g_rt.mode_dial_leave_raw = 0;
+        zvp_logf("[mode_dial] leave iauto raw=%d gave up tries=%u readback=%d", (int)raw,
+                 (unsigned)g_rt.mode_dial_leave_tries, (int)before);
+        return;
+    }
+    /* getter 未变：引擎仍在换类，setter 会被丢弃，等原厂提交自己生效 */
+    bool unchanged = !readable || before == g_rt.mode_dial_leave_from;
+    if (unchanged && elapsed < ZVP_DIAL_LEAVE_FALLBACK_MS) {
+        return;
+    }
+    if (g_rt.mode_dial_leave_tries > 0u &&
+        now - g_rt.mode_dial_leave_try_ms < ZVP_DIAL_LEAVE_RETRY_MS) {
+        return;
+    }
+    bool ok = zvp_bridge_exp_mode_apply(raw);
+    if (g_rt.mode_dial_leave_tries < UINT8_MAX) {
+        g_rt.mode_dial_leave_tries++;
+    }
+    g_rt.mode_dial_leave_try_ms = now;
+    int32_t after = 0;
+    (void)zvp_bridge_exp_mode_read(&after);
+    zvp_logf("[mode_dial] leave iauto setter raw=%d try=%u ok=%d readback %d -> %d at=%llums",
+             (int)raw, (unsigned)g_rt.mode_dial_leave_tries, ok ? 1 : 0, (int)before, (int)after,
+             (unsigned long long)elapsed);
+}
+
+static bool mode_dial_read_category(void *user, uint8_t *out_category)
+{
+    (void)user;
+    return zvp_bridge_shoot_category_read(out_category);
+}
+
+static bool mode_dial_read_pp(void *user, int *out_pp)
+{
+    (void)user;
+    return zvp_bridge_picture_profile_read(out_pp);
+}
+
+static bool mode_dial_apply_pp(void *user, int pp)
+{
+    (void)user;
+    bool queued = zvp_bridge_picture_profile_apply(pp);
+    zvp_logf("[mode_dial] apply PP=%d queued=%d", pp, queued);
+    return queued;
+}
+
+static void runtime_step_mode_dial(uint64_t now, bool *io_render_now)
+{
+    zvp_input_state_t *in = &g_rt.input;
+    bool rocker = in->zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL;
+    bool center = in->dial_center_enabled && zvp_bridge_center_replay_available();
+    bool enabled = rocker || center;
+    if (!center && __atomic_load_n(&in->dial_center_ready, __ATOMIC_ACQUIRE))
+        zvp_input_set_center_ready(in, false);
+    /* 确认后拨盘立即收起，写入与读回在后台继续，期间也要每帧推进 */
+    bool busy = in->mode_dial_visible || g_rt.mode_dial.dial.phase != ZVP_DIAL_HIDDEN ||
+                zvp_input_center_pending(in) ||
+                zvp_mode_dial_queue_pending(&g_rt.mode_dial_events) ||
+                in->mode_dial_w.down || in->mode_dial_t.down;
+    if (!enabled && !busy && !in->mode_dial_ready) {
+        g_rt.mode_dial_leave_raw = 0;
+        return; /* 功能关闭且无在途手势：不轮询原厂状态 */
+    }
+    /* 空闲时 80ms 轮询一次待机状态；拨盘可见或有手势时每帧推进 */
+    if (!busy && g_rt.mode_dial_last_poll_ms != 0u && now >= g_rt.mode_dial_last_poll_ms &&
+        (now - g_rt.mode_dial_last_poll_ms) < 80u) {
+        return;
+    }
+    g_rt.mode_dial_last_poll_ms = now;
+
+    bool avail = enabled && zvp_bridge_exp_mode_available();
+    /* 原厂提交函数校验通过后才为照片和视频启用 AUTO。 */
+    static bool s_auto_scene = false;
+    if (avail && !s_auto_scene && zvp_bridge_shoot_auto_available()) {
+        zvp_mode_dial_scene_t scenes[ZVP_DIAL_MODE_COUNT];
+        zvp_mode_dial_default_scenes(scenes);
+        scenes[ZVP_DIAL_AUTO].exposure_raw = ZVP_EXP_CODE_IAUTO;
+        zvp_mode_dial_driver_set_scenes(&g_rt.mode_dial, scenes);
+        s_auto_scene = true;
+        zvp_logf("[mode_dial] photo and movie AUTO enabled (stock Shoot Mode commit)");
+    }
+    zvp_mode_dial_env_t env = {.enabled = avail};
+    zvp_shoot_state_t ss = {0};
+    if (avail) {
+        zvp_bridge_read_shoot_state(&ss);
+        env.interrupted = !ss.valid || ss.playback || ss.recording || in->menu_visible ||
+                          __atomic_load_n(&g_rt.power_off_seen, __ATOMIC_ACQUIRE);
+        uint8_t category;
+        if (zvp_bridge_shoot_category_read(&category) &&
+            ss.movie_mode == (category != ZVP_DIAL_CATEGORY_STILL)) {
+            env.category = category;
+        }
+        env.standby = !env.interrupted && !ss.camera_menu &&
+                      env.category != ZVP_DIAL_CATEGORY_UNKNOWN;
+    }
+
+    mode_dial_leave_iauto_step(now, &env);
+    if (env.category == ZVP_DIAL_CATEGORY_MOVIE || env.category == ZVP_DIAL_CATEGORY_SQ) {
+        g_rt.mode_dial_commit_raw = 0;
+    }
+
+    bool was_visible = in->mode_dial_visible;
+    bool was_ready = in->mode_dial_ready;
+    zvp_mode_dial_step_result_t res;
+    if (!env.standby || env.category != g_rt.mode_dial.env.category ||
+        in->mode_dial_w.down || in->mode_dial_t.down || was_visible)
+        zvp_input_set_center_ready(in, false);
+    if (zvp_input_center_tick(in, now))
+        (void)zvp_mode_dial_queue_push(&g_rt.mode_dial_events, ZVP_DIAL_EV_OPEN_WHEEL, now);
+    zvp_mode_dial_driver_step(&g_rt.mode_dial, &env, &g_rt.mode_dial_events, now, &res);
+    const zvp_mode_dial_phase_t phase = g_rt.mode_dial.dial.phase;
+    zvp_input_set_mode_dial_ready(in, rocker && res.ready);
+    /* 后台写入期间保留中央键和 MENU，防止打断曝光与 PP 的连续写入。
+     * 确认完成后即可再次长按打开。 */
+    zvp_input_set_center_ready(in, center && res.ready && !res.visible &&
+                               (phase == ZVP_DIAL_HIDDEN || phase == ZVP_DIAL_CONFIRMED));
+    /* Both physical dials belong to a center-key session: the rear wheel turns
+     * the disc, the top dial the PP strip. Once W/T takes over, both return to
+     * the stock functions and the strip keeps the PP already chosen. After the
+     * confirm (and during a rejection) they turn the stock settings again. */
+    __atomic_store_n(&in->dial_wheel_active,
+                     res.visible && g_rt.mode_dial.dial.wheel && phase == ZVP_DIAL_SELECTING,
+                     __ATOMIC_RELEASE);
+    zvp_input_set_mode_dial_visible(in, res.visible);
+    zvp_input_set_mode_dial_applying(in, phase == ZVP_DIAL_APPLYING);
+    if (res.ready && !busy && !res.visible) {
+        zvp_ui_prepare_mode_dial(&g_rt.ui);
+    }
+
+    if (in->mode_dial_ready != was_ready) {
+        static uint32_t s_ready_logs = 0u;
+        if (s_ready_logs < 64u) {
+            s_ready_logs++;
+            zvp_logf("[mode_dial] ready=%d en=%d avail=%d menu=%d pb=%d mv=%d rec=%d raw=%d gen=%u",
+                     in->mode_dial_ready ? 1 : 0, enabled ? 1 : 0, avail ? 1 : 0,
+                     ss.camera_menu ? 1 : 0, ss.playback ? 1 : 0, ss.movie_mode ? 1 : 0,
+                     ss.recording ? 1 : 0, (int)g_rt.mode_dial.last_raw,
+                     (unsigned)g_rt.mode_dial.generation);
+        }
+    }
+    if (res.applied || res.confirmed) {
+        zvp_logf("[mode_dial] %s mode=%d raw=%d pp=%d strip_pp=%d applies=%u confirms=%u fails=%u",
+                 res.confirmed ? "confirmed" : "applying",
+                 (int)g_rt.mode_dial.dial.actual, (int)g_rt.mode_dial.last_raw,
+                 g_rt.mode_dial.last_pp, (int)g_rt.mode_dial.pending.picture_profile,
+                 (unsigned)g_rt.mode_dial.applies, (unsigned)g_rt.mode_dial.confirms,
+                 (unsigned)g_rt.mode_dial.apply_failures);
+    }
+    /*
+     * 照片类别：原厂读回确认后，经原厂 Shoot Mode 提交（与菜单同一函数）对齐备份
+     * 0x010708bf 和照片视图参数，左上角模式图标随之更新。备份已是该档位时不调用。
+     * 视频与 S&Q 的视图实时读取曝光值，不走这里。读回可能在拨盘超时收起后才到
+     * （QEMU r125 的 P→A），所以按本插件写入的目标值等待，读回等于目标时提交一次；
+     * 用户已转向别的档位时，新的写入会替换目标。提交会重开照片视图，因此等用户停手：
+     * 拨盘已收起、拨杆已松开、队列为空且持续 ZVP_DIAL_COMMIT_IDLE_MS，连续拨动时只
+     * 重开一次，也不在用户继续操作时重开。R208 起拨盘在确认时即收起，拨轮随即交还原厂，
+     * 所以原厂拨轮或机顶拨盘的转动同样算作操作，不在转动中途重开视图。
+     */
+    uint32_t turned = __atomic_load_n(&g_rt.mode_dial_stock_turn_ms, __ATOMIC_RELAXED);
+    if (res.visible || in->mode_dial_w.down || in->mode_dial_t.down ||
+        zvp_mode_dial_queue_pending(&g_rt.mode_dial_events) ||
+        (turned != 0u && (uint32_t)now - turned < ZVP_DIAL_COMMIT_IDLE_MS)) {
+        g_rt.mode_dial_active_ms = now;
+    }
+    {
+        int32_t target = g_rt.mode_dial_commit_raw;
+        if (target != 0 && now >= g_rt.mode_dial_active_ms &&
+            now - g_rt.mode_dial_active_ms >= ZVP_DIAL_COMMIT_IDLE_MS && env.standby &&
+            env.category == ZVP_DIAL_CATEGORY_STILL && g_rt.mode_dial.last_raw == target) {
+            g_rt.mode_dial_commit_raw = 0;
+            if (target >= ZVP_EXP_RAW_P && target <= ZVP_EXP_RAW_M) {
+                int commit = zvp_bridge_shoot_pasm_commit(ZVP_DIAL_CATEGORY_STILL, target);
+                zvp_logf("[mode_dial] still commit raw=%d rc=%d", (int)target, commit);
+            }
+        }
+    }
+
+    static int32_t s_last_rot = 0;
+    static int s_last_phase = -1;
+    static int s_last_candidate = -1;
+    static int s_last_actual = -1;
+    static uint8_t s_last_writable = 0u;
+    static int32_t s_last_pp_pos = -1;
+    static int s_last_pp = -2;
+    if (res.visible != was_visible) {
+        zvp_ui_sync_overlay(&g_rt.ui);
+        s_last_phase = -1;
+        *io_render_now = true;
+    } else if (res.visible) {
+        /* 仅在旋转动画或状态变化时重绘拨盘，静止帧不触发 LVGL 失效 */
+        const zvp_mode_dial_t *d = &g_rt.mode_dial.dial;
+        int32_t rot = zvp_mode_dial_rotation(d, now);
+        int32_t pp_pos = d->pp_strip ? zvp_mode_dial_pp_position(d, now) : -1;
+        int pp_state = d->pp_strip ? (d->pp_actual + 1) * 2 + (zvp_mode_dial_pp_enabled(d) ? 1 : 0) : -1;
+        if (rot != s_last_rot || (int)d->phase != s_last_phase ||
+            (int)d->candidate != s_last_candidate || (int)d->actual != s_last_actual ||
+            d->writable != s_last_writable || pp_pos != s_last_pp_pos || pp_state != s_last_pp) {
+            s_last_rot = rot;
+            s_last_phase = (int)d->phase;
+            s_last_candidate = (int)d->candidate;
+            s_last_actual = (int)d->actual;
+            s_last_writable = d->writable;
+            s_last_pp_pos = pp_pos;
+            s_last_pp = pp_state;
+            zvp_ui_sync_mode_dial(&g_rt.ui, now);
+            *io_render_now = true;
+        }
+    }
 }
 
 int zvp_runtime_full_reset_cb(void *user_data)
@@ -838,6 +1182,11 @@ static void load_prefs_and_apply(void)
         zvp_zoom_func_t tf = (cfg.version == ZVP_PREFS_VERSION_V5)
                                  ? zvp_zoom_migrate_v5_func(cfg.zoom_t_func)
                                  : (zvp_zoom_func_t)cfg.zoom_t_func;
+        if (cfg.version == ZVP_PREFS_VERSION && cfg.zoom_reserved[0] == 0xd5u &&
+            cfg.zoom_reserved[1] <= 3u) {
+            g_rt.input.dial_reverse = (cfg.zoom_reserved[1] & 1u) != 0;
+            g_rt.input.dial_center_enabled = (cfg.zoom_reserved[1] & 2u) != 0;
+        }
         zvp_input_set_zoom_map(&g_rt.input, wf, tf);
         (void)zvp_runtime_sync_zoom_backup();
     }
@@ -1104,6 +1453,17 @@ static void ensure_boot_evaluated_ui_thread(uint64_t now)
             (void)mods[i]->init(&g_rt, c1_code);
         }
     }
+    {
+        /* 虚拟模式拨盘驱动：等待所有模块 init（含 zvp_input_init）完成后挂载原厂读写回调 */
+        static const zvp_mode_dial_driver_ops_t k_dial_ops = {
+            .read_raw = mode_dial_read_raw,
+            .apply_raw = mode_dial_apply_raw,
+            .read_pp = mode_dial_read_pp,
+            .apply_pp = mode_dial_apply_pp,
+            .read_category = mode_dial_read_category,
+        };
+        zvp_mode_dial_driver_init(&g_rt.mode_dial, &k_dial_ops);
+    }
     zvp_bridge_cleanup_internal_drive_b();
 
     for (size_t i = 0u; i < mod_cnt; ++i) {
@@ -1155,6 +1515,8 @@ __attribute__((constructor))
 static void zvp_on_preload_init(void)
 {
     memset(&g_rt, 0, sizeof(g_rt));
+    /* 拨盘事件队列须在任何输入线程推送之前完成槽位序号初始化 */
+    zvp_mode_dial_queue_init(&g_rt.mode_dial_events);
     g_rt.boot_start_ms = zvp_monotonic_ms();
 
     /* 仅允许注入相机主进程 im.elf，避免在 /etc/ld.so.preload 或子进程 fork/exec 场景下误触发门禁/看门狗 */
@@ -1499,17 +1861,58 @@ static void process_sound_resume_if_needed(uint64_t now)
     }
 }
 
+enum { INPUT_SLIDE = 1, INPUT_SERVANT, INPUT_CALLBACK, INPUT_CREATE };
+
+static void drain_keylog(void)
+{
+    static uint32_t key_logs, rocker_logs, wheel_logs;
+    static const char *const sources[] = {NULL, "slide", "servant", "callback", "create"};
+    while (g_rt.kl_head != g_rt.kl_tail) {
+        uint32_t h = g_rt.kl_head;
+        zvp_keylog_sample_t sample = g_rt.keylog_queue[h];
+        __sync_synchronize();
+        g_rt.kl_head = (h + 1u) % ZVP_KEYLOG_QUEUE_SIZE;
+        const zvp_infra_input_event_t *ev = &sample.event;
+        if ((ev->w0 & 0xFFFF8000u) == 0x15078000u) {
+            continue;
+        }
+        g_rt.diag_last_key_w0 = ev->w0;
+        if (sample.source && zvp_input_is_dial_keycode(ev->w0 & ~15u)) {
+            if (wheel_logs < 64u) {
+                zvp_logf("[mode_dial] wheel #%u src=%s input_ms=%u key=%08x speed=%d step=%d target=%s queued=%d",
+                         ++wheel_logs, sources[sample.source], sample.arrival_ms,
+                         ev->w0, (int32_t)ev->w2, zvp_input_wheel_step(ev->w0, (int32_t)ev->w2),
+                         zvp_input_dial_is_pp(ev->w0) ? "pp" : "mode",
+                         sample.consumed ? 1 : 0);
+            }
+            continue;
+        }
+        if (sample.source != 0) {
+            if (rocker_logs < 256u) {
+                zvp_logf("[rocker] #%u src=%s input_ms=%u raw=%08x/%08x/%08x/%08x/%08x/%08x consumed=%d",
+                         ++rocker_logs, sources[sample.source], sample.arrival_ms,
+                         ev->w0, ev->w1, ev->w2, ev->w3, ev->w4, ev->w5,
+                         sample.consumed ? 1 : 0);
+            }
+            continue;
+        }
+        bool is_std_rel = ev->w2 == 0u &&
+            (ev->w0 == ZVP_KEY_UP || ev->w0 == ZVP_KEY_DOWN ||
+             ev->w0 == ZVP_KEY_LEFT || ev->w0 == ZVP_KEY_RIGHT ||
+             ev->w0 == ZVP_KEY_MENU || ev->w0 == ZVP_KEY_C1_DEFAULT ||
+             ev->w0 == ZVP_KEY_C1_DEFOCUS_AUX);
+        if (key_logs < 256u && !is_std_rel) {
+            zvp_logf("menu_key #%u: w0=0x%08x w2=0x%08x consumed=%d",
+                     ++key_logs, ev->w0, ev->w2, sample.consumed ? 1 : 0);
+        }
+    }
+}
+
 static void runtime_on_animate_at(uint64_t now)
 {
     if (!g_rt.plugin_active) {
         return;
     }
-
-    /* 0. 处理电源开关/息屏唤醒后的视觉管道恢复与自定义快门音热重载 */
-    process_sound_resume_if_needed(now);
-
-    /* 排空静态拍照管线只读测绘探针日志 */
-    zvp_capture_probe_drain_logs();
 
     /* 0. 在 UI 主线程安全打印左缘触控/门禁诊断日志（限前 30 条左/右缘 DOWN 或 OPEN_LUT_DRAWER） */
     static uint32_t s_ed_logs = 0u;
@@ -1525,29 +1928,6 @@ static void runtime_on_animate_at(uint64_t now)
                  (unsigned)ed.rot180, (unsigned)ed.edge_en, (unsigned)ed.menu,
                  (unsigned)ed.drw, (unsigned)ed.pal, (unsigned)ed.pb,
                  (unsigned)ed.native_ui, (unsigned)ed.watch, (unsigned)ed.tact);
-    }
-
-    /* 0. 在 UI 主线程安全打印菜单开启期按键诊断码（限前 256 条，屏蔽陀螺仪/姿态传感器刷屏） */
-    static uint32_t s_kl_logs = 0;
-    while (g_rt.kl_head != g_rt.kl_tail) {
-        uint32_t h = g_rt.kl_head;
-        zvp_keylog_sample_t ks = g_rt.keylog_queue[h];
-        __sync_synchronize();
-        g_rt.kl_head = (h + 1u) % ZVP_KEYLOG_QUEUE_SIZE;
-        if ((ks.w0 & 0xFFFF8000u) == 0x15078000u) {
-            continue;
-        }
-        g_rt.diag_last_key_w0 = ks.w0;
-        bool is_std_rel = (ks.w2 == 0u) &&
-            (ks.w0 == ZVP_KEY_UP || ks.w0 == ZVP_KEY_DOWN ||
-             ks.w0 == ZVP_KEY_LEFT || ks.w0 == ZVP_KEY_RIGHT ||
-             ks.w0 == ZVP_KEY_MENU || ks.w0 == ZVP_KEY_C1_DEFAULT ||
-             ks.w0 == ZVP_KEY_C1_DEFOCUS_AUX);
-        if (s_kl_logs < 256u && !is_std_rel) {
-            s_kl_logs++;
-            zvp_logf("menu_key #%u: w0=0x%08x w2=0x%08x consumed=%d",
-                     (unsigned)s_kl_logs, (unsigned)ks.w0, (unsigned)ks.w2, ks.consumed ? 1 : 0);
-        }
     }
 
     /* 0. 在处理触控和按键之前先推进 LVGL 毫秒时基，确保 lv_indev_read 看到准确的帧时间 */
@@ -1625,6 +2005,61 @@ static void runtime_on_animate_at(uint64_t now)
         g_rt.flip_dirty = false;
         flip_pending = true;
     }
+
+    uint32_t tick_act = zvp_input_tick(&g_rt.input, now);
+    if (tick_act != ZVP_ACT_NONE) {
+        had_key_nav = true;
+        zvp_runtime_handle_action_mask(tick_act);
+    }
+
+    /* Submit the dial before background work and logging can delay this frame. */
+    bool dial_redraw = false;
+    runtime_step_mode_dial(now, &dial_redraw);
+    if (dial_redraw && g_rt.input.mode_dial_visible && g_rt.lvgl.disp) {
+        uint64_t draw_start = g_rt.mode_dial.dial.moving ? zvp_monotonic_ms() : 0u;
+        lv_refr_now(g_rt.lvgl.disp);
+        if (draw_start) {
+            uint64_t duration = zvp_monotonic_ms() - draw_start;
+            if (duration > g_rt.dial_frames.longest_refresh_ms) {
+                g_rt.dial_frames.longest_refresh_ms = duration;
+            }
+        }
+    } else if (dial_redraw) {
+        had_key_nav = true;
+    }
+    const zvp_mode_dial_t *dial = &g_rt.mode_dial.dial;
+    bool dial_moving = dial->moving || zvp_mode_dial_wheel_animating(dial, now) ||
+                       (g_rt.input.mode_dial_visible && dial->snapping &&
+                       now >= dial->animated_at_ms && now - dial->animated_at_ms < dial->animation_ms) ||
+                       (g_rt.input.mode_dial_visible && !dial->wheel && dial->pp_strip &&
+                        now >= dial->pp_animated_at_ms &&
+                        now - dial->pp_animated_at_ms < ZVP_DIAL_WHEEL_STEP_MS);
+    /* Render above on every input or animation tick. During an isolated
+     * motion, coalesce unrelated idle work at the normal idle frequency. */
+    static uint64_t background_ms;
+    if (dial_moving && g_rt.ui.mode_dial_view.standalone && !drained_touch &&
+        !had_key_nav && !flip_pending && !g_rt.aspect_hw_dirty && g_rt.guard_cleared &&
+        !g_rt.sound_resume_armed && now - background_ms < 80u) return;
+    background_ms = now;
+    if (!dial_moving) {
+        zvp_dial_frame_stats_t *stats = &g_rt.dial_frames;
+        if (stats->frames) {
+            zvp_logf("[mode_dial] held frames=%u first_ms=%llu longest_gap_ms=%llu last_ms=%llu refresh_max_ms=%llu callback_max_ms=%llu wait_max_ms=%llu gaps_over_66ms=%u direct=%d fast_frames=%u backoff=%d",
+                     stats->frames, (unsigned long long)(stats->first_ms - stats->start_ms),
+                     (unsigned long long)stats->longest_gap_ms,
+                     (unsigned long long)(stats->last_ms - stats->start_ms),
+                     (unsigned long long)stats->longest_refresh_ms,
+                     (unsigned long long)stats->longest_callback_ms,
+                     (unsigned long long)stats->longest_wait_ms, stats->gaps_over_66ms,
+                     g_rt.ui.mode_dial_view.direct_draw ? 1 : 0,
+                     stats->cadence.fast_frames, stats->cadence.backed_off ? 1 : 0);
+            stats->frames = 0;
+        }
+        drain_keylog();
+        zvp_capture_probe_drain_logs();
+    }
+
+    process_sound_resume_if_needed(now);
 
     bool aspect_need_sync = false;
     if (g_rt.aspect_hw_dirty) {
@@ -1709,12 +2144,7 @@ static void runtime_on_animate_at(uint64_t now)
                  (unsigned long long)(now - g_rt.active_since_ms));
     }
 
-    uint32_t tick_act = zvp_input_tick(&g_rt.input, now);
-    if (tick_act != ZVP_ACT_NONE) {
-        had_key_nav = true;
-        zvp_runtime_handle_action_mask(tick_act);
-    }
-
+    /* 输入定时器已在前面（拨盘推进之前）调用 zvp_input_tick 并分发动作 */
     bool mod_ui_refresh = false;
     bool mod_overlay_sync = false;
     size_t mod_cnt = 0u;
@@ -1868,12 +2298,23 @@ void zvp_runtime_ui_frame_tick(void)
             zvp_bridge_ensure_canvas(&g_rt.bridge);
         }
 
-        bool want_60hz = zvp_input_has_active_overlay(&g_rt.input) ||
+        /* Keep short wheel slides independent of the W/T hold measurements. */
+        static zvp_mode_dial_cadence_t wheel_rate;
+        bool want_60hz = g_rt.input.menu_visible || g_rt.input.mini_widget_visible ||
+                         g_rt.input.lut_drawer_open ||
 #if ZVP_FEAT_FOCUS_BRACKET
                          zvp_fb_is_running(&g_rt.fb) ||
 #endif
                          g_rt.input.c1_is_down || g_rt.input.fn_is_down;
-        zvp_bridge_set_fast_cadence(&g_rt.bridge, want_60hz);
+        for (unsigned i = 0; i < ZVP_INPUT_MAX_EXTRA_FLOATS && !want_60hz; ++i) {
+            want_60hz = g_rt.input.extra_floats[i].visible;
+        }
+        const uint64_t prev_step = g_rt.mode_dial.last_ms;
+        bool wheel_before = zvp_mode_dial_wheel_animating(&g_rt.mode_dial.dial, prev_step);
+        bool dial_fast = !want_60hz && g_rt.ui.mode_dial_view.standalone &&
+                         ((g_rt.mode_dial.dial.moving && g_rt.dial_frames.cadence.fast) ||
+                          (wheel_before && wheel_rate.fast));
+        zvp_bridge_set_fast_cadence(&g_rt.bridge, want_60hz || dial_fast);
         if (g_rt.bridge.ws_fast_active) {
             static uint64_t s_f_prev_ms = 0u;
             static uint32_t s_f_cnt = 0u;
@@ -1906,13 +2347,62 @@ void zvp_runtime_ui_frame_tick(void)
 
         bool has_pending = (g_rt.q_head != g_rt.q_tail) ||
                            (g_rt.tp_head != g_rt.tp_tail) ||
+                           zvp_mode_dial_queue_pending(&g_rt.mode_dial_events) ||
                            g_rt.touch_dirty || g_rt.flip_dirty;
         /* 使用 12ms 门槛容纳 ~16.6ms VSYNC 轻微调度抖动，防止偶发 15ms 被延迟到下一跳 (~33ms) */
         uint64_t tick_interval = (has_pending || runtime_needs_fast_tick(&g_rt, now)) ? 12u : 100u;
         if (has_pending || g_rt.last_anim_ms == 0u || (now - g_rt.last_anim_ms) >= tick_interval) {
             g_rt.last_anim_ms = now;
             g_rt.bridge.anim_ticks++;
+            zvp_dial_frame_stats_t *stats = &g_rt.dial_frames;
+            if (stats->frames && g_rt.mode_dial.dial.moving &&
+                stats->callback_end_ms && now >= stats->callback_end_ms) {
+                uint64_t wait = now - stats->callback_end_ms;
+                if (wait > stats->longest_wait_ms) stats->longest_wait_ms = wait;
+            }
+            uint64_t last_frame = stats->last_ms, last_start = stats->start_ms;
             runtime_on_animate_at(now);
+            if (stats->frames && g_rt.mode_dial.dial.moving) {
+                stats->callback_end_ms = zvp_monotonic_ms();
+                uint64_t duration = stats->callback_end_ms - now;
+                if (duration > stats->longest_callback_ms) stats->longest_callback_ms = duration;
+                if (stats->frames > 1 && stats->start_ms == last_start &&
+                    stats->last_ms > last_frame && !want_60hz && g_rt.bridge.ws_timing_valid &&
+                    g_rt.bridge.ws_orig_interval_us >= 30000u && g_rt.bridge.ws_orig_interval_us <= 36000u &&
+                    g_rt.ui.mode_dial_view.standalone) {
+                    zvp_mode_dial_check_cadence(&stats->cadence, stats->last_ms - last_frame,
+                                                 duration, g_rt.bridge.ws_fast_active);
+                }
+            }
+            /* A single click is too short to spend three frames warming up.
+             * Try the existing fast ticker after a cheap first draw, only on
+             * a validated 30 Hz widget. Back off on overload as for W/T. */
+            if (!want_60hz && g_rt.ui.mode_dial_view.standalone &&
+                g_rt.bridge.ws_timing_valid && g_rt.bridge.ws_orig_interval_us >= 30000u &&
+                g_rt.bridge.ws_orig_interval_us <= 36000u &&
+                zvp_mode_dial_wheel_animating(&g_rt.mode_dial.dial, now)) {
+                uint64_t cost = zvp_monotonic_ms() - now;
+                if (!wheel_before) {
+                    wheel_rate = (zvp_mode_dial_cadence_t){.fast = cost <= 7u};
+                } else if (now > prev_step) {
+                    zvp_mode_dial_check_cadence(&wheel_rate, now - prev_step, cost,
+                                                g_rt.bridge.ws_fast_active);
+                }
+                zvp_bridge_set_fast_cadence(&g_rt.bridge, wheel_rate.fast);
+            } else {
+                wheel_rate = (zvp_mode_dial_cadence_t){0};
+                if (dial_fast && (!g_rt.mode_dial.dial.moving || !stats->cadence.fast)) {
+                    zvp_bridge_set_fast_cadence(&g_rt.bridge, false);
+                }
+            }
+            /* Sony can replay several animation ticks before a single present.
+             * Leave a gap after painting so a slow frame cannot keep the
+             * animator permanently behind. Input edges still run immediately. */
+            if (g_rt.input.mode_dial_visible) {
+                uint64_t end = zvp_monotonic_ms();
+                uint64_t slack = g_rt.bridge.ws_fast_active ? 8u : 0u;
+                if (end > now + slack) g_rt.last_anim_ms = end - slack;
+            }
         }
     }
 
@@ -1996,11 +2486,22 @@ static bool is_touch_event(const zvp_infra_input_event_t *ev)
     return (ev->w0 == ZVP_EV_W0_TOUCH_MAGIC) || ((ev->w1 & 0xFFFFu) == ZVP_EV_TYPE_TOUCH);
 }
 
+#define ZVP_ACT_MODE_DIAL_ALL (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_MODE_DIAL_T | \
+                               ZVP_ACT_MODE_DIAL_CONFIRM | ZVP_ACT_MODE_DIAL_CANCEL)
+
+/* 拨盘动作走独立的带时间戳多生产者队列（保留按下/松开先后与时刻），不进入通用动作队列 */
+static void enqueue_mode_dial_actions(uint32_t act, bool is_press, uint64_t now_ms)
+{
+    if (act & ZVP_ACT_MODE_DIAL_ALL) {
+        zvp_mode_dial_queue_push_actions(&g_rt.mode_dial_events, act, is_press, now_ms);
+    }
+}
+
 static void enqueue_action_mask(uint32_t act)
 {
     uint32_t q_act = act & ~(ZVP_ACT_CONSUME_SYS | ZVP_ACT_DEFER_C1 | ZVP_ACT_REPLAY_C1 |
                              ZVP_ACT_DEFER_FN | ZVP_ACT_REPLAY_FN |
-                             ZVP_ACT_DEFER_DEL | ZVP_ACT_REPLAY_DEL);
+                             ZVP_ACT_DEFER_DEL | ZVP_ACT_REPLAY_DEL | ZVP_ACT_MODE_DIAL_ALL);
     if (q_act == ZVP_ACT_NONE) {
         return;
     }
@@ -2029,16 +2530,14 @@ static void enqueue_touch_sample(int16_t raw_x, int16_t raw_y, int16_t x, int16_
     g_rt.tp_tail = next;
 }
 
-static void enqueue_keylog(uint32_t w0, uint32_t w2, bool consumed)
+static void enqueue_keylog(zvp_keylog_sample_t sample)
 {
     uint32_t tail = g_rt.kl_tail;
     uint32_t next = (tail + 1u) % ZVP_KEYLOG_QUEUE_SIZE;
     if (next == g_rt.kl_head) {
         return;
     }
-    g_rt.keylog_queue[tail].w0 = w0;
-    g_rt.keylog_queue[tail].w2 = w2;
-    g_rt.keylog_queue[tail].consumed = consumed;
+    g_rt.keylog_queue[tail] = sample;
     __sync_synchronize();
     g_rt.kl_tail = next;
 }
@@ -2059,20 +2558,34 @@ static void enqueue_edge_diag(const zvp_edge_diag_sample_t *ed)
     g_rt.ed_tail = next;
 }
 
+static void enqueue_wheel_pulse(uint32_t event, int32_t speed, uint8_t source, uint64_t now)
+{
+    int step = zvp_input_wheel_step(event, speed);
+    if (!step) return;
+    bool queued = zvp_input_dial_is_pp(event)
+                  ? zvp_mode_dial_queue_pp_wheel(&g_rt.mode_dial_events, step, now)
+                  : zvp_mode_dial_queue_wheel(&g_rt.mode_dial_events, step, now);
+    enqueue_keylog((zvp_keylog_sample_t){
+        .event = {.w0 = event, .w2 = (uint32_t)speed}, .arrival_ms = (uint32_t)now,
+        .source = source, .consumed = queued});
+}
+
 #define ZVP_SUPPRESS_SLOTS 8u
 typedef struct zvp_suppress_slot {
     volatile long tid;
+    uint32_t wheel_echo;
     volatile uint64_t until_ms;
 } zvp_suppress_slot_t;
 
 static zvp_suppress_slot_t s_suppress_slots[ZVP_SUPPRESS_SLOTS];
 
-static void mark_thread_suppress(long tid, bool enable)
+static void mark_thread_suppress(long tid, bool enable, uint32_t wheel_echo)
 {
     uint64_t deadline = enable ? (zvp_monotonic_ms() + 15u) : 0u;
     int empty_idx = -1;
     for (int i = 0; i < (int)ZVP_SUPPRESS_SLOTS; ++i) {
         if (s_suppress_slots[i].tid == tid) {
+            s_suppress_slots[i].wheel_echo = wheel_echo;
             s_suppress_slots[i].until_ms = deadline;
             __sync_synchronize();
             return;
@@ -2083,10 +2596,26 @@ static void mark_thread_suppress(long tid, bool enable)
     }
     if (enable && empty_idx >= 0) {
         if (__sync_bool_compare_and_swap(&s_suppress_slots[empty_idx].tid, 0L, tid)) {
+            s_suppress_slots[empty_idx].wheel_echo = wheel_echo;
             s_suppress_slots[empty_idx].until_ms = deadline;
             __sync_synchronize();
         }
     }
+}
+
+/* FW 2.03's signed-speed callback sends the raw packet, then immediately
+ * creates one directional event on that same thread. Match that single echo
+ * by ID, so adjacent real clicks (including reversals) stay independent. */
+static bool take_wheel_echo(long tid, uint32_t event)
+{
+    for (unsigned i = 0; i < ZVP_SUPPRESS_SLOTS; ++i) {
+        if (s_suppress_slots[i].tid == tid) {
+            uint32_t expected = s_suppress_slots[i].wheel_echo;
+            s_suppress_slots[i].wheel_echo = 0;
+            return expected && expected == event;
+        }
+    }
+    return false;
 }
 
 static bool should_suppress_thread(long tid)
@@ -2224,7 +2753,7 @@ static bool is_native_ui_open_fast(void)
 }
 
 /* 输入线程快路径：<10us，严禁磁盘 I/O、usleep、LVGL 或 libObj 调用 */
-static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev)
+static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool native_slide, bool servant)
 {
     if (!g_rt.plugin_active || !ev) {
         return ZVP_ACT_NONE;
@@ -2306,6 +2835,11 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev)
             kact |= ZVP_ACT_NAV_ENTER;
         }
     } else if (zvp_input_is_dial_keycode(keycode)) {
+        if (zvp_input_owns_wheel(&g_rt.input, keycode)) {
+            enqueue_wheel_pulse(keycode, (int32_t)ev->w2,
+                                servant ? INPUT_SERVANT : INPUT_CALLBACK, now);
+            return ZVP_ACT_CONSUME_SYS;
+        }
         kact = zvp_input_process_dial(&g_rt.input, keycode, (int32_t)ev->w2);
     } else {
         if (zvp_input_is_zoom_keycode(keycode)) {
@@ -2325,8 +2859,15 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev)
                    (keycode == ZVP_KEY_FN && g_rt.input.safety_hotkey == 3u)) {
             g_rt.input.playback_active = is_playback_open_fast();
         }
-        bool is_press = (ev->w2 != 0u);
+        /* Interpret W/T as on/off. Only a zero word is neutral. */
+        bool is_press = ev->w2 != 0u;
         kact = zvp_input_process_key(&g_rt.input, keycode, is_press, now);
+        if (kact & (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_MODE_DIAL_T)) {
+            int direction = kact & ZVP_ACT_MODE_DIAL_W ? -1 : 1;
+            (void)zvp_mode_dial_queue_rocker(&g_rt.mode_dial_events, direction, is_press, now);
+        } else {
+            enqueue_mode_dial_actions(kact, is_press, now);
+        }
     }
     bool consumed = (kact & ZVP_ACT_CONSUME_SYS) != 0u;
     if (kact != ZVP_ACT_NONE) {
@@ -2336,11 +2877,21 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev)
     bool is_fn_key = (keycode == ZVP_KEY_FN);
     bool is_del_key = (keycode == ZVP_KEY_DELETE && g_rt.input.safety_hotkey != 0u);
     bool is_zoom_key = zvp_input_is_zoom_keycode(keycode);
-    if ((was_menu || g_rt.input.menu_visible || g_rt.input.lut_drawer_open ||
-         is_c1_key || is_fn_key || is_del_key ||
-         is_zoom_key || is_power_event_id(keycode)) &&
+    if (is_zoom_key) {
+        /* Keep state changes and distinct raw packets for diagnosis. */
+        static zvp_keylog_sample_t last[8];
+        unsigned index = (keycode & 0x1cu) >> 2;
+        uint8_t source = native_slide ? INPUT_SLIDE : servant ? INPUT_SERVANT : INPUT_CALLBACK;
+        if (last[index].source != source || last[index].consumed != consumed ||
+            memcmp(&last[index].event, ev, sizeof(*ev)) != 0) {
+            last[index] = (zvp_keylog_sample_t){*ev, (uint32_t)now, source, consumed};
+            enqueue_keylog(last[index]);
+        }
+    } else if ((was_menu || g_rt.input.menu_visible || g_rt.input.lut_drawer_open ||
+                is_c1_key || is_fn_key || is_del_key ||
+                is_power_event_id(keycode)) &&
         keycode != 0u && !is_sensor_noise_event_id(keycode)) {
-        enqueue_keylog(keycode, ev->w2, consumed);
+        enqueue_keylog((zvp_keylog_sample_t){.event = *ev, .consumed = consumed});
     }
     return kact;
 }
@@ -2360,7 +2911,6 @@ typedef struct zvp_deferred_key_pkt {
 static zvp_deferred_key_pkt_t s_defer_pkts[ZVP_DEFER_CHAN_CNT][ZVP_KEY_DEFER_MAX];
 static uint32_t s_defer_cnt[ZVP_DEFER_CHAN_CNT] = {0u, 0u, 0u};
 static volatile long s_key_dispatch_tid = 0;
-
 static void record_deferred_pkt(int chan, bool is_snd, void *fn, int dev, const zvp_infra_input_event_t *ev)
 {
     if (!ev || !fn || chan < 0 || chan >= ZVP_DEFER_CHAN_CNT) {
@@ -2407,11 +2957,12 @@ static void replay_deferred_pkts(int chan)
     }
 }
 
-static int dispatch_key_entry_impl(const char *cb_tag, bool is_snd, void *fn_ptr, int dev, zvp_infra_input_event_t *ev)
+static int dispatch_key_entry_impl(const char *cb_tag, bool is_snd, void *fn_ptr, int dev,
+                                   zvp_infra_input_event_t *ev, bool native_slide)
 {
     long tid = zvp_gettid();
     if (__sync_bool_compare_and_swap(&s_key_dispatch_tid, 0L, tid)) {
-        uint32_t kact = dispatch_event_fast(ev);
+        uint32_t kact = dispatch_event_fast(ev, native_slide, is_snd);
         bool consumed = (kact & ZVP_ACT_CONSUME_SYS) != 0u;
         if (kact & ZVP_ACT_DEFER_C1) {
             record_deferred_pkt(ZVP_DEFER_CHAN_C1, is_snd, fn_ptr, dev, ev);
@@ -2429,7 +2980,11 @@ static int dispatch_key_entry_impl(const char *cb_tag, bool is_snd, void *fn_ptr
         }
         bool has_remap = (remap_kc != 0u);
         bool suppress = consumed && !has_remap;
-        mark_thread_suppress(tid, suppress);
+        uint32_t wheel_echo = 0;
+        if (suppress && is_snd && ev && ev->w2 && zvp_input_is_dial_keycode(ev->w0)) {
+            wheel_echo = ev->w0 | ((int32_t)ev->w2 > 0 ? 10u : 11u);
+        }
+        mark_thread_suppress(tid, suppress, wheel_echo);
         if (suppress) {
             __sync_bool_compare_and_swap(&s_key_dispatch_tid, tid, 0L);
             return 0;
@@ -2437,7 +2992,8 @@ static int dispatch_key_entry_impl(const char *cb_tag, bool is_snd, void *fn_ptr
         if (has_remap) {
             zvp_infra_input_event_t remapped_ev = *ev;
             remapped_ev.w0 = remap_kc;
-            enqueue_keylog(remap_kc, 0x7A000000u | (ev->w2 ? 1u : 0u), false);
+            enqueue_keylog((zvp_keylog_sample_t){
+                .event = {.w0 = remap_kc, .w2 = 0x7A000000u | (ev->w2 ? 1u : 0u)}});
             int ret = 0;
             if (fn_ptr) {
                 ret = is_snd ? ((fn_snd_event_t)fn_ptr)(&remapped_ev)
@@ -2473,13 +3029,33 @@ static int dispatch_key_entry_impl(const char *cb_tag, bool is_snd, void *fn_ptr
 int snd_InfraInputEvent_to_InputServant(zvp_infra_input_event_t *ev)
 {
     static fn_snd_event_t real_fn = NULL;
+    static uintptr_t slide_return_address;
     if (!real_fn) {
+#if defined(__arm__) && !defined(ZVP_HOST_TEST)
+        /* FW 2.03 libObj: the adjacent slider callback reads w2 and passes
+         * its masked speed as event parameter 30. Check the call and masks
+         * before trusting an unflagged magnitude from that caller. */
+        uintptr_t um_zoom = (uintptr_t)dlsym(
+            RTLD_NEXT, "_ZN12InputService16callback_um_zoomEiP16_InfraInputEvent");
+        if (um_zoom) {
+            const uint8_t *slider = (const uint8_t *)((um_zoom & ~(uintptr_t)1u) + 0xa0u);
+            static const uint8_t input_and_status[] = {
+                0xee, 0xf7, 0x72, 0xef, 0xd8, 0xf8, 0x08, 0x00, 0xea, 0xf7, 0x7c, 0xee
+            };
+            static const uint8_t speed_call[] = {0xd8, 0xf8, 0x08, 0x00, 0xe9, 0xf7, 0xe2, 0xec};
+            if (!memcmp(slider + 12u, input_and_status, sizeof input_and_status) &&
+                !memcmp(slider + 30u, speed_call, sizeof speed_call)) {
+                slide_return_address = (uintptr_t)(slider + 16u);
+            }
+        }
+#endif
         real_fn = (fn_snd_event_t)dlsym(RTLD_NEXT, "snd_InfraInputEvent_to_InputServant");
     }
     if (should_bypass_all()) {
         return real_fn ? real_fn(ev) : 0;
     }
-    return dispatch_key_entry_impl("snd", true, (void *)real_fn, 0, ev);
+    uintptr_t caller = (uintptr_t)__builtin_return_address(0) & ~(uintptr_t)1u;
+    return dispatch_key_entry_impl("snd", true, (void *)real_fn, 0, ev, caller == slide_return_address);
 }
 
 static int dispatch_key_cb_common(const char *cb_tag, fn_cb_panel_t *real_cache, const char *sym, int dev, zvp_infra_input_event_t *ev)
@@ -2490,7 +3066,7 @@ static int dispatch_key_cb_common(const char *cb_tag, fn_cb_panel_t *real_cache,
     if (should_bypass_all()) {
         return *real_cache ? (*real_cache)(dev, ev) : 0;
     }
-    return dispatch_key_entry_impl(cb_tag, false, (void *)(*real_cache), dev, ev);
+    return dispatch_key_entry_impl(cb_tag, false, (void *)(*real_cache), dev, ev, false);
 }
 
 int _ZN12InputService14callback_panelEiP16_InfraInputEvent(int dev, zvp_infra_input_event_t *ev)
@@ -2553,8 +3129,8 @@ static int dispatch_tp_cb_common(fn_cb_tp_t *real_cache, const char *sym, int de
     }
     long tid = zvp_gettid();
     if (__sync_bool_compare_and_swap(&s_tp_dispatch_tid, 0L, tid)) {
-        bool consumed = dispatch_event_fast(ev);
-        mark_thread_suppress(tid, consumed);
+        bool consumed = dispatch_event_fast(ev, false, false);
+        mark_thread_suppress(tid, consumed, 0);
         if (consumed) {
             __sync_bool_compare_and_swap(&s_tp_dispatch_tid, tid, 0L);
             return 0;
@@ -2795,6 +3371,71 @@ int zvp_runtime_inject_input_event(uint32_t ev_id)
 #endif
 }
 
+/* 拨杆被拨盘占有的这一次手势（按下即锁定），其 createEvent 旁路事件一律不进原厂变焦 */
+static bool mode_dial_lever_blocks(uint32_t base, zvp_zoom_func_t w_func, zvp_zoom_func_t t_func)
+{
+    if (base == ZVP_KEY_ZOOM_W && w_func == ZVP_ZOOM_FUNC_MODE_DIAL) {
+        return g_rt.input.mode_dial_w.owned;
+    }
+    if (base == ZVP_KEY_ZOOM_T && t_func == ZVP_ZOOM_FUNC_MODE_DIAL) {
+        return g_rt.input.mode_dial_t.owned;
+    }
+    return false;
+}
+
+/* 插件菜单关闭时，拨盘浮层在 createEvent 直达路径上的接管（中心 OK 键只走这条路）：
+ * 浮层可见时中心键=确认、MENU=取消，被接管按键的连发与松开一并吞掉；快门按下只取消，照常透传。
+ * 返回 true 表示该事件已被拨盘消费。 */
+static bool mode_dial_filter_create_event(uint32_t ev32)
+{
+    if (g_rt.input.menu_visible) {
+        return false;
+    }
+    uint32_t base = ev32 & 0xFFFFFFF0u;
+    uint32_t edge = ev32 & 0xFu;
+    if (base == 0x15010020u || base == 0x15010030u || base == 0x15010230u || base == 0x15010290u) {
+        if ((edge == 0u || edge == 2u) && g_rt.input.mode_dial_visible) {
+            enqueue_mode_dial_actions(ZVP_ACT_MODE_DIAL_CANCEL, true, zvp_monotonic_ms());
+        }
+        return false;
+    }
+    bool *owned;
+    uint32_t keycode;
+    if (base == ZVP_KEY_ENTER) {
+        keycode = ZVP_KEY_ENTER;
+        owned = &g_rt.input.mode_dial_enter_owned;
+    } else if (base == ZVP_KEY_MENU) {
+        keycode = ZVP_KEY_MENU;
+        owned = &g_rt.input.mode_dial_menu_owned;
+    } else {
+        return false;
+    }
+    if (edge == 4u) {
+        /* 连发：只吞拨盘已占有的那次按压，不让连发凭空触发确认 */
+        return *owned;
+    }
+    if (edge != 1u && edge != 2u) {
+        return false;
+    }
+    if (!g_rt.input.mode_dial_visible && !g_rt.input.mode_dial_applying && !*owned) {
+        return false;
+    }
+    bool is_press = (edge == 2u);
+    uint64_t now = zvp_monotonic_ms();
+    bool was_owned = *owned;
+    uint32_t kact = zvp_input_process_key(&g_rt.input, keycode, is_press, now);
+    enqueue_mode_dial_actions(kact, is_press, now);
+    enqueue_action_mask(kact);
+    static uint32_t s_overlay_key_logs = 0u;
+    if (s_overlay_key_logs < 64u) {
+        s_overlay_key_logs++;
+        zvp_logf("[mode_dial] overlay key 0x%08x vis=%d owned=%d->%d act=0x%x",
+                 (unsigned)ev32, g_rt.input.mode_dial_visible ? 1 : 0, was_owned ? 1 : 0,
+                 *owned ? 1 : 0, (unsigned)kact);
+    }
+    return (kact & ZVP_ACT_CONSUME_SYS) != 0u;
+}
+
 /* 总闸：libObj.so 内 callback_panel / callback_direct / callback_convert / callback_tp 全部走此 PLT 分配 Event。
  * 当事件已被插件消费时直接返回 NULL，Sony 调用方安全跳过 pushFilterEvent / pushEvent，零泄露零透传。 */
 void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigned char flag)
@@ -2810,7 +3451,63 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
         return real_fn ? real_fn(self, ev_id, flag) : NULL;
     }
     long tid = zvp_gettid();
-    if (should_suppress_thread(tid)) {
+    /* A tap is replayed just before its original release, on the very same
+     * Sony input thread. Recursive createEvent must pass that press through. */
+    static long replay_tid;
+    static long center_press_tid;
+    uint32_t event = (uint32_t)ev_id;
+    uint32_t base = event & 0xfffffff0u;
+    if (g_rt.plugin_active && base == ZVP_KEY_ENTER && flag == 4u) {
+        if (__atomic_load_n(&replay_tid, __ATOMIC_ACQUIRE) == tid)
+            return real_fn ? real_fn(self, ev_id, flag) : NULL;
+        uint64_t now = zvp_monotonic_ms();
+        zvp_center_action_t action = zvp_input_center_event(&g_rt.input, event, now);
+        if (action == ZVP_CENTER_OPEN) {
+            (void)zvp_mode_dial_queue_push(&g_rt.mode_dial_events, ZVP_DIAL_EV_OPEN_WHEEL, now);
+            return NULL;
+        }
+        if (action == ZVP_CENTER_CONSUME) {
+            if (event == ZVP_EV_ENTER_PRESS && zvp_input_center_pending(&g_rt.input))
+                __atomic_store_n(&center_press_tid, tid, __ATOMIC_RELEASE);
+            return NULL;
+        }
+        if (action == ZVP_CENTER_REPLAY) {
+            /* The native input filter is thread-affine. A synthetic event
+             * without a real service object must never enter that filter. */
+            if (!self || tid != __atomic_load_n(&center_press_tid, __ATOMIC_ACQUIRE)) return NULL;
+            __atomic_store_n(&replay_tid, tid, __ATOMIC_RELEASE);
+            zvp_bridge_replay_center_press();
+            __atomic_store_n(&replay_tid, 0L, __ATOMIC_RELEASE);
+            return real_fn ? real_fn(self, ev_id, flag) : NULL;
+        }
+    }
+    if (g_rt.plugin_active && zvp_input_owns_wheel(&g_rt.input, base)) {
+        if (flag == 4u && !take_wheel_echo(tid, event)) {
+            enqueue_wheel_pulse(event, 0, INPUT_CREATE, zvp_monotonic_ms());
+        }
+        return NULL;
+    }
+    if (g_rt.plugin_active && zvp_input_is_dial_keycode(base)) {
+        /* 原厂在用拨轮：照片视图的提交等它停下（见 runtime_step_mode_dial） */
+        uint32_t stamp = (uint32_t)zvp_monotonic_ms();
+        __atomic_store_n(&g_rt.mode_dial_stock_turn_ms, stamp ? stamp : 1u, __ATOMIC_RELAXED);
+    }
+    if (g_rt.plugin_active && (base == ZVP_KEY_MENU || is_shutter_event_id(ev_id) ||
+                               is_power_event_id(ev_id)) && zvp_input_center_pending(&g_rt.input))
+        zvp_input_set_center_ready(&g_rt.input, false);
+    /* A wheel click must not mask a different key pressed in the next 15 ms. */
+    bool dial_key = (base == ZVP_KEY_ENTER && g_rt.input.mode_dial_enter_owned) ||
+                    (base == ZVP_KEY_MENU && g_rt.input.mode_dial_menu_owned) ||
+                    ((g_rt.input.mode_dial_visible || g_rt.input.mode_dial_applying) &&
+                     (base == ZVP_KEY_ENTER || base == ZVP_KEY_MENU)) ||
+                    (g_rt.input.mode_dial_visible && is_shutter_event_id(ev_id));
+    if (!dial_key && should_suppress_thread(tid)) {
+        uint32_t sb = (uint32_t)ev_id & 0xFFFFFFF0u;
+        static uint32_t s_suppress_logs = 0u;
+        if ((sb == ZVP_KEY_MENU || sb == ZVP_KEY_ENTER) && s_suppress_logs < 32u) {
+            s_suppress_logs++;
+            zvp_logf("[mode_dial] createEvent 0x%08x suppressed tid=%ld", (unsigned)ev_id, tid);
+        }
         return NULL;
     }
     if (g_rt.plugin_active) {
@@ -2824,6 +3521,12 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
             return NULL;
         }
         if (base_s == ZVP_KEY_ZOOM_T && g_rt.input.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE) {
+            return NULL;
+        }
+        if (mode_dial_lever_blocks(base_s, g_rt.input.zoom_w_func, g_rt.input.zoom_t_func)) {
+            return NULL;
+        }
+        if (mode_dial_filter_create_event(ev32_s)) {
             return NULL;
         }
     }
@@ -2848,7 +3551,8 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
         if (is_input_group && !is_shutter_event_id(ev_id) &&
             !is_power_event_id(ev_id) &&
             !is_sensor_noise_event_id((uint32_t)ev_id)) {
-            enqueue_keylog((uint32_t)ev_id, 0xCE000000u | (uint32_t)flag, true);
+            enqueue_keylog((zvp_keylog_sample_t){
+                .event = {.w0 = (uint32_t)ev_id, .w2 = 0xCE000000u | (uint32_t)flag}, .consumed = true});
         }
         if (((hi == 0x15010000u || hi == 0x15020000u || hi == 0x15030000u) &&
              !is_shutter_event_id(ev_id) && !is_power_event_id(ev_id)) ||

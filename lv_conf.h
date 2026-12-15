@@ -81,6 +81,7 @@
 #define LV_USE_BUTTONMATRIX 1
 #define LV_USE_CALENDAR   0
 #define LV_USE_CANVAS     0
+#define LV_USE_SNAPSHOT   1
 #define LV_USE_CHART      0
 #define LV_USE_CHECKBOX   0
 #define LV_USE_DROPDOWN   0
@@ -112,6 +113,12 @@
 #define LV_USE_THEME_MONO    0
 #define LV_USE_FLEX          1
 #define LV_USE_GRID          0
+
+/* 模式拨盘 PP 横条：运行时从机身 /usr/share/app/Sony_DI_Icons.ttf 读取原厂 PP 标签字形，
+ * 字体文件不随插件分发。由插件读入内存后交给 tiny_ttf，不需要文件系统驱动。 */
+#define LV_USE_TINY_TTF 1
+#define LV_TINY_TTF_FILE_SUPPORT 0
+#define LV_TINY_TTF_CACHE_GLYPH_CNT 16
 
 /* 禁用第三方矢量/文件解码库，最小化依赖与内存占用 */
 #define LV_USE_THORVG_INTERNAL 0

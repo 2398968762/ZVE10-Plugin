@@ -112,6 +112,20 @@ void zvp_ui_shell_focus_active_tab(zvp_ui_t *ui)
     }
 }
 
+static void ensure_overlay_root(zvp_ui_t *ui)
+{
+    if (ui->scr) {
+        return;
+    }
+    ui->scr = lv_screen_active();
+    lv_obj_set_style_bg_opa(ui->scr, 0, 0);
+    lv_obj_set_style_bg_color(ui->scr, lv_color_black(), 0);
+    lv_obj_set_style_border_width(ui->scr, 0, 0);
+    lv_obj_set_style_pad_all(ui->scr, 0, 0);
+    lv_obj_set_scrollbar_mode(ui->scr, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(ui->scr, LV_OBJ_FLAG_SCROLLABLE);
+}
+
 void zvp_ui_build(zvp_ui_t *ui)
 {
     if (!ui || ui->built) {
@@ -129,13 +143,7 @@ void zvp_ui_build(zvp_ui_t *ui)
     s_submode = false;
     ui->workbench_mode = false;
 
-    ui->scr = lv_screen_active();
-    lv_obj_set_style_bg_opa(ui->scr, 0, 0);
-    lv_obj_set_style_bg_color(ui->scr, lv_color_black(), 0);
-    lv_obj_set_style_border_width(ui->scr, 0, 0);
-    lv_obj_set_style_pad_all(ui->scr, 0, 0);
-    lv_obj_set_scrollbar_mode(ui->scr, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_clear_flag(ui->scr, LV_OBJ_FLAG_SCROLLABLE);
+    ensure_overlay_root(ui);
 
     ui->input_group = lv_group_create();
     lv_group_set_wrap(ui->input_group, true);
@@ -322,6 +330,68 @@ void zvp_ui_refresh(zvp_ui_t *ui)
     zvp_ui_sync_overlay(ui);
 }
 
+static void ensure_mode_dial_view(zvp_ui_t *ui, zvp_runtime_t *rt)
+{
+    if (!ui->mode_dial_view_ready && ui->scr) {
+        zvp_mode_dial_view_init(&ui->mode_dial_view, ui->scr);
+        zvp_mode_dial_view_set_scenes(&ui->mode_dial_view, rt->mode_dial.scenes);
+        ui->mode_dial_view_ready = true;
+    }
+}
+
+/* Warm only the hidden dial on the UI thread, after the standby checks. */
+void zvp_ui_prepare_mode_dial(zvp_ui_t *ui)
+{
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!ui || !rt || !rt->bridge.canvas_ready || rt->input.mode_dial_visible) return;
+    bool cold = !rt->lvgl.initialized;
+    if (cold && zvp_lvgl_port_init(&rt->lvgl, &rt->bridge) != 0) return;
+    ensure_overlay_root(ui);
+    ensure_mode_dial_view(ui, rt);
+    if (ui->mode_dial_view_ready) {
+        /* Once, while the dial is hidden: the stock PP tags come from the
+         * camera's own icon font (about 0.6 MB, kept in memory for the strip). */
+        if (!ui->mode_dial_view.icons_tried) {
+            bool icons = zvp_mode_dial_view_load_icons(&ui->mode_dial_view, ZVP_DIAL_ICON_FONT_PATH);
+            zvp_logf("[mode_dial] stock PP tags %s: %s", icons ? "loaded" : "unavailable, drawn tags",
+                     ZVP_DIAL_ICON_FONT_PATH);
+        }
+        if (cold) lv_refr_now(rt->lvgl.disp);
+    }
+}
+
+static void sync_mode_dial_visual(zvp_ui_t *ui, zvp_runtime_t *rt, bool show, uint64_t now_ms)
+{
+    if (show) ensure_mode_dial_view(ui, rt);
+    if (!ui->mode_dial_view_ready) {
+        return;
+    }
+    if (show) {
+        ui->mode_dial_view.standalone = !rt->mini_widget_enabled && !rt->palette.enabled &&
+                                      !zvp_aspect_should_display(&rt->aspect, false);
+        zvp_mode_dial_view_raise(&ui->mode_dial_view);
+        zvp_mode_dial_view_sync(&ui->mode_dial_view, &rt->mode_dial.dial, now_ms,
+                                ZVP_SCREEN_WIDTH, ZVP_SCREEN_HEIGHT);
+    } else {
+        zvp_mode_dial_view_hide(&ui->mode_dial_view);
+    }
+}
+
+void zvp_ui_sync_mode_dial(zvp_ui_t *ui, uint64_t now_ms)
+{
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!ui || !rt || !ui->scr) {
+        return;
+    }
+    bool show = !rt->input.menu_visible && rt->input.mode_dial_visible;
+    if (show && ui->mode_dial_view_ready) {
+        zvp_mode_dial_view_sync(&ui->mode_dial_view, &rt->mode_dial.dial, now_ms,
+                                ZVP_SCREEN_WIDTH, ZVP_SCREEN_HEIGHT);
+    } else {
+        sync_mode_dial_visual(ui, rt, show, now_ms);
+    }
+}
+
 void zvp_ui_sync_overlay(zvp_ui_t *ui)
 {
     if (!ui) {
@@ -359,9 +429,11 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 
     bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_pal_picker ||
                         show_aspect || show_toast || show_pb_focus || show_fb_hud;
+    /* 虚拟模式拨盘浮层：菜单关闭时单独显示（不需要构建整套菜单页） */
+    bool show_dial = (!show_menu) && rt->input.mode_dial_visible;
     static bool s_was_overlay = false;
 
-    if (need_overlay) {
+    if (need_overlay || show_dial) {
         if (zvp_bridge_ensure_canvas(&rt->bridge) == 0) {
             if (!rt->lvgl.initialized) {
                 (void)zvp_lvgl_port_init(&rt->lvgl, &rt->bridge);
@@ -370,8 +442,11 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                 if (show_menu || show_drawer || show_mini || show_pal ||
                     show_aspect || show_toast || show_fb_hud) {
                     zvp_ui_build(ui);
-                } else {
+                } else if (need_overlay) {
                     zvp_ui_overlay_pb_focus_build(ui, lv_screen_active());
+                } else {
+                    /* 仅拨盘浮层：不构建菜单页，只把根屏幕设为透明 */
+                    ensure_overlay_root(ui);
                 }
             }
             if (ui->built) {
@@ -391,25 +466,29 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                         k_page_ops[i]->sync_overlay(ui, rt);
                     }
                 }
+                sync_mode_dial_visual(ui, rt, show_dial, zvp_monotonic_ms());
                 if (!s_was_overlay && ui->scr) {
                     lv_obj_invalidate(ui->scr);
                 }
             } else {
                 zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
+                sync_mode_dial_visual(ui, rt, show_dial, zvp_monotonic_ms());
             }
         }
-        zvp_input_set_mini_widget(&rt->input, show_mini,
-                                  ZVP_MINI_WIDGET_X, ZVP_MINI_WIDGET_Y,
-                                  ZVP_MINI_WIDGET_W, ZVP_MINI_WIDGET_H);
-        zvp_input_set_extra_float(&rt->input, 0u, show_pal,
-                                  ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y,
-                                  ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
-        zvp_input_set_extra_float(&rt->input, 1u, show_pal_picker,
-                                  ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y,
-                                  ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
-        zvp_input_set_extra_float(&rt->input, 2u, show_fb_hud,
-                                  ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
-                                  ZVP_FB_HUD_W, ZVP_FB_HUD_H);
+        if (need_overlay) {
+            zvp_input_set_mini_widget(&rt->input, show_mini,
+                                      ZVP_MINI_WIDGET_X, ZVP_MINI_WIDGET_Y,
+                                      ZVP_MINI_WIDGET_W, ZVP_MINI_WIDGET_H);
+            zvp_input_set_extra_float(&rt->input, 0u, show_pal,
+                                      ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y,
+                                      ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
+            zvp_input_set_extra_float(&rt->input, 1u, show_pal_picker,
+                                      ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y,
+                                      ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
+            zvp_input_set_extra_float(&rt->input, 2u, show_fb_hud,
+                                      ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
+                                      ZVP_FB_HUD_W, ZVP_FB_HUD_H);
+        }
         zvp_bridge_set_overlay_visible(&rt->bridge, true);
         s_was_overlay = true;
     } else {
@@ -441,6 +520,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
         } else {
             zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
         }
+        sync_mode_dial_visual(ui, rt, false, 0u);
         if (s_was_overlay) {
             zvp_bridge_clear_canvas(&rt->bridge);
             s_was_overlay = false;
