@@ -115,6 +115,21 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/dl_stub.ver
     )
 
+    # 编译期构造 GLIBC_2.4 libm.so.6 符号归属桩，防止新工具链将 sqrtf 绑定至 GLIBC_2.43
+    add_library(zvp_m_stub SHARED cmake/m_stub.c)
+    set_target_properties(zvp_m_stub PROPERTIES
+        OUTPUT_NAME "m"
+        SOVERSION "6"
+        VERSION "6"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stub"
+        NO_SONAME OFF
+    )
+    target_link_options(zvp_m_stub PRIVATE
+        -nostdlib
+        -Wl,--soname,libm.so.6
+        -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/m_stub.ver
+    )
+
     if(ZVP_LANG_VI)
         set(ZVP_FONT_LANG vi)
     elseif(ZVP_LANG_EN)
@@ -193,8 +208,8 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     target_link_libraries(zve10plugin PRIVATE
         lvgl
         zvp_dl_stub
+        zvp_m_stub
         pthread
-        m
     )
 
     target_compile_options(zve10plugin PRIVATE

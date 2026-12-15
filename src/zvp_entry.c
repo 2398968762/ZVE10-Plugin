@@ -913,7 +913,8 @@ static bool mode_dial_apply_pp(void *user, int pp)
 static void runtime_step_mode_dial(uint64_t now, bool *io_render_now)
 {
     zvp_input_state_t *in = &g_rt.input;
-    bool rocker = in->zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL;
+    bool rocker = (in->zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL ||
+                   in->zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL);
     bool center = in->dial_center_enabled && zvp_bridge_center_replay_available();
     bool enabled = rocker || center;
     if (!center && __atomic_load_n(&in->dial_center_ready, __ATOMIC_ACQUIRE))
@@ -949,7 +950,8 @@ static void runtime_step_mode_dial(uint64_t now, bool *io_render_now)
     zvp_shoot_state_t ss = {0};
     if (avail) {
         zvp_bridge_read_shoot_state(&ss);
-        env.interrupted = !ss.valid || ss.playback || ss.recording || in->menu_visible ||
+        env.interrupted = !ss.valid || ss.playback || ss.recording ||
+                          in->menu_visible || in->lut_drawer_open ||
                           __atomic_load_n(&g_rt.power_off_seen, __ATOMIC_ACQUIRE);
         uint8_t category;
         if (zvp_bridge_shoot_category_read(&category) &&

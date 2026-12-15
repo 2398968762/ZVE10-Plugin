@@ -245,6 +245,9 @@ void zvp_zoom_build_slot_plan(zvp_zoom_func_t w_func,
 
 zvp_zoom_func_t zvp_zoom_migrate_removed_func(zvp_zoom_func_t func)
 {
+    if (func == ZVP_ZOOM_FUNC_EXP_MODE) {
+        return ZVP_ZOOM_FUNC_MODE_DIAL;
+    }
     if (func == ZVP_ZOOM_FUNC_REMOVED_C2 || func == ZVP_ZOOM_FUNC_REMOVED_C3) {
         return ZVP_ZOOM_FUNC_STOCK;
     }
@@ -259,7 +262,8 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
     if ((uint32_t)func >= (uint32_t)ZVP_ZOOM_FUNC_COUNT) {
         return false;
     }
-    if (func == ZVP_ZOOM_FUNC_REMOVED_C2 || func == ZVP_ZOOM_FUNC_REMOVED_C3) {
+    if (func == ZVP_ZOOM_FUNC_REMOVED_C2 || func == ZVP_ZOOM_FUNC_REMOVED_C3 ||
+        func == ZVP_ZOOM_FUNC_EXP_MODE) {
         return false;
     }
     return k_zoom_func_table[func].slot_kind != ZVP_ZOOM_SLOT_NONE ||
@@ -280,7 +284,7 @@ zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
     case 5:  return ZVP_ZOOM_FUNC_AF_MF;
     case 8:  return ZVP_ZOOM_FUNC_PEAKING;
     case 9:  return ZVP_ZOOM_FUNC_ZEBRA;
-    case 11: return ZVP_ZOOM_FUNC_EXP_MODE;
+    case 11: return ZVP_ZOOM_FUNC_MODE_DIAL;
     case 12: return ZVP_ZOOM_FUNC_STOCK; /* 原虚拟C2：槽位不存在，已删除 */
     case 13: return ZVP_ZOOM_FUNC_STOCK; /* 原虚拟C3：槽位不存在，已删除 */
     case 14: return ZVP_ZOOM_FUNC_DISABLE;
@@ -293,14 +297,9 @@ void zvp_input_set_zoom_map(zvp_input_state_t *st, zvp_zoom_func_t w_func, zvp_z
     if (!st) {
         return;
     }
-    /* 旧 prefs 里可能存着已删除的 8/9（虚拟C2/C3），这里统一归一为原厂默认 */
+    /* 旧 prefs 里可能存着已删除的 8/9（虚拟C2/C3）或已替换的 7（曝光模式），这里统一自动迁移 */
     st->zoom_w_func = zvp_zoom_migrate_removed_func(w_func);
     st->zoom_t_func = zvp_zoom_migrate_removed_func(t_func);
-    /* 拨盘需要 W(逆时针)/T(顺时针) 一对方向：任一端选择拨盘即两端同时切换 */
-    if (st->zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL || st->zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL) {
-        st->zoom_w_func = ZVP_ZOOM_FUNC_MODE_DIAL;
-        st->zoom_t_func = ZVP_ZOOM_FUNC_MODE_DIAL;
-    }
     st->zoom_w_is_down = false;
     st->zoom_t_is_down = false;
 }
@@ -312,15 +311,6 @@ void zvp_input_select_zoom_func(zvp_input_state_t *st, bool is_w, zvp_zoom_func_
     }
     zvp_zoom_func_t w = is_w ? func : st->zoom_w_func;
     zvp_zoom_func_t t = is_w ? st->zoom_t_func : func;
-    /* 离开拨盘时另一端恢复原厂默认，否则会被 set_zoom_map 重新规整回拨盘 */
-    if (func != ZVP_ZOOM_FUNC_MODE_DIAL) {
-        if (w == ZVP_ZOOM_FUNC_MODE_DIAL) {
-            w = ZVP_ZOOM_FUNC_STOCK;
-        }
-        if (t == ZVP_ZOOM_FUNC_MODE_DIAL) {
-            t = ZVP_ZOOM_FUNC_STOCK;
-        }
-    }
     zvp_input_set_zoom_map(st, w, t);
 }
 
@@ -372,8 +362,8 @@ zvp_center_action_t zvp_input_center_event(zvp_input_state_t *st, uint32_t event
     if (event == ZVP_EV_ENTER_PRESS) {
         if (state != CENTER_IDLE) return ZVP_CENTER_CONSUME;
         if (!__atomic_load_n(&st->dial_center_ready, __ATOMIC_ACQUIRE) ||
-            st->menu_visible || st->mode_dial_visible || st->mode_dial_enter_owned ||
-            st->mode_dial_w.down || st->mode_dial_t.down) return ZVP_CENTER_PASS;
+            st->menu_visible || st->lut_drawer_open || st->mode_dial_visible ||
+            st->mode_dial_enter_owned || st->mode_dial_w.down || st->mode_dial_t.down) return ZVP_CENTER_PASS;
         __atomic_store_n(&st->center_started_ms, (uint32_t)now_ms, __ATOMIC_RELAXED);
         __atomic_store_n(&st->center_hold, CENTER_PENDING, __ATOMIC_RELEASE);
         return ZVP_CENTER_CONSUME;
@@ -945,14 +935,17 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
     if (zvp_input_is_zoom_keycode(keycode)) {
         bool is_w = keycode == ZVP_KEY_ZOOM_W || keycode == ZVP_KEY_ZOOM_W_AUX;
         bool is_aux = keycode == ZVP_KEY_ZOOM_W_AUX || keycode == ZVP_KEY_ZOOM_T_AUX;
-        bool dial_ready = st->mode_dial_ready && !st->menu_visible && !st->playback_active;
+        zvp_zoom_func_t lever_func = is_w ? st->zoom_w_func : st->zoom_t_func;
+        bool dial_ready = (lever_func == ZVP_ZOOM_FUNC_MODE_DIAL) &&
+                          st->mode_dial_ready && !st->menu_visible &&
+                          !st->lut_drawer_open && !st->playback_active;
         uint32_t dial_act = process_mode_dial_lever_key(
             is_w ? &st->mode_dial_w : &st->mode_dial_t, dial_ready, is_aux, is_press,
             is_w != st->dial_reverse);
         if (dial_act != ZVP_ACT_NONE) {
             return dial_act;
         }
-        return process_zoom_lever_key(st, is_w ? st->zoom_w_func : st->zoom_t_func,
+        return process_zoom_lever_key(st, lever_func,
                                       is_w ? &st->zoom_w_is_down : &st->zoom_t_is_down,
                                       is_aux, is_press,
                                       is_w ? ZVP_ACT_ZOOM_W_REMAP : ZVP_ACT_ZOOM_T_REMAP);

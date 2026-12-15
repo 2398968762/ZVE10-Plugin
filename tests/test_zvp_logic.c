@@ -3177,12 +3177,12 @@ static void test_zoom_lever_remap(void)
     /* 虚拟槽分配：只使用活跃 getFuncEvent 表里存活的 3 个槽（C4 / B / C），
      * 绝不再分配失效的 AEL(0x15010120) / C2(0x15010320) / C3(0x15010350) */
     zvp_zoom_slot_plan_t plan;
-    zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_ZEBRA, ZVP_ZOOM_FUNC_EXP_MODE, &plan);
+    zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_ZEBRA, ZVP_ZOOM_FUNC_WB, &plan);
     assert(plan.vslot_used == 0x3u);
     assert(plan.w_keycode == ZVP_KEY_CUSTOM4);
     assert(plan.vslot_still_fid[0] == 0xA8u && plan.vslot_movie_fid[0] == 0xA8u);
     assert(plan.t_keycode == ZVP_KEY_VSLOT_B);
-    assert(plan.vslot_still_fid[1] == 0x1Fu && plan.vslot_movie_fid[1] == 0x1Fu);
+    assert(plan.vslot_still_fid[1] == 0x0Bu && plan.vslot_movie_fid[1] == 0x0Bu);
 
     zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_EXP_FOCUS, ZVP_ZOOM_FUNC_PEAKING, &plan);
     assert(plan.vslot_used == 0x3u);
@@ -3322,7 +3322,9 @@ static void test_zoom_lever_remap(void)
     assert(zvp_zoom_migrate_v5_func(6u) == ZVP_ZOOM_FUNC_STOCK);   /* 原 V5 EXP_COMP 已删除 */
     assert(zvp_zoom_migrate_v5_func(7u) == ZVP_ZOOM_FUNC_STOCK);   /* 原 V5 DRIVE 已删除 */
     assert(zvp_zoom_migrate_v5_func(10u) == ZVP_ZOOM_FUNC_STOCK);  /* 原 V5 DISP 已删除 */
-    assert(zvp_zoom_migrate_v5_func(11u) == ZVP_ZOOM_FUNC_EXP_MODE);
+    assert(!zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_EXP_MODE));
+    assert(zvp_zoom_migrate_removed_func(ZVP_ZOOM_FUNC_EXP_MODE) == ZVP_ZOOM_FUNC_MODE_DIAL);
+    assert(zvp_zoom_migrate_v5_func(11u) == ZVP_ZOOM_FUNC_MODE_DIAL);
     assert(zvp_zoom_migrate_v5_func(12u) == ZVP_ZOOM_FUNC_STOCK);  /* 原 V5 虚拟C2 已删除 */
     assert(zvp_zoom_migrate_v5_func(13u) == ZVP_ZOOM_FUNC_STOCK);  /* 原 V5 虚拟C3 已删除 */
 
@@ -3460,7 +3462,7 @@ static void test_mode_dial_lever_edges(void)
 {
     zvp_input_state_t st;
     zvp_input_init(&st, 0u);
-    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_WB, ZVP_ZOOM_FUNC_DISABLE);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_ZOOM_FUNC_MODE_DIAL);
     zvp_input_set_mode_dial_ready(&st, true);
     const uint32_t w_edge = ZVP_ACT_MODE_DIAL_W | ZVP_ACT_CONSUME_SYS;
     const uint32_t t_edge = ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS;
@@ -3481,6 +3483,7 @@ static void test_mode_dial_lever_edges(void)
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 28u) == t_edge);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T_AUX, false, 29u) == ZVP_ACT_CONSUME_SYS);
 
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_WB, ZVP_ZOOM_FUNC_DISABLE);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, true, 30u) == ZVP_ACT_NONE);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W_AUX, false, 31u) == ZVP_ACT_NONE);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 32u) == ZVP_ACT_NONE);
@@ -3491,6 +3494,7 @@ static void test_mode_dial_lever_edges(void)
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 37u) == ZVP_ACT_CONSUME_SYS);
 
     st.playback_active = false;
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_ZOOM_FUNC_MODE_DIAL);
     zvp_input_set_mode_dial_ready(&st, true);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 40u) == w_edge);
     st.menu_visible = true;
@@ -3501,6 +3505,7 @@ static void test_mode_dial_lever_edges(void)
 
     st.menu_visible = false;
     zvp_input_set_mode_dial_ready(&st, false);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_WB, ZVP_ZOOM_FUNC_DISABLE);
     assert(zvp_zoom_func_target_keycode(&st, true) == ZVP_KEY_CUSTOM4);
     assert(zvp_zoom_func_target_keycode(&st, false) == 0u);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 50u) ==
@@ -3514,6 +3519,7 @@ static void test_mode_dial_arming_keeps_inflight_zoom_route(void)
 {
     zvp_input_state_t st;
     zvp_input_init(&st, 0u);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_ZOOM_FUNC_STOCK);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 10u) == ZVP_ACT_NONE);
     zvp_input_set_mode_dial_ready(&st, true);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 11u) == ZVP_ACT_NONE);
@@ -3524,17 +3530,23 @@ static void test_mode_dial_arming_keeps_inflight_zoom_route(void)
            (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_CONSUME_SYS));
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 16u) ==
            (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_CONSUME_SYS));
+    /* T 端仍为原厂变焦，即使 dial_ready=true 也不受 W 端模式拨盘干扰 */
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 17u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 18u) == ZVP_ACT_NONE);
 
     zvp_input_set_mode_dial_ready(&st, false);
-    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_EXP_MODE);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_WB);
     const uint32_t legacy_t = ZVP_ACT_ZOOM_T_REMAP | ZVP_ACT_CONSUME_SYS;
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 20u) == legacy_t);
     zvp_input_set_mode_dial_ready(&st, true);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 21u) == legacy_t);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_MODE_DIAL);
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 30u) ==
            (ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS));
     assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 31u) ==
            (ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 32u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 33u) == ZVP_ACT_NONE);
 }
 
 static void test_hires_49k_oversample_and_guards(void)

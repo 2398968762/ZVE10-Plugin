@@ -213,7 +213,7 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_AF_MF          = 4,  /* AF·MF切换 */
     ZVP_ZOOM_FUNC_PEAKING        = 5,  /* 峰值 */
     ZVP_ZOOM_FUNC_ZEBRA          = 6,  /* 斑马纹 */
-    ZVP_ZOOM_FUNC_EXP_MODE       = 7,  /* 曝光模式P·A·S·M */
+    ZVP_ZOOM_FUNC_EXP_MODE       = 7,  /* 已替换：原曝光模式P·A·S·M，读旧配置时自动迁移至虚拟模式拨盘 */
     ZVP_ZOOM_FUNC_REMOVED_C2     = 8,  /* 已删除：虚拟C2（槽位不存在） */
     ZVP_ZOOM_FUNC_REMOVED_C3     = 9,  /* 已删除：虚拟C3（槽位不存在） */
     ZVP_ZOOM_FUNC_DISABLE        = 10, /* 变焦拨杆禁用 */
@@ -232,7 +232,7 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_SOFT_SKIN      = 22, /* 柔肤效果 */
     ZVP_ZOOM_FUNC_PORTRAIT_FRAME = 23, /* 肖像构图 */
     ZVP_ZOOM_FUNC_LOCK_ON_AF     = 24, /* 对象跟踪 (Lock-on AF) */
-    ZVP_ZOOM_FUNC_MODE_DIAL      = 25, /* 虚拟模式拨盘（W/T 两端同时占用，不占原厂键槽） */
+    ZVP_ZOOM_FUNC_MODE_DIAL      = 25, /* 虚拟模式拨盘（可单独绑定 W / T 或两端同时占用，不占原厂键槽） */
     ZVP_ZOOM_FUNC_COUNT          = 26
 } zvp_zoom_func_t;
 

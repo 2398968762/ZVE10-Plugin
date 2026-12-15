@@ -352,6 +352,7 @@ static void test_rapid_raw_input_direction_and_commit(void)
     zvp_input_state_t input;
     zvp_mode_dial_t dial;
     zvp_input_init(&input, 0u);
+    zvp_input_set_zoom_map(&input, ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_ZOOM_FUNC_MODE_DIAL);
     zvp_input_set_mode_dial_ready(&input, true);
     zvp_mode_dial_init(&dial);
     zvp_mode_dial_set_context(&dial, ZVP_DIAL_CONTEXT_STILL, 1u);

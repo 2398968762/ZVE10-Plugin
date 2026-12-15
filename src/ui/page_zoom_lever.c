@@ -27,6 +27,8 @@ typedef struct zvp_ctrl_ui_ctx {
     lv_obj_t *lbl_pk_title;
     lv_obj_t *lbl_pk_info;
     lv_obj_t *pk_btns[ZVP_ZOOM_FUNC_COUNT];
+    uint8_t   pk_order[ZVP_ZOOM_FUNC_COUNT];
+    uint8_t   pk_order_cnt;
     uint8_t   pk_target; /* 0: W 端, 1: T 端 */
 } zvp_ctrl_ui_ctx_t;
 
@@ -203,7 +205,7 @@ static void on_pk_back_clicked(lv_event_t *e)
 static void select_pk_item(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t fidx)
 {
     if (!rt || fidx >= ZVP_ZOOM_FUNC_COUNT) return;
-    /* 拨盘模式同时占用 W/T 两端；选其它功能时离开拨盘、另一端回原厂默认 */
+    /* 允许 W / T 两端独立选择任意功能（含仅单端绑定虚拟模式拨盘） */
     zvp_input_select_zoom_func(&rt->input, s_ctrl.pk_target == 0u, (zvp_zoom_func_t)fidx);
     (void)zvp_runtime_sync_zoom_backup();
     zvp_runtime_save_prefs();
@@ -323,20 +325,50 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     zvp_ui_style_scrollbar_3px(grid);
     lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
 
-    for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; ++i) {
-        if (!zoom_func_visible((zvp_zoom_func_t)i)) {
-            s_ctrl.pk_btns[i] = NULL;
+    static const zvp_zoom_func_t k_pk_display_order[] = {
+        ZVP_ZOOM_FUNC_STOCK,
+        ZVP_ZOOM_FUNC_EXP_FOCUS,
+        ZVP_ZOOM_FUNC_WB,
+        ZVP_ZOOM_FUNC_AEL,
+        ZVP_ZOOM_FUNC_AF_MF,
+        ZVP_ZOOM_FUNC_PEAKING,
+        ZVP_ZOOM_FUNC_ZEBRA,
+        ZVP_ZOOM_FUNC_MODE_DIAL, /* 替换原曝光模式P·A·S·M位置 */
+        ZVP_ZOOM_FUNC_DISABLE,
+        ZVP_ZOOM_FUNC_SAFETY_SHUTTER,
+        ZVP_ZOOM_FUNC_LUT_DRAWER,
+        ZVP_ZOOM_FUNC_ISO,
+        ZVP_ZOOM_FUNC_EXP_COMP,
+        ZVP_ZOOM_FUNC_METERING,
+        ZVP_ZOOM_FUNC_DRIVE_MODE,
+        ZVP_ZOOM_FUNC_CREATIVE_STYLE,
+        ZVP_ZOOM_FUNC_PICTURE_PROFILE,
+        ZVP_ZOOM_FUNC_FOCUS_MODE,
+        ZVP_ZOOM_FUNC_FOCUS_AREA,
+        ZVP_ZOOM_FUNC_FACE_DETECT,
+        ZVP_ZOOM_FUNC_SOFT_SKIN,
+        ZVP_ZOOM_FUNC_PORTRAIT_FRAME,
+        ZVP_ZOOM_FUNC_LOCK_ON_AF,
+    };
+    memset(s_ctrl.pk_btns, 0, sizeof(s_ctrl.pk_btns));
+    s_ctrl.pk_order_cnt = 0u;
+    for (uint32_t k = 0u; k < (uint32_t)(sizeof(k_pk_display_order) / sizeof(k_pk_display_order[0])); ++k) {
+        zvp_zoom_func_t fn = k_pk_display_order[k];
+        if (!zoom_func_visible(fn)) {
             continue;
         }
         lv_obj_t *zb = lv_button_create(grid);
         lv_obj_set_size(zb, 294, 44);
         zvp_ui_style_m1_row(zb);
-        lv_obj_add_event_cb(zb, on_pk_item_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+        lv_obj_add_event_cb(zb, on_pk_item_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)fn);
 
-        lv_obj_t *zl = zvp_ui_make_label(zb, zoom_func_ui_label((zvp_zoom_func_t)i),
+        lv_obj_t *zl = zvp_ui_make_label(zb, zoom_func_ui_label(fn),
                                          &zvp_font_zh20, ZVP_COLOR_WHITE);
         lv_obj_align(zl, LV_ALIGN_LEFT_MID, 14, 0);
-        s_ctrl.pk_btns[i] = zb;
+        s_ctrl.pk_btns[(uint32_t)fn] = zb;
+        if (s_ctrl.pk_order_cnt < ZVP_ZOOM_FUNC_COUNT) {
+            s_ctrl.pk_order[s_ctrl.pk_order_cnt++] = (uint8_t)fn;
+        }
     }
 }
 
@@ -420,10 +452,6 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     if (s_ctrl.submode == ZVP_CTRL_SUB_PICKER) {
         zvp_zoom_func_t cur_f = (s_ctrl.pk_target == 0u) ? wf : tf;
-        /* 拨盘为两端共用一对方向：任何一端选中它，两端实际都是拨盘 */
-        if (wf == ZVP_ZOOM_FUNC_MODE_DIAL || tf == ZVP_ZOOM_FUNC_MODE_DIAL) {
-            cur_f = ZVP_ZOOM_FUNC_MODE_DIAL;
-        }
         if (s_ctrl.lbl_pk_info) {
             zvp_ui_set_label_if_changed(s_ctrl.lbl_pk_info, zoom_func_ui_label(cur_f));
         }
@@ -458,11 +486,8 @@ static bool control_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t a
             return true;
         }
         if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT | ZVP_ACT_NAV_RIGHT)) {
-            for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; ++i) {
-                if (s_ctrl.pk_btns[i]) {
-                    zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[i]);
-                    break;
-                }
+            if (s_ctrl.pk_order_cnt > 0u && s_ctrl.pk_btns[s_ctrl.pk_order[0]]) {
+                zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[s_ctrl.pk_order[0]]);
             }
             return true;
         }
@@ -472,10 +497,11 @@ static bool control_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t a
     int vis_idx[ZVP_ZOOM_FUNC_COUNT];
     int vis_cnt = 0;
     int cur_vis = -1;
-    for (int i = 0; i < (int)ZVP_ZOOM_FUNC_COUNT; ++i) {
-        if (s_ctrl.pk_btns[i]) {
-            if (s_ctrl.pk_btns[i] == cur) cur_vis = vis_cnt;
-            vis_idx[vis_cnt++] = i;
+    for (uint8_t k = 0u; k < s_ctrl.pk_order_cnt; ++k) {
+        uint8_t fi = s_ctrl.pk_order[k];
+        if (fi < ZVP_ZOOM_FUNC_COUNT && s_ctrl.pk_btns[fi]) {
+            if (s_ctrl.pk_btns[fi] == cur) cur_vis = vis_cnt;
+            vis_idx[vis_cnt++] = (int)fi;
         }
     }
     if (cur_vis < 0 && vis_cnt > 0) cur_vis = 0;

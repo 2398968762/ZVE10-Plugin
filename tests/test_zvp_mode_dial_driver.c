@@ -578,13 +578,16 @@ static void test_input_ownership_for_mode_dial(void)
     zvp_input_state_t st;
     zvp_input_init(&st, 0u);
 
-    /* Selecting the dial on one end assigns both ends. */
+    /* Selecting the dial on one end keeps the other end independent. */
     zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_ZOOM_FUNC_WB);
-    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL && st.zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL);
+    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL && st.zoom_t_func == ZVP_ZOOM_FUNC_WB);
+    assert(zvp_zoom_func_target_keycode(&st, true) == 0u);
+    assert(zvp_zoom_func_target_keycode(&st, false) == ZVP_KEY_CUSTOM4);
     zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_MODE_DIAL);
-    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL && st.zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL);
+    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_STOCK && st.zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL);
     assert(zvp_zoom_func_target_keycode(&st, true) == 0u);
     assert(zvp_zoom_func_target_keycode(&st, false) == 0u);
+    zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_ZOOM_FUNC_MODE_DIAL);
     assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_LABEL_ZH), "虚拟模式拨盘") == 0);
     assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_MODE_DIAL, ZVP_LABEL_EN), "Virtual Mode Dial") == 0);
 
@@ -651,15 +654,22 @@ static void test_input_ownership_for_mode_dial(void)
     assert(zvp_input_process_key(&st, ZVP_KEY_MENU, true, 110u) == ZVP_ACT_NONE);
     assert(zvp_input_process_key(&st, ZVP_KEY_MENU, false, 111u) == ZVP_ACT_NONE);
 
-    /* Menu picks: leaving the dial on one end resets the other end to stock. */
+    /* Menu picks: each end changes independently without clearing the other end. */
     zvp_input_select_zoom_func(&st, true, ZVP_ZOOM_FUNC_WB);
-    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_WB && st.zoom_t_func == ZVP_ZOOM_FUNC_STOCK);
+    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_WB && st.zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL);
     zvp_input_select_zoom_func(&st, false, ZVP_ZOOM_FUNC_ZEBRA);
     assert(st.zoom_w_func == ZVP_ZOOM_FUNC_WB && st.zoom_t_func == ZVP_ZOOM_FUNC_ZEBRA);
     zvp_input_select_zoom_func(&st, false, ZVP_ZOOM_FUNC_MODE_DIAL);
-    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL && st.zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL);
+    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_WB && st.zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL);
+    /* Verify unbound W keeps acting as WB while bound T drives Mode Dial. */
+    zvp_input_set_mode_dial_ready(&st, true);
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, true, 120u) == (ZVP_ACT_ZOOM_W_REMAP | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_W, false, 121u) == (ZVP_ACT_ZOOM_W_REMAP | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, true, 122u) == (ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&st, ZVP_KEY_ZOOM_T, false, 123u) == (ZVP_ACT_MODE_DIAL_T | ZVP_ACT_CONSUME_SYS));
+    zvp_input_set_mode_dial_ready(&st, false);
     zvp_input_select_zoom_func(&st, false, ZVP_ZOOM_FUNC_DISABLE);
-    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_STOCK && st.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE);
+    assert(st.zoom_w_func == ZVP_ZOOM_FUNC_WB && st.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE);
     zvp_input_set_zoom_map(&st, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_STOCK);
     assert(st.zoom_w_func == ZVP_ZOOM_FUNC_STOCK && st.zoom_t_func == ZVP_ZOOM_FUNC_STOCK);
 }

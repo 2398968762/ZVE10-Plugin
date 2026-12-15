@@ -479,23 +479,21 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                 sync_mode_dial_visual(ui, rt, show_dial, zvp_monotonic_ms());
             }
         }
-        if (need_overlay) {
-            zvp_input_set_mini_widget(&rt->input, show_mini,
-                                      ZVP_MINI_WIDGET_X, ZVP_MINI_WIDGET_Y,
-                                      ZVP_MINI_WIDGET_W, ZVP_MINI_WIDGET_H);
-            zvp_input_set_extra_float(&rt->input, 0u, show_pal,
-                                      ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y,
-                                      ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
-            zvp_input_set_extra_float(&rt->input, 1u, show_pal_picker,
-                                      ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y,
-                                      ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
-            zvp_input_set_extra_float(&rt->input, 2u, show_fb_hud,
-                                      ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
-                                      ZVP_FB_HUD_W, ZVP_FB_HUD_H);
-            zvp_input_set_extra_float(&rt->input, 3u, show_fbrk_hud,
-                                      ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
-                                      ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
-        }
+        zvp_input_set_mini_widget(&rt->input, show_mini,
+                                  ZVP_MINI_WIDGET_X, ZVP_MINI_WIDGET_Y,
+                                  ZVP_MINI_WIDGET_W, ZVP_MINI_WIDGET_H);
+        zvp_input_set_extra_float(&rt->input, 0u, show_pal,
+                                  ZVP_PAL_WIN_X, ZVP_PAL_WIN_Y,
+                                  ZVP_PAL_WIN_W, ZVP_PAL_WIN_H);
+        zvp_input_set_extra_float(&rt->input, 1u, show_pal_picker,
+                                  ZVP_PAL_PICKER_X, ZVP_PAL_PICKER_Y,
+                                  ZVP_PAL_PICKER_W, ZVP_PAL_PICKER_H);
+        zvp_input_set_extra_float(&rt->input, 2u, show_fb_hud,
+                                  ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
+                                  ZVP_FB_HUD_W, ZVP_FB_HUD_H);
+        zvp_input_set_extra_float(&rt->input, 3u, show_fbrk_hud,
+                                  ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
+                                  ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
         zvp_bridge_set_overlay_visible(&rt->bridge, true);
         s_was_overlay = true;
     } else {
