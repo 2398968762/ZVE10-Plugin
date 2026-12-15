@@ -731,8 +731,8 @@ def test_matrix_mul_no_compounding_on_early_exit(fw_and_blob):
     assert ro_violations == []
 
 
-def test_dual_coord_out_switch_rearms_wr_flag_and_mat_cache(fw_and_blob):
-    """验证存在两个 coord_out 实例 (A/B) 切换时，矩阵防连乘按实例隔离且切换触发 wr_flag=1。"""
+def test_dual_coord_out_switch_no_dma_storm_and_mat_cache(fw_and_blob):
+    """验证 A/B 双缓冲 coord_out 各自独立完成 3 帧武装后，稳态交替切换保持 wr_flag=0（无 DMA 风暴）且矩阵互不串台。"""
     from unicorn import UC_HOOK_CODE
 
     fw_bytes, hook_blob = fw_and_blob
@@ -777,22 +777,243 @@ def test_dual_coord_out_switch_rearms_wr_flag_and_mat_cache(fw_and_blob):
     w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
 
     fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+    # coord_A 独立完成 3 帧 DMA 武装 (1, 1, 1, 0)
     for expect in (1, 1, 1, 0):
         call_arm_fn(uc, fn_b17, (p1, p2))
         assert uc.mem_read(coord_a + 0x18, 1)[0] == expect
         assert list(struct.unpack("<9h", uc.mem_read(coord_a + 0x50, 18))) == exp_a
 
-    # 切换到 coord_B，应当立即重武装 wr_flag=1 并独立缓存 coord_B 的矩阵
+    # 切换到 coord_B，仅 coord_B 首次获得 3 帧武装 (1, 1, 1, 0) 并独立缓存矩阵
     w32(uc, p2 + 0x64, coord_b)
-    call_arm_fn(uc, fn_b17, (p1, p2))
-    assert uc.mem_read(coord_b + 0x18, 1)[0] == 1
-    assert list(struct.unpack("<9h", uc.mem_read(coord_b + 0x50, 18))) == exp_b
+    for expect in (1, 1, 1, 0):
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert uc.mem_read(coord_b + 0x18, 1)[0] == expect
+        assert list(struct.unpack("<9h", uc.mem_read(coord_b + 0x50, 18))) == exp_b
 
-    # 再切回 coord_A，依然不串台且重武装 wr_flag=1
-    w32(uc, p2 + 0x64, coord_a)
-    call_arm_fn(uc, fn_b17, (p1, p2))
-    assert uc.mem_read(coord_a + 0x18, 1)[0] == 1
-    assert list(struct.unpack("<9h", uc.mem_read(coord_a + 0x50, 18))) == exp_a
+    # 双缓冲 A/B 稳态交替运行 20 帧：切回 A/B 均不再重武装 wr_flag=1，且矩阵保持隔离
+    for fidx in range(20):
+        co = coord_a if (fidx & 1) == 0 else coord_b
+        exp_m = exp_a if (fidx & 1) == 0 else exp_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert uc.mem_read(co + 0x18, 1)[0] == 0
+        assert list(struct.unpack("<9h", uc.mem_read(co + 0x50, 18))) == exp_m
+    assert ro_violations == []
+
+
+def test_still_en_drop_and_bypass_clean_restore(fw_and_blob):
+    """回归真机 Still EN_DROP 不再每帧狂刷 wr_flag=1，且 ACTIVE -> BYPASS 完整清理 coord_out 矩阵与 3D LUT 字段。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    stock_mat = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    live_mul = [1536, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    exp_mat = [1536, 0, 0, 0, 1024, 0, 0, 0, 1024]
+
+    install_in_vm(uc, hdr)
+    stub_fn = STUB_CODE_VA
+    uc.mem_write(stub_fn, struct.pack("<I", 0xE12FFF1E))
+
+    stub_mode = {"kind": "still_en_drop"}
+
+    def on_stub(mu, _address, _size, _user):
+        p2 = mu.reg_read(UC_ARM_REG_R1)
+        co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+        kind = stub_mode["kind"]
+        if kind == "still_en_drop":
+            # 模拟真机 Still 模式：保持 ptr=want_lut_ptr 不变，每帧把 LUT_ENABLE 置 0、wf 置 0
+            mu.mem_write(co + 0x50, struct.pack("<9h", *stock_mat))
+            mu.mem_write(co + 0x0C, b"\x00")
+            mu.mem_write(co + 0x18, b"\x00")
+        elif kind == "bypass_early_exit":
+            # 模拟 BYPASS 下 orig_fn 早退，不写入任何 coord_out 字段
+            pass
+        elif kind == "movie_bypass_zero_ptr":
+            # 模拟真机 Movie BYPASS 行为：只清 LUT_PTR=0, wf=0，未清理 en/by/bc
+            mu.mem_write(co + 0x50, struct.pack("<9h", *stock_mat))
+            mu.mem_write(co + 0x14, struct.pack("<I", 0))
+            mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_stub, begin=stub_fn, end=stub_fn + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 8 * 4, stub_fn)
+
+    p1, p2, coord_a, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    coord_b = STUB_DATA_VA + 0x1200
+    for co in (coord_a, coord_b):
+        uc.mem_write(co, b"\x00" * 0x100)
+        uc.mem_write(co + 0x50, struct.pack("<9h", *stock_mat))
+        # 初始化原厂基准 LUT_PTR = 0x63F01234（非 SHM）
+        w32(uc, co + 0x14, 0x63F01234)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_MATRIX | CH_LUT3D)
+    w32(uc, bank0 + OFF_BANK_FLAGS, FLAG_MATRIX_MUL)
+    uc.mem_write(bank0 + OFF_BANK_LIVE_MAT, struct.pack("<9h", *live_mul))
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0x07]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+
+    # 1) Still EN_DROP：A/B 交替跑 20 帧，各自仅前 3 帧置 wr_flag=1，之后即使每帧 orig 把 en 清 0 也保持 wr_flag=0 且 lut_reset_hits==0
+    for fidx in range(20):
+        co = coord_a if (fidx & 1) == 0 else coord_b
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        per_coord_idx = fidx // 2
+        exp_wf = 1 if per_coord_idx < 3 else 0
+        assert uc.mem_read(co + 0x0C, 1)[0] == 1
+        assert u32(uc, co + 0x14) == bank0 + OFF_BANK_LUT3D
+        assert uc.mem_read(co + 0x18, 1)[0] == exp_wf
+        assert list(struct.unpack("<9h", uc.mem_read(co + 0x50, 18))) == exp_mat
+    assert u32(uc, SHM_VMA + OFF_SHM_LUT_RESET_HITS) == 0
+    assert u32(uc, SHM_VMA + OFF_SHM_DIAG_SEQ) <= 6
+
+    # 2) ACTIVE -> BYPASS（orig_fn 早退）：必须完整将 A/B 还原为原厂矩阵、en=0、by/bc/mf/bh=0、ptr=0x63F01234
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+    stub_mode["kind"] = "bypass_early_exit"
+    for co in (coord_a, coord_b):
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert list(struct.unpack("<9h", uc.mem_read(co + 0x50, 18))) == stock_mat
+        assert list(uc.mem_read(co + 0x0C, 5)) == [0, 0, 0, 0, 0]
+        assert u32(uc, co + 0x14) == 0x63F01234
+        assert uc.mem_read(co + 0x18, 1)[0] == 0
+
+    # 3) 再开启 ACTIVE 后切回 BYPASS 并模拟 Movie 仅清 ptr=0：不得残留 en=1, by=32, bc=32
+    stub_mode["kind"] = "still_en_drop"
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+    for co in (coord_a, coord_b):
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        # 因之前 BYPASS 清空了 coord_lut_gen，再激活应重新触发第 1 帧 wr_flag=1
+        assert uc.mem_read(co + 0x18, 1)[0] == 1
+
+    stub_mode["kind"] = "movie_bypass_zero_ptr"
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+    for co in (coord_a, coord_b):
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert list(uc.mem_read(co + 0x0C, 5)) == [0, 0, 0, 0, 0]
+        assert u32(uc, co + 0x14) == 0
+        assert uc.mem_read(co + 0x18, 1)[0] == 0
+    assert ro_violations == []
+
+
+def test_capture_rearms_all_cached_liveview_coords(fw_and_blob):
+    """验证拍照使用独立 Capture coord_out 后，切回 LiveView 时所有已缓存 LiveView coord_out 均重获 3 帧 LUT 补刷。"""
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    stock_mat = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+    stock_coef = [0] * 8
+    stub_steady = write_stock_slot_stub(uc, STUB_CODE_VA, stock_mat, stock_coef, 0x63F01234)
+    install_in_vm(uc, hdr, stub_cap_fn=stub_steady, stub_live_fn=stub_steady)
+
+    p1, p2, coord_a, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    coord_b = STUB_DATA_VA + 0x1200
+    coord_cap = STUB_DATA_VA + 0x1400
+    uc.mem_write(coord_b, b"\x00" * 0x100)
+    uc.mem_write(coord_cap, b"\x00" * 0x100)
+
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+    w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+    fn_cap0 = u32(uc, VTABLE_A_VA + 0 * 4)
+
+    # 1) coord_a 与 coord_b 先在 LiveView 耗尽各自的 3 帧刷新额度 (1, 1, 1, 0)
+    for co in (coord_a, coord_b):
+        w32(uc, p2 + 0x64, co)
+        for expect in (1, 1, 1, 0):
+            call_arm_fn(uc, fn_b17, (p1, p2))
+            assert uc.mem_read(co + 0x18, 1)[0] == expect
+
+    # 2) 使用独立的 coord_cap 触发 Capture 拍照
+    w32(uc, p2 + 0x64, coord_cap)
+    call_arm_fn(uc, fn_cap0, (p1, p2))
+    assert uc.mem_read(coord_cap + 0x18, 1)[0] == 1
+
+    # 3) 拍完照回到 LiveView：coord_a 与 coord_b 均须重新获得 3 帧 LUT 补刷 (1, 1, 1, 0)
+    for expect in (1, 1, 1, 0):
+        for co in (coord_a, coord_b):
+            w32(uc, p2 + 0x64, co)
+            call_arm_fn(uc, fn_b17, (p1, p2))
+            assert uc.mem_read(co + 0x18, 1)[0] == expect
+    assert ro_violations == []
+
+
+def test_invalid_stock_lut_ptr_sanitized_on_bypass_early_exit(fw_and_blob):
+    """验证捕获到非法/垃圾原厂指针（如 0x786D6320 ' cmx' 或未对齐地址）时，BYPASS 早退一律安全清零而不写 wf=1。"""
+    from unicorn import UC_HOOK_CODE
+
+    fw_bytes, hook_blob = fw_and_blob
+    uc, ro_violations = make_vm(fw_bytes, hook_blob)
+    hdr = parse_hook_header(hook_blob)
+
+    install_in_vm(uc, hdr)
+    stub_fn = STUB_CODE_VA
+    uc.mem_write(stub_fn, struct.pack("<I", 0xE12FFF1E))
+    stub_state = {"early_exit": False}
+
+    def on_stub(mu, _address, _size, _user):
+        # 无论 ACTIVE 首次还是 BYPASS 早退，都不改写 LUT 字段，保留 pre-existing coord_out 状态或 SHM 指针
+        if not stub_state["early_exit"]:
+            p2 = mu.reg_read(UC_ARM_REG_R1)
+            co = struct.unpack("<I", mu.mem_read(p2 + 0x64, 4))[0]
+            mu.mem_write(co + 0x18, b"\x00")
+
+    uc.hook_add(UC_HOOK_CODE, on_stub, begin=stub_fn, end=stub_fn + 3)
+    w32(uc, SHM_VMA + OFF_SHM_ORIG_LIVE + 8 * 4, stub_fn)
+
+    p1, p2, _, *_ = setup_param2_and_r4(uc, STUB_DATA_VA)
+    bank0 = SHM_VMA + OFF_SHM_BANKS
+    w32(uc, bank0 + OFF_BANK_GEN, 1)
+    w32(uc, bank0 + OFF_BANK_MASK, CH_LUT3D)
+    uc.mem_write(bank0 + OFF_BANK_LUT_BY, bytes([32, 32, 1, 0]))
+    w32(uc, SHM_VMA + OFF_SHM_GEN, 1)
+
+    fn_b17 = u32(uc, VTABLE_B_VA + 17 * 4)
+
+    cases = [
+        # (addr, initial_ptr, initial_en, expect_clean_zero, expect_ptr, expect_wf)
+        (STUB_DATA_VA + 0x2000, 0x786D6320, 1, True, 0, 0),          # ASCII " cmx" 垃圾值 -> 安全清零
+        (STUB_DATA_VA + 0x2100, 0x63F01235, 1, True, 0, 0),          # 固件区间内但未 4 字节对齐 -> 安全清零
+        (STUB_DATA_VA + 0x2200, 0x64644000, 1, True, 0, 0),          # 超出 av-cam.bin 映射上界 -> 安全清零
+        (STUB_DATA_VA + 0x2300, 0x63F01234, 1, False, 0x63F01234, 1),# 合法静态表 + en=1 -> 精准还原并置 wf=1
+    ]
+
+    for co, init_ptr, init_en, expect_zero, exp_ptr, exp_wf in cases:
+        uc.mem_write(co, b"\x00" * 0x100)
+        uc.mem_write(co + 0x0C, bytes([init_en, 32, 32, 1, 0]))
+        w32(uc, co + 0x14, init_ptr)
+
+        # 1) ACTIVE 态捕获初始指针，并将 LUT_PTR 覆写为 SHM 指针
+        stub_state["early_exit"] = False
+        w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_ACTIVE)
+        w32(uc, p2 + 0x64, co)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        assert u32(uc, co + 0x14) == bank0 + OFF_BANK_LUT3D
+
+        # 2) 切 BYPASS 并模拟 orig_fn 完全早退（coord_out+0x14 仍指向 SHM）
+        stub_state["early_exit"] = True
+        w32(uc, SHM_VMA + OFF_SHM_MODE, MODE_BYPASS)
+        call_arm_fn(uc, fn_b17, (p1, p2))
+        if expect_zero:
+            assert list(uc.mem_read(co + 0x0C, 5)) == [0, 0, 0, 0, 0]
+        else:
+            assert uc.mem_read(co + 0x0C, 1)[0] == init_en
+        assert u32(uc, co + 0x14) == exp_ptr
+        assert uc.mem_read(co + 0x18, 1)[0] == exp_wf
     assert ro_violations == []
 
 

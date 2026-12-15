@@ -142,9 +142,40 @@ static zvp_color_mat_cache_t *zvp_mat_cache_slot(zvp_color_shm_t *shm, uint32_t 
     return &shm->mat_cache_ext[idx - ZVP_COLOR_MAT_CACHE_CNT];
 }
 
-static zvp_color_mat_cache_t *zvp_find_mat_cache(zvp_color_shm_t *shm,
-                                                   uint32_t coord_va,
-                                                   uint32_t create)
+#define ZVP_COLOR_FW_VA_START 0x635C6000U
+#define ZVP_COLOR_FW_VA_END   0x646430ACU
+
+static uint32_t zvp_is_shm_va(uint32_t va)
+{
+    return (va >= ZVP_COLOR_SHM_VMA && va < (ZVP_COLOR_SHM_VMA + ZVP_COLOR_SHM_SIZE)) ? 1U : 0U;
+}
+
+static uint32_t zvp_is_valid_stock_lut_va(uint32_t va)
+{
+    if (va < ZVP_COLOR_FW_VA_START || va > (ZVP_COLOR_FW_VA_END - 1620U)) {
+        return 0U;
+    }
+    if ((va & 3U) != 0U) {
+        return 0U;
+    }
+    return 1U;
+}
+
+static void zvp_clear_coord_lut_slot(zvp_color_shm_t *shm, uint32_t idx)
+{
+    uint32_t j;
+    shm->coord_lut_gen[idx] = 0U;
+    shm->coord_stock_lut_ptr[idx] = 0U;
+    shm->coord_lut_refresh[idx] = 0U;
+    shm->coord_lut_dirty[idx] = 0U;
+    for (j = 0U; j < 5U; ++j) {
+        shm->coord_stock_lut_bytes[idx][j] = 0U;
+    }
+}
+
+static uint32_t zvp_find_mat_cache_idx(zvp_color_shm_t *shm,
+                                       uint32_t coord_va,
+                                       uint32_t create)
 {
     uint32_t i;
     uint32_t empty_idx = ZVP_COLOR_MAT_CACHE_TOTAL_CNT;
@@ -156,7 +187,7 @@ static zvp_color_mat_cache_t *zvp_find_mat_cache(zvp_color_shm_t *shm,
                 if (create != 0U) {
                     shm->mat_cache_lru[i] = ++shm->mat_cache_clock;
                 }
-                return c;
+                return i;
             }
         } else if (empty_idx == ZVP_COLOR_MAT_CACHE_TOTAL_CNT) {
             empty_idx = i;
@@ -164,12 +195,13 @@ static zvp_color_mat_cache_t *zvp_find_mat_cache(zvp_color_shm_t *shm,
     }
 
     if (create == 0U) {
-        return (zvp_color_mat_cache_t *)0;
+        return ZVP_COLOR_MAT_CACHE_TOTAL_CNT;
     }
 
     if (empty_idx < ZVP_COLOR_MAT_CACHE_TOTAL_CNT) {
         shm->mat_cache_lru[empty_idx] = ++shm->mat_cache_clock;
-        return zvp_mat_cache_slot(shm, empty_idx);
+        zvp_clear_coord_lut_slot(shm, empty_idx);
+        return empty_idx;
     }
 
     /* 全满时按最久未用 (LRU) 淘汰，并避开当前主 LiveView 实例防止双缓冲互相踩踏 */
@@ -192,8 +224,70 @@ static zvp_color_mat_cache_t *zvp_find_mat_cache(zvp_color_shm_t *shm,
     {
         zvp_color_mat_cache_t *victim = zvp_mat_cache_slot(shm, victim_idx);
         victim->valid = 0U;
-        return victim;
     }
+    zvp_clear_coord_lut_slot(shm, victim_idx);
+    return victim_idx;
+}
+
+static zvp_color_mat_cache_t *zvp_find_mat_cache(zvp_color_shm_t *shm,
+                                                   uint32_t coord_va,
+                                                   uint32_t create)
+{
+    uint32_t idx = zvp_find_mat_cache_idx(shm, coord_va, create);
+    if (idx >= ZVP_COLOR_MAT_CACHE_TOTAL_CNT) {
+        return (zvp_color_mat_cache_t *)0;
+    }
+    return zvp_mat_cache_slot(shm, idx);
+}
+
+static void zvp_restore_coord_lut_stock(zvp_color_shm_t *shm,
+                                        uint8_t *coord_out,
+                                        uint32_t slot_idx)
+{
+    uint32_t cur_ptr = *(const volatile uint32_t *)(coord_out + ZVP_CC_OFF_LUT_PTR);
+    uint32_t cur_is_shm = zvp_is_shm_va(cur_ptr);
+    uint32_t is_dirty = (slot_idx < ZVP_COLOR_MAT_CACHE_TOTAL_CNT && shm->coord_lut_dirty[slot_idx] != 0U) ? 1U : 0U;
+
+    if (cur_is_shm == 0U && is_dirty == 0U) {
+        return;
+    }
+
+    if (cur_is_shm != 0U) {
+        uint32_t st_ptr = (slot_idx < ZVP_COLOR_MAT_CACHE_TOTAL_CNT) ? shm->coord_stock_lut_ptr[slot_idx] : 0U;
+        if (zvp_is_valid_stock_lut_va(st_ptr) == 0U) {
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_ENABLE) = 0U;
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_Y) = 0U;
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_C) = 0U;
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_MODE_FLAG) = 0U;
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BYPASS_HI) = 0U;
+            *(volatile uint32_t *)(coord_out + ZVP_CC_OFF_LUT_PTR) = 0U;
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_WRITE_FLAG) = 0U;
+        } else {
+            uint8_t st_en = shm->coord_stock_lut_bytes[slot_idx][0];
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_ENABLE) = st_en;
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_Y) = shm->coord_stock_lut_bytes[slot_idx][1];
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_C) = shm->coord_stock_lut_bytes[slot_idx][2];
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_MODE_FLAG) = shm->coord_stock_lut_bytes[slot_idx][3];
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BYPASS_HI) = shm->coord_stock_lut_bytes[slot_idx][4];
+            *(volatile uint32_t *)(coord_out + ZVP_CC_OFF_LUT_PTR) = st_ptr;
+            *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_WRITE_FLAG) = (st_en != 0U) ? 1U : 0U;
+        }
+    } else if (cur_ptr == 0U) {
+        /* orig_fn 在 BYPASS 下将 LUT_PTR 归零但可能保留上次的 en/by/bc，一并清净 */
+        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_ENABLE) = 0U;
+        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_Y) = 0U;
+        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_C) = 0U;
+        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_MODE_FLAG) = 0U;
+        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BYPASS_HI) = 0U;
+        *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_WRITE_FLAG) = 0U;
+    }
+
+    if (slot_idx < ZVP_COLOR_MAT_CACHE_TOTAL_CNT) {
+        shm->coord_lut_dirty[slot_idx] = 0U;
+        shm->coord_lut_gen[slot_idx] = 0U;
+        shm->coord_lut_refresh[slot_idx] = 0U;
+    }
+    zvp_dmb();
 }
 
 typedef struct zvp_pre_state {
@@ -425,6 +519,14 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
 
     if (shm->mode != ZVP_COLOR_MODE_ACTIVE) {
         shm->bypass_hits += 1U;
+        if (param2 != (void *)0) {
+            coord_out = *(uint8_t **)((uint8_t *)param2 + 0x64U);
+            if (coord_out != (uint8_t *)0) {
+                uint32_t va = (uint32_t)(uintptr_t)coord_out;
+                uint32_t bslot = zvp_find_mat_cache_idx(shm, va, 0U);
+                zvp_restore_coord_lut_stock(shm, coord_out, bslot);
+            }
+        }
         return;
     }
 
@@ -475,8 +577,9 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
     zvp_dmb();
     mask = bank->ch_mask;
 
+    uint32_t slot_idx = zvp_find_mat_cache_idx(shm, coord_va, 1U);
     {
-        zvp_color_mat_cache_t *cache = zvp_find_mat_cache(shm, coord_va, 1U);
+        zvp_color_mat_cache_t *cache = zvp_mat_cache_slot(shm, slot_idx);
         cache->coord_va = coord_va;
         if ((mask & ZVP_COLOR_CH_MATRIX) != 0U) {
             zvp_apply_matrix(coord_out, param2, bank, is_capture, post_mat);
@@ -522,6 +625,17 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
         uint32_t want_lut_ptr = (uint32_t)(uintptr_t)&bank->lut3d_hw[0];
         uint32_t need_rearm = 0U;
 
+        if (zvp_is_shm_va(shm->sampled_stock_lut_ptr) == 0U &&
+            (shm->coord_lut_dirty[slot_idx] == 0U || shm->sampled_stock_lut_ptr != 0U)) {
+            shm->coord_stock_lut_ptr[slot_idx] = shm->sampled_stock_lut_ptr;
+            shm->coord_stock_lut_bytes[slot_idx][0] = shm->sampled_stock_lut_en;
+            shm->coord_stock_lut_bytes[slot_idx][1] = *(const volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_Y);
+            shm->coord_stock_lut_bytes[slot_idx][2] = *(const volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_C);
+            shm->coord_stock_lut_bytes[slot_idx][3] = *(const volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_MODE_FLAG);
+            shm->coord_stock_lut_bytes[slot_idx][4] = *(const volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BYPASS_HI);
+        }
+        shm->coord_lut_dirty[slot_idx] = 1U;
+
         *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_ENABLE) = 1U;
         *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_Y) = by;
         *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_BLEND_C) = bc;
@@ -530,7 +644,16 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
         *(volatile uint32_t *)(coord_out + ZVP_CC_OFF_LUT_PTR) = want_lut_ptr;
 
         if (is_capture != 0U) {
+            uint32_t k;
             do_write = 1U;
+            shm->coord_lut_gen[slot_idx] = bank->generation;
+            for (k = 0U; k < ZVP_COLOR_MAT_CACHE_TOTAL_CNT; ++k) {
+                if (zvp_mat_cache_slot(shm, k)->valid != 0U) {
+                    shm->coord_lut_refresh[k] = 3U;
+                }
+            }
+            shm->coord_lut_refresh[slot_idx] = 3U;
+            shm->live_lut_applied_gen = bank->generation;
             shm->live_lut_refresh_left = 3U;
             ev_triggers |= ZVP_DIAG_EV_CAP;
         } else {
@@ -540,51 +663,43 @@ static void zvp_cc_post(void *param1, void *param2, uint32_t is_capture, uint32_
             if ((bank->flags & ZVP_COLOR_FLAG_FORCE_LUT_WRITE) != 0U) {
                 do_write = 1U;
             }
-            if (shm->live_lut_applied_gen != bank->generation) {
+            if (shm->coord_lut_gen[slot_idx] != bank->generation) {
+                shm->coord_lut_gen[slot_idx] = bank->generation;
                 shm->live_lut_applied_gen = bank->generation;
                 need_rearm = 1U;
                 ev_triggers |= ZVP_DIAG_EV_GEN_CHG;
             }
             if (shm->diag_inited != 0U && shm->diag_prev_live_idx != orig_idx) {
-                need_rearm = 1U;
                 ev_triggers |= ZVP_DIAG_EV_SLOT_CHG;
-            }
-            if (shm->diag_inited != 0U && shm->diag_prev_coord_va != coord_va) {
-                /* 双缓冲 A/B 切换时同样重武装写入，不单独写入 diag_events 防止刷屏 */
-                need_rearm = 1U;
             }
             if (shm->sampled_stock_lut_ptr == 0U) {
                 need_rearm = 1U;
                 shm->lut_reset_hits += 1U;
                 ev_triggers |= ZVP_DIAG_EV_PTR_ZERO;
-            } else if (pre != (const zvp_pre_state_t *)0 && pre->valid != 0U &&
-                       pre->coord_va == coord_va &&
-                       shm->sampled_stock_lut_ptr == want_lut_ptr &&
-                       pre->pre_lut_en != 0U &&
-                       shm->sampled_stock_lut_en == 0U) {
-                need_rearm = 1U;
-                shm->lut_reset_hits += 1U;
-                ev_triggers |= ZVP_DIAG_EV_EN_DROP;
             }
 
             if (need_rearm != 0U) {
-                shm->live_lut_refresh_left = 3U;
+                shm->coord_lut_refresh[slot_idx] = 3U;
             }
-            if (shm->live_lut_refresh_left > 0U) {
-                shm->live_lut_refresh_left -= 1U;
+            if (shm->coord_lut_refresh[slot_idx] > 0U) {
+                shm->coord_lut_refresh[slot_idx] -= 1U;
                 do_write = 1U;
             }
+            shm->live_lut_refresh_left = shm->coord_lut_refresh[slot_idx];
         }
 
         if (do_write != 0U) {
             *(volatile uint8_t *)(coord_out + ZVP_CC_OFF_LUT_WRITE_FLAG) = 1U;
         }
         shm->lut3d_writes += 1U;
-    } else if (is_capture != 0U) {
-        ev_triggers |= ZVP_DIAG_EV_CAP;
     } else {
-        if (shm->diag_inited != 0U && shm->diag_prev_live_idx != orig_idx) {
-            ev_triggers |= ZVP_DIAG_EV_SLOT_CHG;
+        zvp_restore_coord_lut_stock(shm, coord_out, slot_idx);
+        if (is_capture != 0U) {
+            ev_triggers |= ZVP_DIAG_EV_CAP;
+        } else {
+            if (shm->diag_inited != 0U && shm->diag_prev_live_idx != orig_idx) {
+                ev_triggers |= ZVP_DIAG_EV_SLOT_CHG;
+            }
         }
     }
 

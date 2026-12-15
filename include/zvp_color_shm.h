@@ -209,6 +209,14 @@ typedef struct zvp_color_shm {
     zvp_color_mat_cache_t mat_cache_ext[ZVP_COLOR_MAT_CACHE_EXT_CNT];
     volatile uint32_t     mat_cache_lru[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
     volatile uint32_t     mat_cache_clock;
+
+    /* 每个 coord_out 实例独立的 3D LUT 刷新计数与 BYPASS 干净还原快照 */
+    volatile uint32_t     coord_lut_gen[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    volatile uint32_t     coord_stock_lut_ptr[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    volatile uint8_t      coord_lut_refresh[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    volatile uint8_t      coord_lut_dirty[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
+    volatile uint8_t      coord_stock_lut_bytes[ZVP_COLOR_MAT_CACHE_TOTAL_CNT][5]; /* en, by, bc, mf, bh */
+    volatile uint8_t      coord_lut_pad[ZVP_COLOR_MAT_CACHE_TOTAL_CNT];
 } zvp_color_shm_t;
 
 /* LIRO Hook 二进制固定头部（位于 0x64724000） */
