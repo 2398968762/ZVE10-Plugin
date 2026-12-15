@@ -482,8 +482,10 @@ int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops)
     out_lut_ops->read_sd_file        = zvp_hal_read_sd_file;
     out_lut_ops->hook_blob_data      = g_zvp_color_hook_blob;
     out_lut_ops->hook_blob_len       = ZVP_COLOR_BLOB_SIZE;
-    out_lut_ops->default_bundle_data = g_zvp_zplook_default_blob;
-    out_lut_ops->default_bundle_len  = G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE;
+    out_lut_ops->default_bundle_data   = g_zvp_zplook_default_blob;
+    out_lut_ops->default_bundle_len    = G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE;
+    out_lut_ops->legacy_v1_bundle_data = g_zvp_zplook_legacy_v1_blob;
+    out_lut_ops->legacy_v1_bundle_len  = G_ZVP_ZPLOOK_LEGACY_V1_BLOB_SIZE;
     out_lut_ops->remove_file         = zvp_hal_remove_file;
     out_lut_ops->apply_yap_grain     = lut_plat_apply_yap_grain;
     out_lut_ops->apply_dcv_mode      = lut_plat_apply_dcv_mode;
@@ -1133,6 +1135,35 @@ int zvp_bridge_init_safety_ops(zvp_safety_platform_ops_t *out_ops)
 }
 #endif
 
+#if (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET) && !defined(ZVP_HOST_TEST)
+/* 公共 BT 遥控快门桥接（ModelStillRec 7/8 直调）：对焦包围与胶片包围共用，
+ * 避免重复实现两套快门触发代码。s2_down=true 按下 S2，is_release_edge=true 释放。 */
+static int fb_remote_shutter_exec(bool s2_down, bool is_release_edge)
+{
+    zvp_runtime_set_virtual_shutter(false, false);
+    int mid = zvp_hal_still_rec_model_id();
+    int native_rc = 0;
+    if (is_release_edge) {
+        const unsigned long keys[2] = { ZVP_SONY_PKEY_REMOTE_ACT, ZVP_SONY_PKEY_REMOTE_OPT };
+        const int vals[2] = { 4, 0 };
+        int rc = zvp_hal_model_exec_ints(true, mid, ZVP_SONY_EXEC_REMOTE_REL, 2u, keys, vals, &native_rc);
+        zvp_logf("[fb] stopCapture(mid=%d,8,act=4) native_rc=%d rc=%d", mid, native_rc, rc);
+        return rc;
+    }
+    if (s2_down) {
+        const unsigned long keys[2] = { ZVP_SONY_PKEY_REMOTE_ACT, ZVP_SONY_PKEY_REMOTE_OPT };
+        const int vals[2] = { 4, 0 };
+        int rc = zvp_hal_model_exec_ints(true, mid, ZVP_SONY_EXEC_REMOTE_CAP, 2u, keys, vals, &native_rc);
+        zvp_logf("[fb] startStillCaptureBT(mid=%d,7,act=4) native_rc=%d rc=%d", mid, native_rc, rc);
+        return rc;
+    }
+    int cap_st = -1;
+    bool st_ok = zvp_hal_model_query_int(mid, 0x5A, 0x25Du, &cap_st);
+    zvp_logf("[fb] modelS1 precheck mid=%d capStatus=%d(ok=%d)", mid, cap_st, st_ok ? 1 : 0);
+    return 0;
+}
+#endif /* (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET) && !ZVP_HOST_TEST */
+
 #if ZVP_FEAT_FOCUS_BRACKET
 #if !defined(ZVP_HOST_TEST)
 static int fb_plat_read_lens_info(zvp_fb_lens_info_t *out_info)
@@ -1215,27 +1246,7 @@ static int fb_plat_trigger_shutter(zvp_fb_shutter_mode_t mode,
                                    bool is_release_edge)
 {
     if (mode == ZVP_FB_SHUTTER_MODEL_EXEC) {
-        zvp_runtime_set_virtual_shutter(false, false);
-        int mid = zvp_hal_still_rec_model_id();
-        int native_rc = 0;
-        if (is_release_edge) {
-            const unsigned long keys[2] = { ZVP_SONY_PKEY_REMOTE_ACT, ZVP_SONY_PKEY_REMOTE_OPT };
-            const int vals[2] = { 4, 0 };
-            int rc = zvp_hal_model_exec_ints(true, mid, ZVP_SONY_EXEC_REMOTE_REL, 2u, keys, vals, &native_rc);
-            zvp_logf("[fb] stopCapture(mid=%d,8,act=4) native_rc=%d rc=%d", mid, native_rc, rc);
-            return rc;
-        }
-        if (s2_down) {
-            const unsigned long keys[2] = { ZVP_SONY_PKEY_REMOTE_ACT, ZVP_SONY_PKEY_REMOTE_OPT };
-            const int vals[2] = { 4, 0 };
-            int rc = zvp_hal_model_exec_ints(true, mid, ZVP_SONY_EXEC_REMOTE_CAP, 2u, keys, vals, &native_rc);
-            zvp_logf("[fb] startStillCaptureBT(mid=%d,7,act=4) native_rc=%d rc=%d", mid, native_rc, rc);
-            return rc;
-        }
-        int cap_st = -1;
-        bool st_ok = zvp_hal_model_query_int(mid, 0x5A, 0x25Du, &cap_st);
-        zvp_logf("[fb] modelS1 precheck mid=%d capStatus=%d(ok=%d)", mid, cap_st, st_ok ? 1 : 0);
-        return 0;
+        return fb_remote_shutter_exec(s2_down, is_release_edge);
     }
 
     if (is_release_edge) {
@@ -1288,6 +1299,94 @@ int zvp_bridge_init_fb_ops(zvp_fb_platform_ops_t *out_ops)
     return 0;
 }
 #endif /* ZVP_FEAT_FOCUS_BRACKET */
+
+#if ZVP_FEAT_FILM_BRACKET
+#if !defined(ZVP_HOST_TEST)
+static int fbrk_plat_apply_temp_slot(int sel)
+{
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) {
+        return -1;
+    }
+    return zvp_lut_apply_temp_slot(&rt->lut, sel);
+}
+
+static int fbrk_plat_restore_active_slot(void)
+{
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) {
+        return -1;
+    }
+    return zvp_lut_restore_active_slot(&rt->lut);
+}
+
+static int fbrk_plat_get_active_sel(void)
+{
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) {
+        return 0;
+    }
+    return (int)rt->lut.active_sel;
+}
+
+static int fbrk_plat_trigger_shutter(bool s1_down, bool s2_down, bool is_release_edge)
+{
+    (void)s1_down; /* 胶片包围补拍仅需要 S2 遥控曝光 */
+    return fb_remote_shutter_exec(s2_down, is_release_edge);
+}
+
+static uint32_t fbrk_plat_get_live_hits(void)
+{
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) {
+        return 0u;
+    }
+    return zvp_lut_get_live_hits(&rt->lut);
+}
+
+static bool fbrk_plat_is_playback_open(void)
+{
+    return zvp_hal_is_playback_open();
+}
+
+static bool fbrk_plat_is_movie_recording(void)
+{
+    return zvp_hal_is_movie_recording();
+}
+
+static bool fbrk_plat_is_focus_bracket_running(void)
+{
+#if ZVP_FEAT_FOCUS_BRACKET
+    zvp_runtime_t *rt = zvp_runtime_get();
+    return rt ? zvp_fb_is_running(&rt->fb) : false;
+#else
+    return false;
+#endif
+}
+#endif /* !ZVP_HOST_TEST */
+
+int zvp_bridge_init_fbracket_ops(zvp_fbrk_platform_ops_t *out_ops)
+{
+    if (!out_ops) {
+        return -1;
+    }
+    memset(out_ops, 0, sizeof(*out_ops));
+#if !defined(ZVP_HOST_TEST)
+    out_ops->apply_temp_slot           = fbrk_plat_apply_temp_slot;
+    out_ops->restore_active_slot       = fbrk_plat_restore_active_slot;
+    out_ops->get_active_sel            = fbrk_plat_get_active_sel;
+    out_ops->trigger_shutter           = fbrk_plat_trigger_shutter;
+    out_ops->get_write_still_seq       = zvp_runtime_get_write_still_seq;
+    out_ops->get_exposure_seq          = zvp_runtime_get_exposure_seq;
+    out_ops->get_live_hits             = fbrk_plat_get_live_hits;
+    out_ops->is_playback_open          = fbrk_plat_is_playback_open;
+    out_ops->is_movie_recording        = fbrk_plat_is_movie_recording;
+    out_ops->is_focus_bracket_running  = fbrk_plat_is_focus_bracket_running;
+    out_ops->log_msg                   = zvp_hal_log_msg;
+#endif
+    return 0;
+}
+#endif /* ZVP_FEAT_FILM_BRACKET */
 
 /* ============================================================================
  * 虚拟模式拨盘：直接复用原厂曝光模式读写（不驱动原厂选择器界面、不写 Backup）

@@ -34,6 +34,7 @@ extern "C" {
 #define ZVP_LUT_CFG_VERSION       5u
 #define ZVP_LUT_CFG_VERSION_V4    4u
 #define ZVP_LUT_CFG_VERSION_V3    3u
+#define ZVP_LUT_CFG_FLAG_LEGACY_V1 0x01u
 #define ZVP_LUT_STRENGTH_MIN      1u          /* 10% */
 #define ZVP_LUT_STRENGTH_DEFAULT  10u         /* 100% */
 #define ZVP_LUT_STRENGTH_MAX      20u         /* 200% */
@@ -50,9 +51,10 @@ extern "C" {
 #define ZVP_LUT_DIR_PATH          "/setting/zvp"
 #define ZVP_LUT_BUNDLE_PATH       "/setting/zvp/zvp_looks.zplook"
 #define ZVP_LUT_CFG_PATH          "/setting/zvp/zvp_color.cfg"
-#define ZVP_LUT_EMBED_DEFAULT_PATH "__EMBEDDED__"
-#define ZVP_LUT_EMBED_FUJI12_PATH  "__EMBEDDED_FUJI12__"
-#define ZVP_LUT_EMBED_ARRI10_PATH  "__EMBEDDED_ARRI10__"
+#define ZVP_LUT_EMBED_DEFAULT_PATH   "__EMBEDDED__"
+#define ZVP_LUT_EMBED_LEGACY_V1_PATH "__EMBEDDED_LEGACY_V1__"
+#define ZVP_LUT_EMBED_FUJI12_PATH    "__EMBEDDED_FUJI12__"
+#define ZVP_LUT_EMBED_ARRI10_PATH    "__EMBEDDED_ARRI10__"
 
 #define ZVP_LUT_SD_MAX_ITEMS      16u
 #define ZVP_LUT_SD_NAME_LEN       64u
@@ -203,6 +205,8 @@ typedef struct zvp_lut_platform_ops {
     size_t      hook_blob_len;
     const void *default_bundle_data;
     size_t      default_bundle_len;
+    const void *legacy_v1_bundle_data;
+    size_t      legacy_v1_bundle_len;
     const void *fuji12_bundle_data;
     size_t      fuji12_bundle_len;
     const void *arri10_bundle_data;
@@ -216,7 +220,7 @@ typedef struct zvp_lut_ctx {
     bool     initialized;
     bool     bundle_ready;
     bool     bundle_from_embedded;
-    uint8_t  active_embed_kind; /* 0=外置, 1=内置默认43, 2=内置富士12, 3=内置阿莱10 */
+    uint8_t  active_embed_kind; /* 0=外置, 1=内置V2默认, 2=内置富士12, 3=内置阿莱10, 4=内置V1经典 */
     bool     hook_installed;
     bool     cfg_dirty;
 
@@ -352,6 +356,17 @@ bool zvp_lut_get_base_slot_packet(const zvp_lut_ctx_t *ctx,
 int  zvp_lut_apply_palette_override(zvp_lut_ctx_t *ctx,
                                     const zvp_lut_slot_packet_t *override_pkt,
                                     bool refresh_ui_preview);
+
+/* 纯内存临时切槽（胶片包围等连拍场景专用）：
+ *   - 仅按目标槽位（含其已保存的 9 轴微调 / YAP 颗粒 / DCV 黑柔 / 锐度）更新内存侧
+ *     硬件参数与 Ping-Pong banks[] / active_bank；
+ *   - 严禁修改 ctx->active_sel，严禁置位 cfg_dirty 或写 /setting/zvp/zvp_color.cfg；
+ *   - zvp_lut_restore_active_slot() 直接按 ctx->active_sel 刷回原状态。 */
+int  zvp_lut_apply_temp_slot(zvp_lut_ctx_t *ctx, int sel);
+int  zvp_lut_restore_active_slot(zvp_lut_ctx_t *ctx);
+
+/* 只读获取 LIRO 内核 SHM 的 live_hits 帧计数（供临时切槽后等待滤镜生效） */
+uint32_t zvp_lut_get_live_hits(const zvp_lut_ctx_t *ctx);
 
 #ifdef __cplusplus
 }

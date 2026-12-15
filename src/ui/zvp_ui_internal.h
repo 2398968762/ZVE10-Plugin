@@ -234,6 +234,22 @@ void      zvp_ui_fb_format_summary(const zvp_runtime_t *rt, char *buf, size_t ca
 void      zvp_ui_fb_reset_state(void);
 #endif
 
+#if ZVP_FEAT_FILM_BRACKET
+void      zvp_ui_fbrk_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
+                                    void (*on_exit)(zvp_ui_t *ui));
+void      zvp_ui_fbrk_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
+lv_obj_t *zvp_ui_fbrk_subpage_initial_focus(void);
+bool      zvp_ui_fbrk_subpage_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask);
+void      zvp_ui_fbrk_hud_build(zvp_ui_t *ui, lv_obj_t *scr);
+void      zvp_ui_fbrk_hud_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
+void      zvp_ui_fbrk_hud_sync(zvp_ui_t *ui, bool show_hud);
+bool      zvp_ui_fbrk_hud_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask);
+void      zvp_ui_fbrk_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap,
+                                     bool *out_active);
+void      zvp_ui_fbrk_toggle_arm(zvp_runtime_t *rt, const char *src);
+void      zvp_ui_fbrk_reset_state(void);
+#endif
+
 /* ============================================================================
  * 独立全屏/常驻浮窗接口
  * ========================================================================== */

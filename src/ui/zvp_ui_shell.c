@@ -416,6 +416,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
     bool show_pal_picker = zvp_ui_overlay_palette_picker_open(show_pal);
     bool show_toast = false;
     bool show_fb_hud = false;
+    bool show_fbrk_hud = false;
 
 #if ZVP_FEAT_SAFETY_SHUTTER
     show_toast = (!show_menu && !show_drawer && rt->safety_toast_until_ms != 0u);
@@ -423,12 +424,15 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_FOCUS_BRACKET
     show_fb_hud = (!show_menu && !show_drawer && !pb_open && zvp_fb_is_running(&rt->fb));
 #endif
+#if ZVP_FEAT_FILM_BRACKET
+    show_fbrk_hud = (!show_menu && !show_drawer && !pb_open && zvp_fbrk_is_active(&rt->fbrk));
+#endif
 
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,
                                                  (show_menu && !ui->workbench_mode) || show_drawer);
 
     bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_pal_picker ||
-                        show_aspect || show_toast || show_pb_focus || show_fb_hud;
+                        show_aspect || show_toast || show_pb_focus || show_fb_hud || show_fbrk_hud;
     /* 虚拟模式拨盘浮层：菜单关闭时单独显示（不需要构建整套菜单页） */
     bool show_dial = (!show_menu) && rt->input.mode_dial_visible;
     static bool s_was_overlay = false;
@@ -440,7 +444,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             }
             if (rt->lvgl.initialized && !ui->built) {
                 if (show_menu || show_drawer || show_mini || show_pal ||
-                    show_aspect || show_toast || show_fb_hud) {
+                    show_aspect || show_toast || show_fb_hud || show_fbrk_hud) {
                     zvp_ui_build(ui);
                 } else if (need_overlay) {
                     zvp_ui_overlay_pb_focus_build(ui, lv_screen_active());
@@ -488,6 +492,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             zvp_input_set_extra_float(&rt->input, 2u, show_fb_hud,
                                       ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
                                       ZVP_FB_HUD_W, ZVP_FB_HUD_H);
+            zvp_input_set_extra_float(&rt->input, 3u, show_fbrk_hud,
+                                      ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
+                                      ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
         }
         zvp_bridge_set_overlay_visible(&rt->bridge, true);
         s_was_overlay = true;
@@ -504,6 +511,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
         zvp_input_set_extra_float(&rt->input, 2u, false,
                                   ZVP_FB_HUD_X, ZVP_FB_HUD_Y,
                                   ZVP_FB_HUD_W, ZVP_FB_HUD_H);
+        zvp_input_set_extra_float(&rt->input, 3u, false,
+                                  ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
+                                  ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
         if (ui->built) {
             if (ui->m1_shell) {
                 lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
@@ -574,6 +584,12 @@ bool zvp_ui_handle_nav_key(zvp_ui_t *ui, uint32_t act_mask)
         return false;
     }
 
+#if ZVP_FEAT_FILM_BRACKET
+    if (!rt->input.menu_visible && !rt->input.lut_drawer_open &&
+        rt->input.extra_floats[3].visible && (act_mask & ZVP_ACT_NAV_ENTER)) {
+        return zvp_ui_fbrk_hud_on_key(ui, rt, act_mask);
+    }
+#endif
 #if ZVP_FEAT_FOCUS_BRACKET
     if (!rt->input.menu_visible && !rt->input.lut_drawer_open &&
         rt->input.extra_floats[2].visible && (act_mask & ZVP_ACT_NAV_ENTER)) {
@@ -668,6 +684,9 @@ void zvp_ui_reset_state(zvp_ui_t *ui)
     zvp_ui_overlay_lut_drawer_reset_state();
 #if ZVP_FEAT_FOCUS_BRACKET
     zvp_ui_fb_reset_state();
+#endif
+#if ZVP_FEAT_FILM_BRACKET
+    zvp_ui_fbrk_reset_state();
 #endif
     zvp_ui_aspect_workbench_reset_state();
     if (ui) {

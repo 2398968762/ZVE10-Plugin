@@ -13,6 +13,9 @@
 #if ZVP_FEAT_FOCUS_BRACKET
 #include "zvp_focus_bracket.h"
 #endif
+#if ZVP_FEAT_FILM_BRACKET
+#include "zvp_film_bracket.h"
+#endif
 #include "zvp_lut.h"
 #include "zvp_color_cal.h"
 #include "zvp_palette.h"
@@ -70,6 +73,9 @@ int zvp_bridge_init_safety_ops(zvp_safety_platform_ops_t *out_ops);
 #endif
 #if ZVP_FEAT_FOCUS_BRACKET
 int zvp_bridge_init_fb_ops(zvp_fb_platform_ops_t *out_ops);
+#endif
+#if ZVP_FEAT_FILM_BRACKET
+int zvp_bridge_init_fbracket_ops(zvp_fbrk_platform_ops_t *out_ops);
 #endif
 int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops);
 int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
@@ -164,6 +170,12 @@ void zvp_lvgl_port_push_key(zvp_lvgl_port_t *port, uint32_t lv_key);
 #define ZVP_FB_HUD_Y       14
 #define ZVP_FB_HUD_W       310
 #define ZVP_FB_HUD_H       42
+
+/* 胶片模拟包围取景态半透状态胶囊（与对焦包围 HUD 互斥，不同时显示） */
+#define ZVP_FBRK_HUD_X     120
+#define ZVP_FBRK_HUD_Y     14
+#define ZVP_FBRK_HUD_W     400
+#define ZVP_FBRK_HUD_H     42
 
 typedef enum {
     ZVP_PAGE_DISPLAY = 0,
@@ -343,6 +355,9 @@ typedef struct zvp_runtime {
     zvp_fb_ctx_t fb;
     volatile uint32_t fb_exp_seq;
     uint64_t last_fb_poll_ms;
+#endif
+#if ZVP_FEAT_FILM_BRACKET
+    zvp_fbrk_ctx_t fbrk;
 #endif
     int32_t movie_sync_rc;
     zvp_lut_ctx_t lut;

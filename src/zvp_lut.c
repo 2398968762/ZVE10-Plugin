@@ -210,6 +210,10 @@ static uint8_t detect_embed_kind(const zvp_lut_ctx_t *ctx, const uint8_t *bytes,
         memcmp(ctx->ops.arri10_bundle_data, bytes, size) == 0) {
         return 3u;
     }
+    if (ctx->ops.legacy_v1_bundle_data && ctx->ops.legacy_v1_bundle_len == size &&
+        memcmp(ctx->ops.legacy_v1_bundle_data, bytes, size) == 0) {
+        return 4u;
+    }
     return 0u;
 }
 
@@ -821,6 +825,7 @@ static int save_cfg_to_disk(zvp_lut_ctx_t *ctx)
     for (uint8_t f = 0u; f < fcnt; f++) {
         memcpy(cfg->favorite_ids[f], ctx->favorite_ids[f], ZVP_LUT_ID_BYTES);
     }
+    cfg->fav_reserved[0] = (ctx->active_embed_kind == 4u) ? (uint8_t)ZVP_LUT_CFG_FLAG_LEGACY_V1 : 0u;
     cfg->crc32 = zvp_lut_crc32(cfg, sizeof(*cfg) - sizeof(cfg->crc32));
 
     int rc = ctx->ops.atomic_write_file(ZVP_LUT_DIR_PATH, ZVP_LUT_CFG_PATH, cfg, sizeof(*cfg));
@@ -1724,6 +1729,20 @@ static uint64_t fnv1a_64_bytes(const uint8_t *bytes, size_t size)
     return h;
 }
 
+static bool disk_cfg_requests_legacy_v1(const zvp_lut_ctx_t *ctx)
+{
+    if (!ctx || !ctx->ops.legacy_v1_bundle_data || ctx->ops.legacy_v1_bundle_len == 0u) {
+        return false;
+    }
+    zvp_lut_cfg_disk_t *cfg = (zvp_lut_cfg_disk_t *)calloc(1u, sizeof(zvp_lut_cfg_disk_t));
+    if (!cfg) {
+        return false;
+    }
+    bool res = read_cfg_from_disk(ctx, cfg) && ((cfg->fav_reserved[0] & ZVP_LUT_CFG_FLAG_LEGACY_V1) != 0u);
+    free(cfg);
+    return res;
+}
+
 int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
 {
     if (!ctx || !ctx->initialized) {
@@ -1741,7 +1760,9 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
             /* 若闪存保留的是上一版内置滤镜包，开机自动刷新为 S-Log3 闭环重训新版，避免用户自定义包误伤 */
             uint64_t bundle_fnv = fnv1a_64_bytes(ctx->bundle_bytes, got);
             if (got == 145852u && bundle_fnv == 0x13BCA01BC3974E57ULL) {
-                stale_builtin = true;
+                if (!disk_cfg_requests_legacy_v1(ctx)) {
+                    stale_builtin = true;
+                }
             } else if (got == 31276u && bundle_fnv == 0xF6108F75A1C3DBD7ULL) {
                 stale_builtin = true;
                 if (ctx->ops.fuji12_bundle_data && ctx->ops.fuji12_bundle_len > 0u) {
@@ -2760,9 +2781,10 @@ int zvp_lut_scan_sd_bundles(zvp_lut_ctx_t *ctx,
     }
     memset(out_items, 0, sizeof(zvp_lut_sd_item_t) * max_items);
 
+    bool has_legacy_v1 = (ctx->ops.legacy_v1_bundle_data && ctx->ops.legacy_v1_bundle_len >= ZVP_LUT_BUNDLE_HEADER);
     bool has_fuji12 = (ctx->ops.fuji12_bundle_data && ctx->ops.fuji12_bundle_len >= ZVP_LUT_BUNDLE_HEADER);
     bool has_arri10 = (ctx->ops.arri10_bundle_data && ctx->ops.arri10_bundle_len >= ZVP_LUT_BUNDLE_HEADER);
-    uint32_t reserve = 1u + (has_fuji12 ? 1u : 0u) + (has_arri10 ? 1u : 0u);
+    uint32_t reserve = 1u + (has_legacy_v1 ? 1u : 0u) + (has_fuji12 ? 1u : 0u) + (has_arri10 ? 1u : 0u);
     uint32_t sd_cnt = 0u;
     uint32_t cap_for_sd = (max_items > reserve) ? (max_items - reserve) : 0u;
     int scan_rc = 0;
@@ -2783,7 +2805,12 @@ int zvp_lut_scan_sd_bundles(zvp_lut_ctx_t *ctx,
     uint32_t total = sd_cnt;
     append_embedded_item(ctx, out_items, max_items, &total,
                          ctx->ops.default_bundle_data, ctx->ops.default_bundle_len,
-                         ZVP_TR("内置默认", "Built-in Def", "Gói mặc định"), ZVP_LUT_EMBED_DEFAULT_PATH, 1u);
+                         ZVP_TR("内置 V2", "Built V2", "Gói V2"), ZVP_LUT_EMBED_DEFAULT_PATH, 1u);
+    if (has_legacy_v1) {
+        append_embedded_item(ctx, out_items, max_items, &total,
+                             ctx->ops.legacy_v1_bundle_data, ctx->ops.legacy_v1_bundle_len,
+                             ZVP_TR("内置 V1", "Built V1", "Gói V1"), ZVP_LUT_EMBED_LEGACY_V1_PATH, 4u);
+    }
     if (has_fuji12) {
         append_embedded_item(ctx, out_items, max_items, &total,
                              ctx->ops.fuji12_bundle_data, ctx->ops.fuji12_bundle_len,
@@ -2893,9 +2920,10 @@ int zvp_lut_hot_import_bytes(zvp_lut_ctx_t *ctx,
         return src;
     }
 
-    const char *src_tag = (ctx->active_embed_kind == 3u) ? ZVP_TR("内置阿莱10", "Built-in A10", "Gói ARRI 10") :
+    const char *src_tag = (ctx->active_embed_kind == 4u) ? ZVP_TR("内置 V1", "Built V1", "Gói V1") :
+                          (ctx->active_embed_kind == 3u) ? ZVP_TR("内置阿莱10", "Built-in A10", "Gói ARRI 10") :
                           (ctx->active_embed_kind == 2u) ? ZVP_TR("内置富士12", "Built-in F12", "Gói Fuji 12") :
-                          (is_embedded ? ZVP_TR("内置默认", "Built-in Def", "Gói mặc định") : ZVP_TR("SD卡", "SD", "SD"));
+                          (is_embedded ? ZVP_TR("内置 V2", "Built V2", "Gói V2") : ZVP_TR("SD卡", "SD", "SD"));
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("已热导入 %u 款 (%s)", "Imported %u (%s)", "Đã nhập %u (%s)"),
              (unsigned)new_count, src_tag);
     return 0;
@@ -2909,7 +2937,10 @@ int zvp_lut_hot_import_item(zvp_lut_ctx_t *ctx, const zvp_lut_sd_item_t *item)
     if (item->is_embedded) {
         const void *bdata = ctx->ops.default_bundle_data;
         size_t blen = ctx->ops.default_bundle_len;
-        if (strcmp(item->path, ZVP_LUT_EMBED_FUJI12_PATH) == 0) {
+        if (strcmp(item->path, ZVP_LUT_EMBED_LEGACY_V1_PATH) == 0) {
+            bdata = ctx->ops.legacy_v1_bundle_data;
+            blen = ctx->ops.legacy_v1_bundle_len;
+        } else if (strcmp(item->path, ZVP_LUT_EMBED_FUJI12_PATH) == 0) {
             bdata = ctx->ops.fuji12_bundle_data;
             blen = ctx->ops.fuji12_bundle_len;
         } else if (strcmp(item->path, ZVP_LUT_EMBED_ARRI10_PATH) == 0) {
@@ -3111,6 +3142,89 @@ int zvp_lut_apply_palette_override(zvp_lut_ctx_t *ctx,
         refresh_preview_if_needed(ctx, ctx->active_sel);
     }
     return 0;
+}
+
+uint32_t zvp_lut_get_live_hits(const zvp_lut_ctx_t *ctx)
+{
+    if (!ctx || !ctx->ops.phys_read) {
+        return 0u;
+    }
+    uint32_t magic = 0u;
+    if (ctx->ops.phys_read(ZVP_COLOR_SHM_PA + (uint32_t)offsetof(zvp_color_shm_t, magic),
+                           &magic, sizeof(magic)) != 0) {
+        return 0u;
+    }
+    if (magic != ZVP_COLOR_MAGIC) {
+        return 0u;
+    }
+    uint32_t hits = 0u;
+    if (ctx->ops.phys_read(ZVP_COLOR_SHM_PA + (uint32_t)offsetof(zvp_color_shm_t, live_hits),
+                           &hits, sizeof(hits)) != 0) {
+        return 0u;
+    }
+    return hits;
+}
+
+int zvp_lut_apply_temp_slot(zvp_lut_ctx_t *ctx, int sel)
+{
+    if (!ctx || !ctx->initialized) {
+        return -EINVAL;
+    }
+    if (!ctx->bundle_ready) {
+        int brc = zvp_lut_load_bundle_and_cfg(ctx);
+        if (brc != 0) {
+            return brc;
+        }
+    }
+    if (sel < 0 || (uint32_t)sel >= ctx->num_slots) {
+        return -EINVAL;
+    }
+
+    uint32_t target = (uint32_t)sel;
+    if (target == 0u) {
+        int rc = 0;
+        if (ctx->hook_installed) {
+            rc = apply_kernel_selection(ctx, 0u);
+        } else {
+            (void)sync_hw_effects(ctx, 0u, 0u, false);
+            ctx->last_apply_rc = 0;
+            ctx->pal_override_active = false;
+            ctx->kernel_catalog_digest = ctx->bundle_digest;
+        }
+        if (rc != 0) {
+            return rc;
+        }
+        refresh_preview_if_needed(ctx, 0u);
+        return 0;
+    }
+
+    int krc = zvp_lut_ensure_kernel_ready(ctx);
+    if (krc != 0) {
+        return krc;
+    }
+    int arc = apply_kernel_selection(ctx, target);
+    if (arc != 0) {
+        return arc;
+    }
+    refresh_preview_if_needed(ctx, target);
+    return 0;
+}
+
+int zvp_lut_restore_active_slot(zvp_lut_ctx_t *ctx)
+{
+    if (!ctx || !ctx->initialized) {
+        return -EINVAL;
+    }
+    if (!ctx->bundle_ready) {
+        int brc = zvp_lut_load_bundle_and_cfg(ctx);
+        if (brc != 0) {
+            return brc;
+        }
+    }
+    if (ctx->active_sel >= ctx->num_slots) {
+        return -EINVAL;
+    }
+    return zvp_lut_apply_temp_slot(ctx, (int)ctx->active_sel);
 }
 
 bool zvp_lut_is_favorite(const zvp_lut_ctx_t *ctx, uint32_t slot)

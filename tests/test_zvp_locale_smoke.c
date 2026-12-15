@@ -81,6 +81,8 @@ int main(void)
     memset(&lops, 0, sizeof(lops));
     lops.default_bundle_data = g_zvp_zplook_default_blob;
     lops.default_bundle_len = G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE;
+    lops.legacy_v1_bundle_data = g_zvp_zplook_legacy_v1_blob;
+    lops.legacy_v1_bundle_len = G_ZVP_ZPLOOK_LEGACY_V1_BLOB_SIZE;
     zvp_lut_init(&lut, &lops);
     assert(strcmp(lut.look_names[0], ZVP_TR("", "Filter OFF (Stock)", "Tắt lọc (màu gốc)")) == 0);
     assert(!has_cjk_utf8(lut.last_msg));
