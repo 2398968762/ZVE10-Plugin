@@ -112,24 +112,35 @@ def test_pack_zplook_bundle_and_crc(tmp_path: Path) -> None:
 
 
 def test_builtin_zplook_assets_valid() -> None:
-    for rel, expect_cnt in (
-        ("assets/lut/zvp_default.zplook", 56),
-    ):
-        path = ROOT_DIR / rel
-        assert path.exists(), f"缺少内置资源: {path}"
-        blob = path.read_bytes()
-        magic, ver, cnt, entry_sz, _ = struct.unpack_from("<8sIIII", blob, 0)
-        assert magic == b"ZPLOOK01"
-        assert ver == 2
-        assert cnt == expect_cnt
-        assert entry_sz == 2656
-        assert len(blob) == 24 + expect_cnt * 2656 + 4
-        assert struct.unpack_from("<I", blob, len(blob) - 4)[0] == (zlib.crc32(blob[:-4]) & 0xFFFFFFFF)
-        for i in range(cnt):
-            e = blob[24 + i * 2656 : 24 + (i + 1) * 2656]
-            ext_flags = struct.unpack_from("<I", e, 2600)[0]
-            assert ext_flags in (0, 1)
-            assert struct.unpack_from("<I", e, 2652)[0] == (zlib.crc32(e[:2652]) & 0xFFFFFFFF)
+    def_path = ROOT_DIR / "assets/lut/zvp_default.zplook"
+    assert def_path.exists(), f"缺少内置资源: {def_path}"
+    blob = def_path.read_bytes()
+    magic, ver, cnt, entry_sz, _ = struct.unpack_from("<8sIIII", blob, 0)
+    assert magic == b"ZPLOOK01"
+    assert ver == 2
+    assert cnt == 56
+    assert entry_sz == 2656
+    assert len(blob) == 24 + 56 * 2656 + 4
+    assert struct.unpack_from("<I", blob, len(blob) - 4)[0] == (zlib.crc32(blob[:-4]) & 0xFFFFFFFF)
+    for i in range(cnt):
+        e = blob[24 + i * 2656 : 24 + (i + 1) * 2656]
+        ext_flags = struct.unpack_from("<I", e, 2600)[0]
+        assert ext_flags in (0, 1)
+        assert struct.unpack_from("<I", e, 2652)[0] == (zlib.crc32(e[:2652]) & 0xFFFFFFFF)
+
+    v1_path = ROOT_DIR / "assets/lut/zvp_v1.zplook"
+    assert v1_path.exists(), f"缺少经典内置资源: {v1_path}"
+    v1_blob = v1_path.read_bytes()
+    v1_magic, v1_ver, v1_cnt, v1_esz, _ = struct.unpack_from("<8sIIII", v1_blob, 0)
+    assert v1_magic == b"ZPLOOK01"
+    assert v1_ver == 1
+    assert v1_cnt == 56
+    assert v1_esz == 2604
+    assert len(v1_blob) == 24 + 56 * 2604 + 4
+    assert struct.unpack_from("<I", v1_blob, len(v1_blob) - 4)[0] == (zlib.crc32(v1_blob[:-4]) & 0xFFFFFFFF)
+    for i in range(v1_cnt):
+        e = v1_blob[24 + i * 2604 : 24 + (i + 1) * 2604]
+        assert struct.unpack_from("<I", e, 2600)[0] == (zlib.crc32(e[:2600]) & 0xFFFFFFFF)
 
 
 def test_reject_invalid_recipes_and_specs(tmp_path: Path) -> None:

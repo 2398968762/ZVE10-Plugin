@@ -29,7 +29,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 > [!NOTE]
 > This plugin is under active development. Released features have been verified on real camera hardware; other entries in the menu are placeholders for upcoming updates.
 
-- 🎨 **Film Color Filters & 2D Color Pad**: 56 card-free built-in v2 presets (Sony 12 / Fuji 11 / Ricoh GR 7 / Lumix G9M2 7 / Pentax 5 / Leica M8 / ARRI 10 / Hasselblad X2D & HNCS 3), **swipe-right edge LUT drawer**, 9-axis real-time tuning (Drag-to-Peek, single-axis tap zeroing & instant reset), calibrated 96-patch pre-EC matrix + multi-CCT `24-Coef` optimization + Stage 3 drift safety gates + 16-slot LRU LIRO anti-compounding matrix cache, and SD/flash `.zplook` hot-import; visit [ZVE10-Looks Online Hub](https://nolan2628.github.io/ZVE10-Looks/) to preview looks in-browser or bundle packs; long-press `Fn` for a live 2D Color/Tone & WB Shift pad baked directly into SOOC shots.
+- 🎨 **Film Color Filters & 2D Color Pad**: Dual card-free built-in packs—**V2 (default, 56 calibrated presets)** and **V1 (classic 56 presets)** covering Sony 12 / Fuji 11 / Ricoh GR 7 / Lumix G9M2 7 / Pentax 5 / Leica M8 / ARRI 10 / Hasselblad X2D & HNCS 3—switchable anytime from the drawer's **SD** list with reboot persistence; **swipe-right edge LUT drawer**, 9-axis real-time tuning (Drag-to-Peek, single-axis tap zeroing & instant reset), calibrated 96-patch pre-EC matrix + multi-CCT `24-Coef` optimization + Stage 3 drift safety gates + 16-slot LRU LIRO anti-compounding matrix cache, and SD/flash `.zplook` hot-import; visit [ZVE10-Looks Online Hub](https://nolan2628.github.io/ZVE10-Looks/) to preview looks in-browser or bundle packs; long-press `Fn` for a live 2D Color/Tone & WB Shift pad baked directly into SOOC shots.
 - 🎞️ **4.9K Oversampling & Full-FOV Binning**: Unlocks 4.9K oversampling (1080p 8-bit/10-bit 4:2:2 & 4K 8-bit 4:2:0) and **Full-FOV Binning 1080p** (12-bit `3×3` hardware binning with reduced rolling shutter and full `1.00×` APS-C FOV in `24p/25p/30p`, supporting `8-bit 4:2:0` and `8/10-bit 4:2:2`; in-camera playback supports `8-bit 4:2:0` only, `4:2:2` requires PC playback) in RAM without touching flash.
 - 👆 **Full Stock Menu, Fn & Playback Touch**: Adds native touch navigation to the Gen 1 ZV-E10, including menu paging, popup lists, and playback swipe, double-tap zoom, and drag panning.
 - 🎯 **Playback Focus Box**: Automatically reads Sony MakerNote (`0x2027` / `0x2037`) on single-image playback to mark the focus point and box on screen, tracking vertical/rotated orientation, preserving RAW+JPEG pairs, auto-hiding in zoom/index/video views, and toggling off cleanly in Settings with zero SD overhead.
@@ -87,7 +87,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
    /PRIVATE/SONY/PRO/LUT/
    ```
    (Bundles pushed to on-camera flash `/setting/zvp/bundles/` such as archived `v1.zplook` / `v2.zplook` are also scanned automatically for instant A/B switching without removing the SD card.)
-2. **Swipe right from the left edge** of the shooting view to open the Filter Drawer, tap the top-bar category selector, and open the **SD icon** to scan, validate, and hot-load custom `.zplook` bundles or switch back to **Built-in Def (`内置默认`, 56 looks)**.
+2. **Swipe right from the left edge** of the shooting view to open the Filter Drawer, tap the top-bar category selector, and open the **SD icon** to scan, validate, and hot-load custom `.zplook` bundles or switch anytime between **Built V2** (default, 56 calibrated looks) and **Built V1** (classic 56 looks) with persistent reboot state.
 
 ### 4. Sampling Recording (4.9K Oversampling & Full-FOV Binning 1080p)
 Open the **Image -> Video Sampling & Bitrate** tile in the plugin menu to switch readout and encoding pipelines in RAM for different shooting scenarios:
@@ -123,7 +123,7 @@ The plugin provides an **edge-swipe Filter Drawer** alongside the **C1 5-tab Ben
 
 | Tab | Module | Status | Description |
 | :---: | :--- | :---: | :--- |
-| **Drawer** | **Edge-Swipe Filter Drawer** | ✅ Ready | **Left-edge swipe drawer (shutter passthrough)**: 56-look v2 calibrated pack (Sony `ST.cube` paired anti-yellowing, Fuji/Hasselblad 96-patch pre-EC matrix, `r_cross` & Stage 3 drift safety gates, 16-slot LRU LIRO anti-compounding cache), 9-axis tuning (Drag-to-Peek), and SD/flash `.zplook` hot-switching ([Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)) |
+| **Drawer** | **Edge-Swipe Filter Drawer** | ✅ Ready | **Left-edge swipe drawer (shutter passthrough)**: Dual built-in **V2 (default 56 calibrated) + V1 (classic 56)** card-free switching, Sony `ST.cube` paired anti-yellowing, Fuji/Hasselblad 96-patch pre-EC matrix, `r_cross` & Stage 3 drift safety gates, 16-slot LRU LIRO cache, 9-axis tuning (Drag-to-Peek), and SD/flash `.zplook` hot-switching ([Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)) |
 | **Display** | **Display Cal** | ✅ Ready | 11-bit LCD-only display calibration with transparent **Live Workbench** (per-brightness tone curves, native brightness control, 8 axes, 5 presets, hold-to-compare, `.data` source patching) |
 | **Display** | **Aspect Mask** | ✅ Ready | Transparent **Frame Workbench** with 12 framing ratio masks, opacity styles, base mode, and rule-of-thirds guides |
 | **Display** | **Monitor LUT / Color Pad / PB Focus Box** | ✅ Ready | Log/HLG Monitor LUT restore, long-press `Fn` 2D Color/WB Pad, and single-photo EXIF/MakerNote (`0x2027`/`0x2037`) Playback Focus Box with rotation tracking & delete-safe I/O mutex |
@@ -257,7 +257,7 @@ uv run python tools/probe_zve10_runtime.py --clean
 ZVE10-Plugin/
 ├── .agents/skills/          # AI Agent automated install & troubleshooting skill
 ├── assets/
-│   ├── lut/                 # Built-in 56-look default .zplook bundle (ZPLOOK01 v2)
+│   ├── lut/                 # Dual built-in .zplook bundles (zvp_default.zplook v2 + zvp_v1.zplook classic v1)
 │   └── sounds/              # Sample WAV shutter sounds & placement guide
 ├── cmake/                   # Cross-build toolchain & version scripts
 ├── docs/

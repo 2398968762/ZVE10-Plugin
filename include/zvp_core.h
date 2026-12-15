@@ -299,7 +299,7 @@ typedef struct zvp_input_state {
     bool mini_suppress_release;
 
     /* 额外的取景悬浮热区（[0]=左下角调色盘浮窗，[1]=快捷滤镜弹出列表） */
-#define ZVP_INPUT_MAX_EXTRA_FLOATS 3u /* 0=调色盘 1=调色盘选择 2=对焦包围底部操作条 */
+#define ZVP_INPUT_MAX_EXTRA_FLOATS 4u /* 0=调色盘 1=调色盘选择 2=对焦包围操作条 3=胶片包围状态胶囊 */
     struct {
         bool visible;
         int16_t x;

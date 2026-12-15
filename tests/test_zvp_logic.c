@@ -10,6 +10,9 @@
 #if ZVP_FEAT_FOCUS_BRACKET
 #include "zvp_focus_bracket.h"
 #endif
+#if ZVP_FEAT_FILM_BRACKET
+#include "zvp_film_bracket.h"
+#endif
 #include "zvp_lut.h"
 #include "zvp_color_blob.h"
 #include "zvp_zplook_builtins.h"
@@ -1246,8 +1249,10 @@ static void init_default_lut_ops(zvp_lut_platform_ops_t *ops)
     ops->apply_dcv_mode      = mock_lut_apply_dcv_mode;
     ops->hook_blob_data      = g_zvp_color_hook_blob;
     ops->hook_blob_len       = ZVP_COLOR_BLOB_SIZE;
-    ops->default_bundle_data = g_zvp_zplook_default_blob;
-    ops->default_bundle_len  = G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE;
+    ops->default_bundle_data   = g_zvp_zplook_default_blob;
+    ops->default_bundle_len    = G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE;
+    ops->legacy_v1_bundle_data = g_zvp_zplook_legacy_v1_blob;
+    ops->legacy_v1_bundle_len  = G_ZVP_ZPLOOK_LEGACY_V1_BLOB_SIZE;
 }
 
 static void test_lut_core_and_bundle(void)
@@ -1382,9 +1387,11 @@ static void test_lut_core_and_bundle(void)
     zvp_lut_sd_item_t sd_items[ZVP_LUT_SD_MAX_ITEMS];
     uint32_t sd_cnt = 0u;
     assert(zvp_lut_scan_sd_bundles(&ctx, sd_items, ZVP_LUT_SD_MAX_ITEMS, &sd_cnt) == 0);
-    assert(sd_cnt == 2u);
+    assert(sd_cnt == 3u);
     assert(!sd_items[0].is_embedded && sd_items[0].look_count == 3u);
     assert(sd_items[1].is_embedded && sd_items[1].look_count == 56u);
+    assert(sd_items[2].is_embedded && sd_items[2].look_count == 56u &&
+           strcmp(sd_items[2].path, ZVP_LUT_EMBED_LEGACY_V1_PATH) == 0);
 
     /* 8a. 损坏的 SD 卡包校验失败时不得破坏现行 SHM 与目录状态 */
     uint32_t old_digest = ctx.bundle_digest;
@@ -1437,25 +1444,27 @@ static void test_lut_core_and_bundle(void)
     ops.arri10_bundle_len  = sizeof(mock_opt_sub2);
     ctx.ops = ops;
     assert(zvp_lut_scan_sd_bundles(&ctx, sd_items, ZVP_LUT_SD_MAX_ITEMS, &sd_cnt) == 0);
-    assert(sd_cnt == 4u);
+    assert(sd_cnt == 5u);
     assert(!sd_items[0].is_embedded && !sd_items[0].is_current);
     assert(sd_items[1].is_embedded && sd_items[1].look_count == 56u && sd_items[1].is_current);
-    assert(sd_items[2].is_embedded && sd_items[2].look_count == 2u && !sd_items[2].is_current);
-    assert(sd_items[3].is_embedded && sd_items[3].look_count == 1u && !sd_items[3].is_current);
+    assert(sd_items[2].is_embedded && sd_items[2].look_count == 56u && !sd_items[2].is_current);
+    assert(sd_items[3].is_embedded && sd_items[3].look_count == 2u && !sd_items[3].is_current);
+    assert(sd_items[4].is_embedded && sd_items[4].look_count == 1u && !sd_items[4].is_current);
 
-    assert(zvp_lut_hot_import_item(&ctx, &sd_items[2]) == 0);
+    assert(zvp_lut_hot_import_item(&ctx, &sd_items[3]) == 0);
     assert(ctx.bundle_from_embedded && ctx.active_embed_kind == 2u);
     assert(ctx.num_slots == 3u);
     assert(strcmp(ctx.look_ids[1], "fuji-eterna") == 0);
     assert(strcmp(ctx.look_ids[2], "zve10m2-st") == 0);
     assert(strcmp(ctx.look_names[2], "ST") == 0);
 
-    assert(zvp_lut_hot_import_item(&ctx, &sd_items[3]) == 0);
+    assert(zvp_lut_hot_import_item(&ctx, &sd_items[4]) == 0);
     assert(ctx.bundle_from_embedded && ctx.active_embed_kind == 3u);
     assert(ctx.num_slots == 2u);
     assert(strcmp(ctx.look_names[1], "Neutral") == 0);
     assert(zvp_lut_scan_sd_bundles(&ctx, sd_items, ZVP_LUT_SD_MAX_ITEMS, &sd_cnt) == 0);
-    assert(sd_cnt == 4u && !sd_items[1].is_current && !sd_items[2].is_current && sd_items[3].is_current);
+    assert(sd_cnt == 5u && !sd_items[1].is_current && !sd_items[2].is_current &&
+           !sd_items[3].is_current && sd_items[4].is_current);
     ops.fuji12_bundle_data = NULL;
     ops.fuji12_bundle_len  = 0u;
     ops.arri10_bundle_data = NULL;
@@ -1479,6 +1488,39 @@ static void test_lut_core_and_bundle(void)
     zvp_lut_init(&ctx, &ops);
     assert(zvp_lut_boot_activate(&ctx) == 0);
     assert(!ctx.bundle_from_embedded && ctx.active_embed_kind == 1u);
+
+    /* 8e2. 内置 V1 / V2 双版本切换与持久化，及老用户无标志 V1 自动升 V2 */
+    assert(zvp_lut_scan_sd_bundles(&ctx, sd_items, ZVP_LUT_SD_MAX_ITEMS, &sd_cnt) == 0);
+    assert(sd_cnt == 3u && sd_items[2].is_embedded &&
+           strcmp(sd_items[2].path, ZVP_LUT_EMBED_LEGACY_V1_PATH) == 0);
+    assert(zvp_lut_hot_import_item(&ctx, &sd_items[2]) == 0);
+    assert(ctx.bundle_from_embedded && ctx.active_embed_kind == 4u);
+    assert(g_mock_lut_bundle_disk_len == G_ZVP_ZPLOOK_LEGACY_V1_BLOB_SIZE);
+    assert(strcmp(ctx.look_ids[1], "zv1m2-st") == 0);
+
+    /* 主动切到 V1 后重启：应持久化保留 V1 而不被 stale_builtin 自动覆盖为 V2 */
+    zvp_lut_init(&ctx, &ops);
+    assert(zvp_lut_boot_activate(&ctx) == 0);
+    assert(!ctx.bundle_from_embedded && ctx.active_embed_kind == 4u);
+    assert(strcmp(ctx.look_ids[1], "zv1m2-st") == 0);
+    assert(zvp_lut_scan_sd_bundles(&ctx, sd_items, ZVP_LUT_SD_MAX_ITEMS, &sd_cnt) == 0);
+    assert(sd_cnt == 3u && !sd_items[1].is_current && sd_items[2].is_current);
+
+    /* 切回 V2 后重启：标志清除并保持 V2 */
+    assert(zvp_lut_hot_import_item(&ctx, &sd_items[1]) == 0);
+    assert(ctx.bundle_from_embedded && ctx.active_embed_kind == 1u);
+    zvp_lut_init(&ctx, &ops);
+    assert(zvp_lut_boot_activate(&ctx) == 0);
+    assert(!ctx.bundle_from_embedded && ctx.active_embed_kind == 1u);
+
+    /* 模拟老用户磁盘保留 V1 包但 cfg 无显式 V1 标志：冷启动须自动迁移至 V2 */
+    memcpy(g_mock_lut_bundle_disk, g_zvp_zplook_legacy_v1_blob, G_ZVP_ZPLOOK_LEGACY_V1_BLOB_SIZE);
+    g_mock_lut_bundle_disk_len = G_ZVP_ZPLOOK_LEGACY_V1_BLOB_SIZE;
+    g_mock_lut_cfg_disk_len = 0u;
+    zvp_lut_init(&ctx, &ops);
+    assert(zvp_lut_boot_activate(&ctx) == 0);
+    assert(ctx.bundle_from_embedded && ctx.active_embed_kind == 1u);
+    assert(g_mock_lut_bundle_disk_len == G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE);
 
     /* 8f. 同 CRC32 碰撞保护: 即使新旧包 digest 碰巧相等，只要字节不同，hot_import 仍须执行物理 SHM 更新 */
     assert(zvp_lut_hot_import_bytes(&ctx, g_mock_lut_sd_disk, g_mock_lut_sd_disk_len, 1, false) == 0);
@@ -7036,6 +7078,604 @@ static void test_pb_focus_reopen_skip_and_remove_quiet(void)
     assert(q.remove_quiet_until_ms == 2400u + ZVP_PB_FOCUS_REMOVE_QUIET_MS);
 }
 
+/* ============================================================================
+ * 胶片模拟包围 (Film Simulation Bracketing) 单元测试
+ * ========================================================================== */
+#if ZVP_FEAT_FILM_BRACKET
+
+typedef struct mock_fbrk_hw {
+    int apply_calls;
+    int apply_slot_log[32];
+    int apply_rc;
+    int restore_calls;
+    int active_sel;
+    int current_slot;
+    int trigger_calls;
+    int s2_press_cnt;
+    int rel_cnt;
+    int trigger_rc;
+    bool shutter_pressed;
+    uint32_t write_seq;
+    uint32_t exp_seq;
+    uint32_t live_hits;
+    bool playback_open;
+    bool movie_recording;
+    bool fb_running;
+    char last_log[160];
+} mock_fbrk_hw_t;
+
+static mock_fbrk_hw_t g_mock_fbrk;
+
+static int mock_fbrk_apply(int sel)
+{
+    g_mock_fbrk.apply_calls++;
+    if (g_mock_fbrk.apply_rc != 0) {
+        int rc = g_mock_fbrk.apply_rc;
+        g_mock_fbrk.apply_rc = 0;
+        return rc;
+    }
+    if (g_mock_fbrk.apply_calls <= 32) {
+        g_mock_fbrk.apply_slot_log[g_mock_fbrk.apply_calls - 1] = sel;
+    }
+    g_mock_fbrk.current_slot = sel;
+    return 0;
+}
+
+static int mock_fbrk_restore(void)
+{
+    g_mock_fbrk.restore_calls++;
+    g_mock_fbrk.current_slot = g_mock_fbrk.active_sel;
+    return 0;
+}
+
+static int mock_fbrk_get_active(void)
+{
+    return g_mock_fbrk.active_sel;
+}
+
+static int mock_fbrk_trigger(bool s1_down, bool s2_down, bool is_release_edge)
+{
+    (void)s1_down;
+    g_mock_fbrk.trigger_calls++;
+    if (g_mock_fbrk.trigger_rc != 0) {
+        int rc = g_mock_fbrk.trigger_rc;
+        g_mock_fbrk.trigger_rc = 0;
+        return rc;
+    }
+    if (is_release_edge) {
+        g_mock_fbrk.rel_cnt++;
+        g_mock_fbrk.shutter_pressed = false;
+    } else if (s2_down) {
+        g_mock_fbrk.s2_press_cnt++;
+        g_mock_fbrk.shutter_pressed = true;
+    }
+    return 0;
+}
+
+static uint32_t mock_fbrk_write_seq(void) { return g_mock_fbrk.write_seq; }
+static uint32_t mock_fbrk_exp_seq(void)   { return g_mock_fbrk.exp_seq; }
+static uint32_t mock_fbrk_live_hits(void) { return g_mock_fbrk.live_hits; }
+static bool mock_fbrk_is_playback(void)   { return g_mock_fbrk.playback_open; }
+static bool mock_fbrk_is_recording(void)  { return g_mock_fbrk.movie_recording; }
+static bool mock_fbrk_is_fb_running(void) { return g_mock_fbrk.fb_running; }
+
+static void mock_fbrk_log(const char *msg)
+{
+    snprintf(g_mock_fbrk.last_log, sizeof(g_mock_fbrk.last_log), "%s", msg ? msg : "");
+}
+
+static void init_mock_fbrk_ops(zvp_fbrk_platform_ops_t *ops)
+{
+    memset(ops, 0, sizeof(*ops));
+    ops->apply_temp_slot          = mock_fbrk_apply;
+    ops->restore_active_slot      = mock_fbrk_restore;
+    ops->get_active_sel           = mock_fbrk_get_active;
+    ops->trigger_shutter          = mock_fbrk_trigger;
+    ops->get_write_still_seq      = mock_fbrk_write_seq;
+    ops->get_exposure_seq         = mock_fbrk_exp_seq;
+    ops->get_live_hits            = mock_fbrk_live_hits;
+    ops->is_playback_open         = mock_fbrk_is_playback;
+    ops->is_movie_recording       = mock_fbrk_is_recording;
+    ops->is_focus_bracket_running = mock_fbrk_is_fb_running;
+    ops->log_msg                  = mock_fbrk_log;
+}
+
+static void reset_mock_fbrk(void)
+{
+    memset(&g_mock_fbrk, 0, sizeof(g_mock_fbrk));
+    g_mock_fbrk.active_sel = 5;   /* 进入武装前的原始滤镜槽位 */
+    g_mock_fbrk.current_slot = 5;
+    g_mock_fbrk.write_seq = 100u;
+    g_mock_fbrk.exp_seq = 200u;
+    g_mock_fbrk.live_hits = 50u;
+}
+
+static void fbrk_test_arm_default(zvp_fbrk_ctx_t *ctx, uint64_t *now)
+{
+    zvp_fbrk_config_t cfg;
+    zvp_fbrk_default_config(&cfg); /* A=1 B=2 C=3 */
+    zvp_fbrk_set_config(ctx, &cfg);
+    int apply_before = g_mock_fbrk.apply_calls;
+    *now += 10u;
+    assert(zvp_fbrk_arm(ctx, *now) == 0);
+    assert(ctx->state == ZVP_FBRK_ARMED);
+    assert(ctx->saved_sel == 5);
+    assert(ctx->temp_slot_active);
+    assert(ctx->shots_total == 3u);
+    assert(ctx->progress == 0u);
+    assert(g_mock_fbrk.apply_calls == apply_before + 1);
+    if (apply_before < 32) {
+        assert(g_mock_fbrk.apply_slot_log[apply_before] == 1);
+    }
+    assert(g_mock_fbrk.current_slot == 1);
+}
+
+/* 从 SWITCH_WAIT 驱动一次完整的 BT 补拍（滤镜生效 -> 按下 -> 曝光受理 -> 释放 -> 写卡） */
+static void fbrk_test_run_bt_shot(zvp_fbrk_ctx_t *ctx, uint64_t *now)
+{
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    *now += 10u;
+    assert(zvp_fbrk_tick(ctx, *now, false));
+    assert(ctx->state == ZVP_FBRK_SHOOT_PRESS);
+
+    int press_before = g_mock_fbrk.s2_press_cnt;
+    *now += 10u;
+    (void)zvp_fbrk_tick(ctx, *now, false);
+    assert(ctx->state == ZVP_FBRK_SHOOT_WAIT_EXP);
+    assert(g_mock_fbrk.s2_press_cnt == press_before + 1);
+    assert(ctx->shutter_pressed);
+
+    g_mock_fbrk.exp_seq++;
+    *now += 10u;
+    (void)zvp_fbrk_tick(ctx, *now, false);
+    assert(ctx->state == ZVP_FBRK_SHOOT_RELEASE);
+
+    int rel_before = g_mock_fbrk.rel_cnt;
+    *now += ZVP_FBRK_S2_HOLD_MS;
+    (void)zvp_fbrk_tick(ctx, *now, false);
+    assert(ctx->state == ZVP_FBRK_WAIT_WRITE);
+    assert(g_mock_fbrk.rel_cnt == rel_before + 1);
+    assert(!ctx->shutter_pressed);
+
+    g_mock_fbrk.write_seq++;
+    *now += 10u;
+    (void)zvp_fbrk_tick(ctx, *now, false);
+}
+
+static void test_film_bracket_temp_slot_zero_flash_wear(void)
+{
+    reset_mock_lut_hw_and_disk();
+
+    zvp_lut_platform_ops_t ops;
+    init_default_lut_ops(&ops);
+
+    zvp_lut_ctx_t ctx;
+    zvp_lut_init(&ctx, &ops);
+    assert(zvp_lut_boot_activate(&ctx) == 0);
+    assert(ctx.num_slots == 57u);
+
+    /* 先持久化选中第 21 款，作为“进入武装前的原始滤镜” */
+    assert(zvp_lut_select_slot(&ctx, 21u, true, true) == 0);
+    assert(ctx.active_sel == 21u);
+    assert(ctx.hook_installed);
+    ctx.cfg_dirty = false;
+    g_mock_lut_cfg_disk_len = 0u; /* 清掉 select 写盘计数，之后任何写盘都算违规 */
+
+    uint32_t gen0 = g_mock_color_shm.generation;
+    uint8_t bank0 = g_mock_color_shm.active_bank;
+    int yap0 = g_mock_lut_yap_calls;
+    int dcv0 = g_mock_lut_dcv_calls;
+
+    /* 临时切到槽位 3：仅更新内存 SHM / 硬件参数，不改 active_sel、不置 cfg_dirty、不写盘 */
+    assert(zvp_lut_apply_temp_slot(&ctx, 3) == 0);
+    assert(ctx.active_sel == 21u);
+    assert(!ctx.cfg_dirty);
+    assert(g_mock_lut_cfg_disk_len == 0u);
+    assert(g_mock_color_shm.magic == ZVP_COLOR_MAGIC);
+    assert(g_mock_color_shm.mode == ZVP_COLOR_MODE_ACTIVE);
+    assert(g_mock_color_shm.generation == gen0 + 1u);
+    assert(g_mock_color_shm.active_bank == (uint8_t)(bank0 ^ 1u));
+    assert(ctx.last_apply_rc == 0);
+    assert((g_mock_lut_yap_calls + g_mock_lut_dcv_calls) >= (yap0 + dcv0));
+
+    /* live_hits 只读读取（magic 有效时返回 SHM 中的帧计数） */
+    g_mock_color_shm.live_hits = 7u;
+    assert(zvp_lut_get_live_hits(&ctx) == 7u);
+    g_mock_color_shm.magic = 0u;
+    assert(zvp_lut_get_live_hits(&ctx) == 0u);
+    g_mock_color_shm.magic = ZVP_COLOR_MAGIC;
+
+    /* 临时切到原厂 ST（槽位 0） */
+    uint32_t gen1 = g_mock_color_shm.generation;
+    assert(zvp_lut_apply_temp_slot(&ctx, 0) == 0);
+    assert(ctx.active_sel == 21u);
+    assert(!ctx.cfg_dirty);
+    assert(g_mock_lut_cfg_disk_len == 0u);
+    assert(g_mock_color_shm.mode == ZVP_COLOR_MODE_BYPASS || g_mock_color_shm.mode == ZVP_COLOR_MODE_ACTIVE);
+    (void)gen1;
+
+    /* 越界槽位拒绝，且不产生副作用 */
+    assert(zvp_lut_apply_temp_slot(&ctx, -1) == -EINVAL);
+    assert(zvp_lut_apply_temp_slot(&ctx, 999) == -EINVAL);
+    assert(ctx.active_sel == 21u);
+    assert(!ctx.cfg_dirty);
+
+    /* 恢复：直接按 active_sel(21) 刷回原状态，仍然零写盘 */
+    uint32_t gen2 = g_mock_color_shm.generation;
+    assert(zvp_lut_restore_active_slot(&ctx) == 0);
+    assert(ctx.active_sel == 21u);
+    assert(!ctx.cfg_dirty);
+    assert(g_mock_lut_cfg_disk_len == 0u);
+    assert(g_mock_color_shm.generation == gen2 + 1u);
+    assert(g_mock_color_shm.mode == ZVP_COLOR_MODE_ACTIVE);
+}
+
+static void test_film_bracket_three_shot_cycle_and_rearm(void)
+{
+    reset_mock_fbrk();
+
+    zvp_fbrk_platform_ops_t ops;
+    init_mock_fbrk_ops(&ops);
+    zvp_fbrk_ctx_t ctx;
+    zvp_fbrk_init(&ctx, &ops);
+
+    uint64_t now = 1000u;
+    fbrk_test_arm_default(&ctx, &now);
+
+    /* 物理快门第 1 张：先见 exposure_seq 递增 -> WAIT_FIRST_WRITE */
+    g_mock_fbrk.exp_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_WAIT_FIRST_WRITE);
+    assert(g_mock_fbrk.apply_calls == 1); /* 写卡完成前不得提前切槽 */
+
+    /* 写卡完成 -> progress=1，自动切至槽位 B(2) */
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_SWITCH_WAIT);
+    assert(ctx.progress == 1u);
+    assert(ctx.cur_slot_idx == 1u);
+    assert(g_mock_fbrk.apply_calls == 2);
+    assert(g_mock_fbrk.apply_slot_log[1] == 2);
+
+    /* 槽位 B 补拍 */
+    fbrk_test_run_bt_shot(&ctx, &now);
+    assert(ctx.progress == 2u);
+    assert(ctx.state == ZVP_FBRK_SWITCH_WAIT);
+    assert(ctx.cur_slot_idx == 2u);
+    assert(g_mock_fbrk.apply_calls == 3);
+    assert(g_mock_fbrk.apply_slot_log[2] == 3);
+
+    /* 槽位 C 补拍 -> 本组完成，自动切回槽位 A 并进入 REARM_WAIT */
+    fbrk_test_run_bt_shot(&ctx, &now);
+    assert(ctx.progress == 3u);
+    assert(ctx.state == ZVP_FBRK_REARM_WAIT);
+    assert(ctx.cur_slot_idx == 0u);
+    assert(g_mock_fbrk.apply_calls == 4);
+    assert(g_mock_fbrk.apply_slot_log[3] == 1);
+    assert(g_mock_fbrk.s2_press_cnt == 2);
+    assert(g_mock_fbrk.rel_cnt == 2);
+    assert(!ctx.shutter_pressed);
+    assert(g_mock_fbrk.restore_calls == 0);
+
+    /* 帧稳定后刷新基线，重新进入 ARMED，等待下一次物理快门 */
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    now += 10u;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_ARMED);
+    assert(ctx.progress == 0u);
+    assert(ctx.base_write_seq == g_mock_fbrk.write_seq);
+    assert(ctx.base_exp_seq == g_mock_fbrk.exp_seq);
+    assert(ctx.saved_sel == 5);
+    assert(ctx.temp_slot_active);
+
+    /* 第二次物理快门无缝触发第二组（无需重新武装） */
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_SWITCH_WAIT);
+    assert(ctx.progress == 1u);
+    assert(g_mock_fbrk.apply_calls == 5);
+    assert(g_mock_fbrk.apply_slot_log[4] == 2);
+
+    fbrk_test_run_bt_shot(&ctx, &now);
+    assert(ctx.progress == 2u && ctx.state == ZVP_FBRK_SWITCH_WAIT);
+    fbrk_test_run_bt_shot(&ctx, &now);
+    assert(ctx.progress == 3u && ctx.state == ZVP_FBRK_REARM_WAIT);
+
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_ARMED);
+    assert(g_mock_fbrk.s2_press_cnt == 4);
+    assert(g_mock_fbrk.rel_cnt == 4);
+    assert(g_mock_fbrk.restore_calls == 0);
+}
+
+static void test_film_bracket_two_shot_mode(void)
+{
+    reset_mock_fbrk();
+
+    zvp_fbrk_platform_ops_t ops;
+    init_mock_fbrk_ops(&ops);
+    zvp_fbrk_ctx_t ctx;
+    zvp_fbrk_init(&ctx, &ops);
+
+    zvp_fbrk_config_t cfg = { 1, 2, ZVP_FBRK_SLOT_NONE };
+    zvp_fbrk_set_config(&ctx, &cfg);
+    assert(zvp_fbrk_slot_for_stage(&ctx, 2u) == ZVP_FBRK_SLOT_NONE);
+
+    uint64_t now = 2000u;
+    now += 10u;
+    assert(zvp_fbrk_arm(&ctx, now) == 0);
+    assert(ctx.shots_total == 2u);
+    assert(g_mock_fbrk.apply_slot_log[0] == 1);
+
+    /* 物理快门首张写卡 -> 切槽 B */
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SWITCH_WAIT);
+    assert(ctx.progress == 1u);
+    assert(g_mock_fbrk.apply_slot_log[1] == 2);
+
+    /* 仅补拍 1 张即完成整组，直接切回 A */
+    fbrk_test_run_bt_shot(&ctx, &now);
+    assert(ctx.progress == 2u);
+    assert(ctx.state == ZVP_FBRK_REARM_WAIT);
+    assert(g_mock_fbrk.apply_calls == 3);
+    assert(g_mock_fbrk.apply_slot_log[2] == 1);
+    assert(g_mock_fbrk.s2_press_cnt == 1);
+    assert(g_mock_fbrk.rel_cnt == 1);
+
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_ARMED);
+    assert(ctx.progress == 0u);
+    assert(g_mock_fbrk.s2_press_cnt == 1);
+}
+
+static void test_film_bracket_cancel_playback_recording(void)
+{
+    reset_mock_fbrk();
+
+    zvp_fbrk_platform_ops_t ops;
+    init_mock_fbrk_ops(&ops);
+    zvp_fbrk_ctx_t ctx;
+    zvp_fbrk_init(&ctx, &ops);
+
+    uint64_t now = 3000u;
+
+    /* (a) BT 快门已按下时中途取消：必须释放快门、恢复原滤镜、回 IDLE */
+    fbrk_test_arm_default(&ctx, &now);
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SWITCH_WAIT);
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SHOOT_PRESS);
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SHOOT_WAIT_EXP);
+    assert(ctx.shutter_pressed);
+    assert(g_mock_fbrk.shutter_pressed);
+
+    assert(zvp_fbrk_cancel(&ctx, ZVP_FBRK_ERR_USER_CANCEL) == 0);
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(!ctx.shutter_pressed);
+    assert(!g_mock_fbrk.shutter_pressed);
+    assert(g_mock_fbrk.rel_cnt == 1);
+    assert(g_mock_fbrk.restore_calls == 1);
+    assert(g_mock_fbrk.current_slot == g_mock_fbrk.active_sel);
+    assert(ctx.saved_sel == 5);
+    assert(!ctx.temp_slot_active);
+    assert(ctx.last_err == ZVP_FBRK_ERR_USER_CANCEL);
+    assert(!zvp_fbrk_is_active(&ctx));
+    assert(!zvp_fbrk_tick(&ctx, now + 100u, false)); /* 取消后 tick 为无操作 */
+
+    /* (b) 武装态进入回放：自动取消并恢复 */
+    now += 200u;
+    fbrk_test_arm_default(&ctx, &now);
+    int restore_before = g_mock_fbrk.restore_calls;
+    g_mock_fbrk.playback_open = true;
+    now += 10u;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_PLAYBACK_ENTER);
+    assert(!ctx.temp_slot_active);
+    assert(g_mock_fbrk.restore_calls == restore_before + 1);
+    assert(g_mock_fbrk.current_slot == g_mock_fbrk.active_sel);
+    g_mock_fbrk.playback_open = false;
+
+    /* (c) 补拍切槽期间开始录像：立即取消（快门尚未按下，无需释放） */
+    now += 200u;
+    fbrk_test_arm_default(&ctx, &now);
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SWITCH_WAIT);
+    restore_before = g_mock_fbrk.restore_calls;
+    int rel_before = g_mock_fbrk.rel_cnt;
+    g_mock_fbrk.movie_recording = true;
+    now += 10u;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_RECORDING_START);
+    assert(g_mock_fbrk.restore_calls == restore_before + 1);
+    assert(g_mock_fbrk.rel_cnt == rel_before);
+    g_mock_fbrk.movie_recording = false;
+
+    /* (d) 打开 C1 主菜单（menu_open=true）：立即取消并恢复 */
+    now += 200u;
+    fbrk_test_arm_default(&ctx, &now);
+    restore_before = g_mock_fbrk.restore_calls;
+    now += 10u;
+    assert(zvp_fbrk_tick(&ctx, now, true));
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_MENU_OPEN);
+    assert(g_mock_fbrk.restore_calls == restore_before + 1);
+    assert(g_mock_fbrk.current_slot == g_mock_fbrk.active_sel);
+}
+
+static void test_film_bracket_timeouts_and_faults(void)
+{
+    reset_mock_fbrk();
+
+    zvp_fbrk_platform_ops_t ops;
+    init_mock_fbrk_ops(&ops);
+    zvp_fbrk_ctx_t ctx;
+    zvp_fbrk_init(&ctx, &ops);
+
+    uint64_t now = 4000u;
+
+    /* (a) 曝光受理超时（BT S2 已按下但 exposure_seq 不递增） */
+    fbrk_test_arm_default(&ctx, &now);
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SHOOT_PRESS);
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SHOOT_WAIT_EXP);
+    assert(ctx.shutter_pressed);
+    int restore_before = g_mock_fbrk.restore_calls;
+    int rel_before = g_mock_fbrk.rel_cnt;
+    now = ctx.state_enter_ms + ZVP_FBRK_EXP_TIMEOUT_MS;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_EXP_TIMEOUT);
+    assert(!ctx.shutter_pressed);
+    assert(!g_mock_fbrk.shutter_pressed);
+    assert(g_mock_fbrk.rel_cnt == rel_before + 1); /* 超时也必须释放 BT 快门 */
+    assert(g_mock_fbrk.restore_calls == restore_before + 1);
+    assert(g_mock_fbrk.current_slot == g_mock_fbrk.active_sel);
+
+    /* (b) 单张写卡超时（BT 补拍已释放但 write_still_seq 不递增） */
+    now += 200u;
+    fbrk_test_arm_default(&ctx, &now);
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    g_mock_fbrk.exp_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    now += ZVP_FBRK_S2_HOLD_MS;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_WAIT_WRITE);
+    restore_before = g_mock_fbrk.restore_calls;
+    now = ctx.state_enter_ms + ZVP_FBRK_WRITE_TIMEOUT_MS;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_WRITE_TIMEOUT);
+    assert(g_mock_fbrk.restore_calls == restore_before + 1);
+
+    /* (c) 物理快门首张写卡超时 */
+    now += 200u;
+    fbrk_test_arm_default(&ctx, &now);
+    g_mock_fbrk.exp_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_WAIT_FIRST_WRITE);
+    restore_before = g_mock_fbrk.restore_calls;
+    now = ctx.state_enter_ms + ZVP_FBRK_WRITE_TIMEOUT_MS;
+    assert(zvp_fbrk_tick(&ctx, now, false));
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_FIRST_WRITE_TIMEOUT);
+    assert(g_mock_fbrk.restore_calls == restore_before + 1);
+
+    /* (d) BT 快门触发失败：取消并恢复，不残留按下态 */
+    now += 200u;
+    fbrk_test_arm_default(&ctx, &now);
+    g_mock_fbrk.write_seq++;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    g_mock_fbrk.live_hits += ZVP_FBRK_SETTLE_FRAMES;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_SHOOT_PRESS);
+    restore_before = g_mock_fbrk.restore_calls;
+    rel_before = g_mock_fbrk.rel_cnt;
+    g_mock_fbrk.trigger_rc = -5;
+    now += 10u;
+    (void)zvp_fbrk_tick(&ctx, now, false);
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_SHUTTER_FAILED);
+    assert(!ctx.shutter_pressed);
+    assert(!g_mock_fbrk.shutter_pressed);
+    assert(g_mock_fbrk.rel_cnt == rel_before);
+    assert(g_mock_fbrk.restore_calls == restore_before + 1);
+}
+
+static void test_film_bracket_mutex_and_config(void)
+{
+    reset_mock_fbrk();
+
+    zvp_fbrk_platform_ops_t ops;
+    init_mock_fbrk_ops(&ops);
+    zvp_fbrk_ctx_t ctx;
+    zvp_fbrk_init(&ctx, &ops);
+
+    /* 默认配置与槽位归一化 */
+    zvp_fbrk_config_t def;
+    zvp_fbrk_default_config(&def);
+    assert(def.slot_a == 1 && def.slot_b == 2 && def.slot_c == 3);
+
+    zvp_fbrk_config_t bad = { 99, 99, 99 };
+    zvp_fbrk_sanitize_config(&bad, 57u);
+    assert(bad.slot_a == 0 && bad.slot_b == 1 && bad.slot_c == ZVP_FBRK_SLOT_NONE);
+
+    zvp_fbrk_config_t okc = { 5, 6, -1 };
+    zvp_fbrk_sanitize_config(&okc, 57u);
+    assert(okc.slot_a == 5 && okc.slot_b == 6 && okc.slot_c == ZVP_FBRK_SLOT_NONE);
+
+    uint64_t now = 5000u;
+
+    /* 与对焦包围互斥：对焦包围运行中禁止武装，且不触碰 LUT 临时切槽 */
+    g_mock_fbrk.fb_running = true;
+    assert(zvp_fbrk_arm(&ctx, now) == -EBUSY);
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_FB_RUNNING);
+    assert(g_mock_fbrk.apply_calls == 0);
+    assert(g_mock_fbrk.restore_calls == 0);
+    g_mock_fbrk.fb_running = false;
+
+    /* 回放/录像中禁止武装 */
+    g_mock_fbrk.playback_open = true;
+    assert(zvp_fbrk_arm(&ctx, now) == -EPERM);
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_IN_PLAYBACK);
+    g_mock_fbrk.playback_open = false;
+
+    g_mock_fbrk.movie_recording = true;
+    assert(zvp_fbrk_arm(&ctx, now) == -EPERM);
+    assert(ctx.state == ZVP_FBRK_IDLE);
+    assert(ctx.last_err == ZVP_FBRK_ERR_RECORDING);
+    g_mock_fbrk.movie_recording = false;
+    assert(g_mock_fbrk.apply_calls == 0);
+
+    /* 正常武装后重复武装返回 -EBUSY */
+    now += 10u;
+    assert(zvp_fbrk_arm(&ctx, now) == 0);
+    assert(zvp_fbrk_arm(&ctx, now + 10u) == -EBUSY);
+    assert(g_mock_fbrk.apply_calls == 1);
+    assert(zvp_fbrk_cancel(&ctx, ZVP_FBRK_ERR_USER_CANCEL) == 0);
+    assert(ctx.state == ZVP_FBRK_IDLE);
+}
+
+#endif /* ZVP_FEAT_FILM_BRACKET */
+
 int main(void)
 {
     test_gate_logic();
@@ -7083,6 +7723,14 @@ int main(void)
     test_focus_bracket_preset_points();
     test_focus_bracket_preset_add_af_switch();
     test_focus_bracket_auto_bracket();
+#endif
+#if ZVP_FEAT_FILM_BRACKET
+    test_film_bracket_temp_slot_zero_flash_wear();
+    test_film_bracket_three_shot_cycle_and_rearm();
+    test_film_bracket_two_shot_mode();
+    test_film_bracket_cancel_playback_recording();
+    test_film_bracket_timeouts_and_faults();
+    test_film_bracket_mutex_and_config();
 #endif
     test_pb_focus_makernote();
     test_pb_focus_display_deg();

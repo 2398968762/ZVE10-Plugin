@@ -315,6 +315,81 @@ static const zvp_module_t k_mod_fb = {
 };
 #endif
 
+#if ZVP_FEAT_FILM_BRACKET
+static int mod_fbrk_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_fbrk_platform_ops_t fops;
+    zvp_bridge_init_fbracket_ops(&fops);
+    zvp_fbrk_init(&rt->fbrk, &fops);
+    return 0;
+}
+
+static bool mod_fbrk_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    if (!rt->fbrk.initialized) {
+        return false;
+    }
+    /* 槽位总数随滤镜包变化：滤镜包就绪后按当前槽位数归一化已持久化的 A/B/C 选择
+     * （bundle 未就绪前 num_slots 仅为占位值 1，此时不得裁剪用户配置） */
+    if (rt->lut.bundle_ready && rt->lut.num_slots > 0u) {
+        zvp_fbrk_config_t cfg = rt->fbrk.cfg;
+        zvp_fbrk_sanitize_config(&cfg, rt->lut.num_slots);
+        if (cfg.slot_a != rt->fbrk.cfg.slot_a ||
+            cfg.slot_b != rt->fbrk.cfg.slot_b ||
+            cfg.slot_c != rt->fbrk.cfg.slot_c) {
+            zvp_fbrk_set_config(&rt->fbrk, &cfg);
+        }
+    }
+    bool changed = zvp_fbrk_tick(&rt->fbrk, now_ms, rt->input.menu_visible);
+    if (changed && rt->ui.built) {
+        if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    }
+    return false;
+}
+
+static bool mod_fbrk_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    (void)now_ms;
+    return zvp_fbrk_is_active(&rt->fbrk);
+}
+
+static void mod_fbrk_power_quiesce(zvp_runtime_t *rt)
+{
+    if (zvp_fbrk_is_active(&rt->fbrk)) {
+        (void)zvp_fbrk_cancel(&rt->fbrk, ZVP_FBRK_ERR_NONE);
+    }
+}
+
+static int mod_fbrk_reset_factory(zvp_runtime_t *rt)
+{
+    zvp_fbrk_platform_ops_t saved_ops = rt->fbrk.ops;
+    (void)zvp_fbrk_cancel(&rt->fbrk, ZVP_FBRK_ERR_NONE);
+    zvp_runtime_set_virtual_shutter(false, false);
+    zvp_fbrk_init(&rt->fbrk, &saved_ops);
+    return 0;
+}
+
+static void mod_fbrk_shutdown(zvp_runtime_t *rt)
+{
+    if (zvp_fbrk_is_active(&rt->fbrk)) {
+        (void)zvp_fbrk_cancel(&rt->fbrk, ZVP_FBRK_ERR_NONE);
+    }
+}
+
+static const zvp_module_t k_mod_fbrk = {
+    .name             = "film_bracket",
+    .init             = mod_fbrk_init,
+    .tick             = mod_fbrk_tick,
+    .needs_fast_tick  = mod_fbrk_needs_fast_tick,
+    .on_power_quiesce = mod_fbrk_power_quiesce,
+    .reset_factory    = mod_fbrk_reset_factory,
+    .shutdown         = mod_fbrk_shutdown,
+};
+#endif
+
 static int mod_wifi_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -468,6 +543,13 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
 {
     (void)out_need_ui_refresh;
     (void)out_need_overlay_sync;
+#if ZVP_FEAT_FILM_BRACKET
+    /* 胶片包围临时切槽期间：SHM 与硬件参数由包围状态机接管，
+     * 跳过看门狗自愈与调色盘同步，防止用 active_sel 的包覆盖当前临时槽位 */
+    if (zvp_fbrk_is_active(&rt->fbrk)) {
+        return false;
+    }
+#endif
     process_lut_resume_and_watchdog(rt, now_ms);
 
     if (!zvp_runtime_is_power_quiescing()) {
@@ -674,6 +756,9 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_FEAT_FOCUS_BRACKET
     &k_mod_fb,
+#endif
+#if ZVP_FEAT_FILM_BRACKET
+    &k_mod_fbrk,
 #endif
     &k_mod_wifi,
     &k_mod_recovery,

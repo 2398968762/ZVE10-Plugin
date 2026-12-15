@@ -140,7 +140,8 @@ static const zvp_boot_guard_ops_t s_bg_ops = {
 #define ZVP_PREFS_VERSION_V9 9u
 #define ZVP_PREFS_VERSION_V10 10u
 #define ZVP_PREFS_VERSION_V11 11u
-#define ZVP_PREFS_VERSION    12u
+#define ZVP_PREFS_VERSION_V12 12u
+#define ZVP_PREFS_VERSION    13u
 
 typedef struct zvp_prefs_disk_v1 {
     uint32_t magic;
@@ -443,6 +444,17 @@ typedef struct zvp_prefs_disk_v11 {
     uint8_t  fb_reserved[3];
 } zvp_prefs_disk_v11_t;
 
+/* v12 布局快照：v13 在末尾追加胶片包围槽位后必须原样保留，
+ * 保证已落盘 v12 文件仍按精确长度通过校验并迁移 */
+typedef struct zvp_prefs_disk_v12 {
+    zvp_prefs_disk_v11_t v11;
+    uint8_t  pb_focus_enabled;   /* 回放对焦框总开关，缺省（旧版文件）= 开启 */
+    uint8_t  pb_reserved[3];     /* 对齐到 4 字节，保持后续追加空间 */
+} zvp_prefs_disk_v12_t;
+
+_Static_assert(sizeof(zvp_prefs_disk_v12_t) == sizeof(zvp_prefs_disk_v11_t) + 4u,
+               "v12 prefs must only append 4 bytes after the v11 layout");
+
 typedef struct zvp_prefs_disk {
     uint32_t magic;
     uint32_t version;
@@ -504,11 +516,16 @@ typedef struct zvp_prefs_disk {
     /* --- v12 追加区：只允许在末尾追加，禁止插入或重排 --- */
     uint8_t  pb_focus_enabled;   /* 回放对焦框总开关，缺省（旧版文件）= 开启 */
     uint8_t  pb_reserved[3];     /* 对齐到 4 字节，保持后续追加空间 */
+    /* --- v13 追加区：只允许在末尾追加，禁止插入或重排 --- */
+    int16_t  fbrk_slot_a;        /* 胶片包围槽位 A/B/C（武装开关绝不跨开机持久化） */
+    int16_t  fbrk_slot_b;
+    int16_t  fbrk_slot_c;        /* -1 = 2 张包围模式（无第 3 张） */
+    uint8_t  fbrk_reserved[2];   /* 对齐到 4 字节，保持后续追加空间 */
 } zvp_prefs_disk_t;
 
-/* v12 只允许在 v11 末尾追加，布局必须严格包含关系（编译期兜底） */
-_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v11_t) + 4u,
-               "v12 prefs must only append 4 bytes after the v11 layout");
+/* v13 只允许在 v12 末尾追加，布局必须严格包含关系（编译期兜底） */
+_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v12_t) + 8u,
+               "v13 prefs must only append 8 bytes after the v12 layout");
 
 static size_t prefs_expected_size_for_version(uint32_t version)
 {
@@ -524,6 +541,7 @@ static size_t prefs_expected_size_for_version(uint32_t version)
         case ZVP_PREFS_VERSION_V9:  return sizeof(zvp_prefs_disk_v9_t);
         case ZVP_PREFS_VERSION_V10:
         case ZVP_PREFS_VERSION_V11: return sizeof(zvp_prefs_disk_v11_t);
+        case ZVP_PREFS_VERSION_V12: return sizeof(zvp_prefs_disk_v12_t);
         case ZVP_PREFS_VERSION:     return sizeof(zvp_prefs_disk_t);
         default:                   return 0u;
     }
@@ -619,6 +637,12 @@ void zvp_runtime_save_prefs(void)
     cfg.fb_focus_method = (uint8_t)g_rt.fb.cfg.focus_method;
     cfg.fb_shutter_mode = (uint8_t)g_rt.fb.cfg.shutter_mode;
     cfg.fb_auto_switch_mf = g_rt.fb.cfg.auto_switch_mf ? 1u : 0u;
+#endif
+#if ZVP_FEAT_FILM_BRACKET
+    /* 仅持久化 A/B/C 槽位选择；武装开关绝不跨开机持久化 */
+    cfg.fbrk_slot_a = g_rt.fbrk.cfg.slot_a;
+    cfg.fbrk_slot_b = g_rt.fbrk.cfg.slot_b;
+    cfg.fbrk_slot_c = g_rt.fbrk.cfg.slot_c;
 #endif
 
     int fd = open(ZVP_PREFS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -788,9 +812,9 @@ static void load_prefs_and_apply(void)
     }
     /* 回放对焦框：v12 才有该字段，更旧的配置按默认「开启」处理 */
     g_rt.pb_focus_enabled = zvp_pb_focus_enabled_from_prefs(
-        cfg.version >= ZVP_PREFS_VERSION, cfg.pb_focus_enabled);
+        cfg.version >= ZVP_PREFS_VERSION_V12, cfg.pb_focus_enabled);
     zvp_pb_focus_set_enabled(g_rt.pb_focus_enabled);
-    if (cfg.version >= ZVP_PREFS_VERSION) {
+    if (cfg.version >= ZVP_PREFS_VERSION_V12) {
         zvp_input_set_edge_swipe_enabled(&g_rt.input, cfg.pb_reserved[0] == 0u);
         zvp_input_set_fn_long_enabled(&g_rt.input, cfg.pb_reserved[1] == 0u);
     } else {
@@ -905,6 +929,16 @@ static void load_prefs_and_apply(void)
         zvp_fb_set_config(&g_rt.fb, &fcfg);
     }
 #endif
+#if ZVP_FEAT_FILM_BRACKET
+    /* 胶片包围：v13 才有槽位配置；旧版按默认 A=1/B=2/C=3 处理，武装态始终从 IDLE 开始 */
+    if (cfg.version >= ZVP_PREFS_VERSION) {
+        zvp_fbrk_config_t fbrk_cfg;
+        fbrk_cfg.slot_a = cfg.fbrk_slot_a;
+        fbrk_cfg.slot_b = cfg.fbrk_slot_b;
+        fbrk_cfg.slot_c = cfg.fbrk_slot_c;
+        zvp_fbrk_set_config(&g_rt.fbrk, &fbrk_cfg);
+    }
+#endif
     if ((g_rt.shutter_sound_enabled || g_rt.mini_widget_enabled) && !g_rt.sound.prepared) {
         (void)zvp_sound_prepare_current(&g_rt.sound);
     }
@@ -912,6 +946,13 @@ static void load_prefs_and_apply(void)
 
 int zvp_runtime_sync_palette(uint64_t now_ms, bool force)
 {
+#if ZVP_FEAT_FILM_BRACKET
+    /* 胶片包围临时切槽期间：当前 SHM/硬件参数由包围状态机接管，
+     * 禁止按 active_sel 重刷调色盘覆盖临时槽位 */
+    if (zvp_fbrk_is_active(&g_rt.fbrk)) {
+        return 0;
+    }
+#endif
     if (!zvp_palette_is_neutral(&g_rt.palette)) {
         if (g_rt.pal_last_base_sel != g_rt.lut.active_sel || !g_rt.lut.pal_override_active) {
             g_rt.palette.dirty = true;
@@ -1272,6 +1313,12 @@ void zvp_runtime_handle_action_mask(uint32_t act_mask)
             g_rt.lvgl.cur_touch_pressed = false;
             g_rt.tp_head = g_rt.tp_tail;
         } else {
+#if ZVP_FEAT_FILM_BRACKET
+            /* 打开 C1 主菜单：立即退出胶片包围武装并恢复原滤镜（不等下一拍 tick） */
+            if (zvp_fbrk_is_active(&g_rt.fbrk)) {
+                (void)zvp_fbrk_cancel(&g_rt.fbrk, ZVP_FBRK_ERR_MENU_OPEN);
+            }
+#endif
             (void)zvp_color_cal_sync_external_bright(&g_rt.color_cal, zvp_monotonic_ms());
             g_rt.last_lut_probe_ms = 0u;
         }
@@ -1872,6 +1919,9 @@ void zvp_runtime_ui_frame_tick(void)
 #if ZVP_FEAT_FOCUS_BRACKET
                          zvp_fb_is_running(&g_rt.fb) ||
 #endif
+#if ZVP_FEAT_FILM_BRACKET
+                         zvp_fbrk_is_active(&g_rt.fbrk) ||
+#endif
                          g_rt.input.c1_is_down || g_rt.input.fn_is_down;
         zvp_bridge_set_fast_cadence(&g_rt.bridge, want_60hz);
         if (g_rt.bridge.ws_fast_active) {
@@ -2298,7 +2348,7 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev)
     bool was_menu = g_rt.input.menu_visible || g_rt.input.lut_drawer_open;
     uint32_t kact = ZVP_ACT_NONE;
     if (!g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
-        g_rt.input.extra_floats[2].visible &&
+        (g_rt.input.extra_floats[2].visible || g_rt.input.extra_floats[3].visible) &&
         (keycode == ZVP_KEY_ENTER || keycode == ZVP_KEY_LEGACY_ENTER)) {
         bool is_press = (ev->w2 != 0u);
         kact = ZVP_ACT_CONSUME_SYS;
