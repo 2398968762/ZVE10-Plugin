@@ -186,30 +186,160 @@ int zvp_recovery_restore_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
     return rc_bk;
 }
 
-int zvp_recovery_restore_zoom_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
-                                          bool zoom_bk_captured,
-                                          const uint8_t zoom_bk_orig[6])
+static const uint32_t k_zoom_bk_slot_ids[ZVP_ZOOM_VSLOT_COUNT][2] = {
+    { ZVP_BKID_KEY_C4_STILL,      ZVP_BKID_KEY_C4_MOVIE      }, /* 槽 0：C4 (0x150103A0) */
+    { ZVP_BKID_KEY_VSLOT_B_STILL, ZVP_BKID_KEY_VSLOT_B_MOVIE }, /* 槽 1：Focus Hold (0x150103B0) */
+};
+
+static uint8_t zoom_valid_slot_mask(void)
 {
-    if (!ops || !ops->backup_write || !zoom_bk_captured || !zoom_bk_orig) {
+    return (uint8_t)((1u << ZVP_ZOOM_VSLOT_COUNT) - 1u);
+}
+
+int zvp_recovery_restore_zoom_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
+                                          uint8_t zoom_bk_written_mask,
+                                          const uint8_t zoom_bk_orig[ZVP_ZOOM_VSLOT_COUNT * 2])
+{
+    uint8_t mask = (uint8_t)(zoom_bk_written_mask & zoom_valid_slot_mask());
+    if (!ops || !ops->backup_write || !zoom_bk_orig || mask == 0u) {
         return 0;
     }
-    /* 三个存活虚拟槽（C4 / B / C）的 still+movie 备份 ID；AEL 槽已失效不再写回 */
-    static const uint32_t k_zoom_bk_ids[6] = {
-        ZVP_BKID_KEY_C4_STILL,
-        ZVP_BKID_KEY_C4_MOVIE,
-        ZVP_BKID_KEY_VSLOT_B_STILL,
-        ZVP_BKID_KEY_VSLOT_B_MOVIE,
-        ZVP_BKID_KEY_VSLOT_C_STILL,
-        ZVP_BKID_KEY_VSLOT_C_MOVIE
-    };
     int rc_bk = 0;
-    for (int i = 0; i < 6; i++) {
-        uint32_t val = (uint32_t)zoom_bk_orig[i];
-        if (ops->backup_write(ZVP_BKID_SUBSYS_SYS, k_zoom_bk_ids[i], &val) < 0) {
-            rc_bk = -1;
+    for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; i++) {
+        if ((mask & (uint8_t)(1u << i)) == 0u) {
+            continue;
+        }
+        for (int j = 0; j < 2; j++) {
+            uint32_t val = (uint32_t)zoom_bk_orig[i * 2 + j];
+            if (ops->backup_write(ZVP_BKID_SUBSYS_SYS, k_zoom_bk_slot_ids[i][j], &val) < 0) {
+                rc_bk = -1;
+            }
         }
     }
     return rc_bk;
+}
+
+void zvp_zoom_load_bk_from_prefs_fields(uint32_t prefs_version,
+                                        uint8_t v2_magic,
+                                        uint8_t v2_written_mask,
+                                        const uint8_t v2_orig[ZVP_ZOOM_VSLOT_COUNT * 2],
+                                        zvp_zoom_bk_state_t *out_state)
+{
+    if (!out_state) {
+        return;
+    }
+    memset(out_state, 0, sizeof(*out_state));
+    if (prefs_version < ZVP_ZOOM_BK_PREFS_V2_VERSION ||
+        v2_magic != ZVP_ZOOM_BK_V2_MAGIC ||
+        !v2_orig) {
+        return;
+    }
+    uint8_t mask = (uint8_t)(v2_written_mask & zoom_valid_slot_mask());
+    out_state->written_mask = mask;
+    for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
+        if ((mask & (uint8_t)(1u << i)) != 0u) {
+            out_state->orig[i * 2]     = v2_orig[i * 2];
+            out_state->orig[i * 2 + 1] = v2_orig[i * 2 + 1];
+        }
+    }
+}
+
+int zvp_zoom_sync_slots(const zvp_wifi5g_platform_ops_t *ops,
+                        zvp_zoom_func_t w_func,
+                        zvp_zoom_func_t t_func,
+                        zvp_zoom_bk_state_t *bk_state,
+                        zvp_zoom_before_write_fn before_write_cb,
+                        void *cb_user,
+                        bool *out_prefs_dirty)
+{
+    if (out_prefs_dirty) {
+        *out_prefs_dirty = false;
+    }
+    if (!bk_state || !ops || !ops->backup_read || !ops->backup_write) {
+        return 0;
+    }
+
+    zvp_zoom_slot_plan_t plan;
+    zvp_zoom_build_slot_plan(w_func, t_func, &plan);
+
+    uint8_t valid_mask = zoom_valid_slot_mask();
+    bk_state->written_mask &= valid_mask;
+
+    int err = 0;
+    bool captured_new = false;
+    bool released_old = false;
+
+    /* 阶段 1：仅对新近需要占用的槽位实时读取并记录原厂绑定 */
+    for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
+        uint8_t bit = (uint8_t)(1u << i);
+        bool want_use = (plan.vslot_used & bit) != 0u;
+        bool was_written = (bk_state->written_mask & bit) != 0u;
+        if (!want_use || was_written) {
+            continue;
+        }
+        uint32_t vs = 0u, vm = 0u;
+        if (ops->backup_read(k_zoom_bk_slot_ids[i][0], &vs) < 0 ||
+            ops->backup_read(k_zoom_bk_slot_ids[i][1], &vm) < 0) {
+            err = -1;
+            continue;
+        }
+        bk_state->orig[i * 2]     = (uint8_t)(vs & 0xFFu);
+        bk_state->orig[i * 2 + 1] = (uint8_t)(vm & 0xFFu);
+        bk_state->written_mask |= bit;
+        captured_new = true;
+    }
+
+    /* 先落盘新增捕获的原厂值，防止刚改写 RAM Backup 后尚未写盘即断电 */
+    if (captured_new && before_write_cb) {
+        before_write_cb(cb_user);
+    }
+
+    /* 阶段 2：按槽位掩码写入目标 FuncID 或还原已释放槽位，未使用且未写过的槽位零操作 */
+    for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
+        uint8_t bit = (uint8_t)(1u << i);
+        bool want_use = (plan.vslot_used & bit) != 0u;
+        bool was_written = (bk_state->written_mask & bit) != 0u;
+        if (!want_use && !was_written) {
+            continue;
+        }
+        if (want_use) {
+            if (!was_written) {
+                /* 阶段 1 读取原厂值失败时保持保守，不盲目覆写用户原厂按键 */
+                continue;
+            }
+            uint32_t vs = (uint32_t)plan.vslot_still_fid[i];
+            uint32_t vm = (uint32_t)plan.vslot_movie_fid[i];
+            if (ops->backup_write(ZVP_BKID_SUBSYS_SYS, k_zoom_bk_slot_ids[i][0], &vs) < 0) {
+                err = -1;
+            }
+            if (ops->backup_write(ZVP_BKID_SUBSYS_SYS, k_zoom_bk_slot_ids[i][1], &vm) < 0) {
+                err = -1;
+            }
+        } else {
+            uint32_t vs = (uint32_t)bk_state->orig[i * 2];
+            uint32_t vm = (uint32_t)bk_state->orig[i * 2 + 1];
+            int wrc = 0;
+            if (ops->backup_write(ZVP_BKID_SUBSYS_SYS, k_zoom_bk_slot_ids[i][0], &vs) < 0) {
+                wrc = -1;
+            }
+            if (ops->backup_write(ZVP_BKID_SUBSYS_SYS, k_zoom_bk_slot_ids[i][1], &vm) < 0) {
+                wrc = -1;
+            }
+            if (wrc == 0) {
+                bk_state->written_mask &= (uint8_t)~bit;
+                bk_state->orig[i * 2] = 0u;
+                bk_state->orig[i * 2 + 1] = 0u;
+                released_old = true;
+            } else {
+                err = -1;
+            }
+        }
+    }
+
+    if (out_prefs_dirty) {
+        *out_prefs_dirty = (captured_new || released_old);
+    }
+    return err;
 }
 
 #define ZVP_BOOT_GUARD_MAGIC   0x5A564247u

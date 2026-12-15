@@ -141,7 +141,8 @@ static const zvp_boot_guard_ops_t s_bg_ops = {
 #define ZVP_PREFS_VERSION_V10 10u
 #define ZVP_PREFS_VERSION_V11 11u
 #define ZVP_PREFS_VERSION_V12 12u
-#define ZVP_PREFS_VERSION    13u
+#define ZVP_PREFS_VERSION_V13 13u
+#define ZVP_PREFS_VERSION     14u
 
 typedef struct zvp_prefs_disk_v1 {
     uint32_t magic;
@@ -455,7 +456,9 @@ typedef struct zvp_prefs_disk_v12 {
 _Static_assert(sizeof(zvp_prefs_disk_v12_t) == sizeof(zvp_prefs_disk_v11_t) + 4u,
                "v12 prefs must only append 4 bytes after the v11 layout");
 
-typedef struct zvp_prefs_disk {
+/* v13 布局快照：v14 末尾追加 zoom_bk_v2 独立魔数与双槽位脏位掩码，
+ * 保证读取历史 v8..v13 污染文件时仅丢弃脏 zoom_bk 而不丢其他设置 */
+typedef struct zvp_prefs_disk_v13 {
     uint32_t magic;
     uint32_t version;
     uint8_t  wifi5g_enabled;
@@ -490,9 +493,73 @@ typedef struct zvp_prefs_disk {
     uint8_t  opengate_mode;
     uint8_t  hires_reserved[2];
     uint8_t  zoom_bk_saved;
-    /* 虚拟槽位原厂备份值：0/1 = C4 (0x150103A0)，2/3 = 槽B (0x150103B0)，
-     * 4/5 = 槽C (0x150104C0)，各占 still/movie。旧版文件这 4 字节里只有前 4 项，
-     * 后两项落在原 reserved 区（恒为 0 = NotSet），总大小不变、无需升版本。 */
+    uint8_t  zoom_bk_orig[6];
+    uint8_t  zoom_bk_reserved[1];
+    uint8_t  safety_preset;
+    uint8_t  safety_steady_idx;
+    uint8_t  safety_action_idx;
+    uint8_t  safety_manual_focal_idx;
+    uint8_t  safety_mult_idx;
+    uint8_t  safety_crop_15x;
+    uint8_t  safety_unused_movie_en;
+    uint8_t  safety_unused_movie_idx;
+    uint8_t  safety_hotkey;
+    uint8_t  safety_reserved[3];
+    uint16_t fb_shot_count;
+    uint8_t  fb_step_size;
+    uint8_t  fb_direction;
+    uint16_t fb_settle_ms;
+    uint8_t  fb_focus_method;
+    uint8_t  fb_shutter_mode;
+    uint8_t  fb_auto_switch_mf;
+    uint8_t  fb_reserved[3];
+    uint8_t  pb_focus_enabled;
+    uint8_t  pb_reserved[3];
+    int16_t  fbrk_slot_a;
+    int16_t  fbrk_slot_b;
+    int16_t  fbrk_slot_c;
+    uint8_t  fbrk_reserved[2];
+} zvp_prefs_disk_v13_t;
+
+_Static_assert(sizeof(zvp_prefs_disk_v13_t) == sizeof(zvp_prefs_disk_v12_t) + 8u,
+               "v13 prefs snapshot must match v12 + 8 bytes");
+
+typedef struct zvp_prefs_disk {
+    uint32_t magic;
+    uint32_t version;
+    uint8_t  wifi5g_enabled;
+    uint8_t  selected_channel;
+    uint8_t  c1_mode;
+    uint8_t  auto_flip;
+    uint8_t  orig_saved;
+    uint8_t  orig_nvram_go;
+    uint8_t  orig_nvram_sta;
+    uint8_t  orig_band_menu;
+    uint8_t  orig_ap_ch_band[2];
+    uint8_t  shutter_sound_enabled;
+    uint8_t  mini_widget_enabled;
+    char     sound_name[ZVP_SOUND_NAME_LEN];
+    uint8_t  aspect_enabled;
+    uint8_t  aspect_preset;
+    uint8_t  aspect_style;
+    uint8_t  aspect_guide;
+    uint8_t  aspect_par_mode;
+    uint8_t  aspect_reserved[3];
+    uint8_t  palette_enabled;
+    uint8_t  palette_mode;
+    int16_t  palette_style_x10;
+    int16_t  palette_style_y10;
+    int16_t  palette_wb_x10;
+    int16_t  palette_wb_y10;
+    uint16_t palette_reserved;
+    uint8_t  zoom_w_func;
+    uint8_t  zoom_t_func;
+    uint8_t  zoom_reserved[2];
+    uint8_t  hires_mode;
+    uint8_t  opengate_mode;
+    uint8_t  hires_reserved[2];
+    /* 历史 v8..v13 兼容占位区（现已废弃，v14 起恒写 0 且读取时绝不采信） */
+    uint8_t  zoom_bk_saved;
     uint8_t  zoom_bk_orig[6];
     uint8_t  zoom_bk_reserved[1];
     uint8_t  safety_preset;
@@ -521,11 +588,16 @@ typedef struct zvp_prefs_disk {
     int16_t  fbrk_slot_b;
     int16_t  fbrk_slot_c;        /* -1 = 2 张包围模式（无第 3 张） */
     uint8_t  fbrk_reserved[2];   /* 对齐到 4 字节，保持后续追加空间 */
+    /* --- v14 追加区：变焦虚拟槽 Backup 脏位掩码与校验魔数 --- */
+    uint8_t  zoom_bk_v2_magic;                         /* 0xA7 校验魔数 */
+    uint8_t  zoom_bk_written_mask;                     /* bit i = 槽 i 已改写并保存 orig */
+    uint8_t  zoom_bk_v2_orig[ZVP_ZOOM_VSLOT_COUNT * 2];/* [0/1]=C4, [2/3]=VSLOT_B */
+    uint8_t  zoom_bk_v2_reserved[2];
 } zvp_prefs_disk_t;
 
-/* v13 只允许在 v12 末尾追加，布局必须严格包含关系（编译期兜底） */
-_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v12_t) + 8u,
-               "v13 prefs must only append 8 bytes after the v12 layout");
+/* v14 只允许在 v13 末尾追加，布局必须严格包含关系（编译期兜底） */
+_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 8u,
+               "v14 prefs must only append 8 bytes after the v13 layout");
 
 static size_t prefs_expected_size_for_version(uint32_t version)
 {
@@ -542,6 +614,7 @@ static size_t prefs_expected_size_for_version(uint32_t version)
         case ZVP_PREFS_VERSION_V10:
         case ZVP_PREFS_VERSION_V11: return sizeof(zvp_prefs_disk_v11_t);
         case ZVP_PREFS_VERSION_V12: return sizeof(zvp_prefs_disk_v12_t);
+        case ZVP_PREFS_VERSION_V13: return sizeof(zvp_prefs_disk_v13_t);
         case ZVP_PREFS_VERSION:     return sizeof(zvp_prefs_disk_t);
         default:                   return 0u;
     }
@@ -620,8 +693,13 @@ void zvp_runtime_save_prefs(void)
                            (g_rt.input.dial_center_enabled ? 2u : 0u);
     cfg.hires_mode = (uint8_t)g_rt.hires.mode;
     cfg.opengate_mode = (uint8_t)g_rt.opengate.mode;
-    cfg.zoom_bk_saved = g_rt.zoom_bk_captured ? 1u : 0u;
-    memcpy(cfg.zoom_bk_orig, g_rt.zoom_bk_orig, sizeof(cfg.zoom_bk_orig));
+    cfg.zoom_bk_saved = 0u;
+    memset(cfg.zoom_bk_orig, 0, sizeof(cfg.zoom_bk_orig));
+    cfg.zoom_bk_reserved[0] = 0u;
+    cfg.zoom_bk_v2_magic = ZVP_ZOOM_BK_V2_MAGIC;
+    cfg.zoom_bk_written_mask = (uint8_t)(g_rt.zoom_bk.written_mask & ((1u << ZVP_ZOOM_VSLOT_COUNT) - 1u));
+    memcpy(cfg.zoom_bk_v2_orig, g_rt.zoom_bk.orig, sizeof(cfg.zoom_bk_v2_orig));
+    memset(cfg.zoom_bk_v2_reserved, 0, sizeof(cfg.zoom_bk_v2_reserved));
 #if ZVP_FEAT_SAFETY_SHUTTER
     cfg.safety_preset = (uint8_t)g_rt.safety.preset;
     cfg.safety_steady_idx = g_rt.safety.steady_speed_idx;
@@ -662,75 +740,35 @@ void zvp_runtime_reset_prefs(void)
     (void)unlink(ZVP_SOUND_ACTIVE_BIN_PATH);
 }
 
-static uint8_t read_bk_byte(uint32_t bkid, uint8_t fallback)
+static void sync_zoom_before_write_cb(void *user_data)
 {
-    if (!g_rt.wifi.ops.backup_read) {
-        return fallback;
-    }
-    uint32_t v = 0u;
-    if (g_rt.wifi.ops.backup_read(bkid, &v) < 0) {
-        return fallback;
-    }
-    return (uint8_t)(v & 0xFFu);
-}
-
-static int write_bk_byte(uint32_t bkid, uint8_t val)
-{
-    if (!g_rt.wifi.ops.backup_write) {
-        return 0;
-    }
-    uint32_t v = (uint32_t)val;
-    return (g_rt.wifi.ops.backup_write(ZVP_BKID_SUBSYS_SYS, bkid, &v) < 0) ? -1 : 0;
+    (void)user_data;
+    zvp_runtime_save_prefs();
 }
 
 int zvp_runtime_sync_zoom_backup(void)
 {
-    if (!g_rt.wifi.ops.backup_read || !g_rt.wifi.ops.backup_write) {
-        return 0;
+    uint8_t prev_mask = g_rt.zoom_bk.written_mask;
+    bool prefs_dirty = false;
+    int err = zvp_zoom_sync_slots(&g_rt.wifi.ops,
+                                  g_rt.input.zoom_w_func,
+                                  g_rt.input.zoom_t_func,
+                                  &g_rt.zoom_bk,
+                                  sync_zoom_before_write_cb,
+                                  NULL,
+                                  &prefs_dirty);
+    if (prefs_dirty) {
+        zvp_runtime_save_prefs();
     }
-    /* 三个存活虚拟槽（C4 / B / C）的 Backup ID，顺序与 plan 槽位下标一致 */
-    static const uint32_t k_slot_ids[ZVP_ZOOM_VSLOT_COUNT][2] = {
-        { ZVP_BKID_KEY_C4_STILL,      ZVP_BKID_KEY_C4_MOVIE      },
-        { ZVP_BKID_KEY_VSLOT_B_STILL, ZVP_BKID_KEY_VSLOT_B_MOVIE },
-        { ZVP_BKID_KEY_VSLOT_C_STILL, ZVP_BKID_KEY_VSLOT_C_MOVIE },
-    };
-
-    if (!g_rt.zoom_bk_captured) {
-        for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
-            g_rt.zoom_bk_orig[i * 2]     = read_bk_byte(k_slot_ids[i][0], ZVP_CUST_FID_NOT_SET);
-            g_rt.zoom_bk_orig[i * 2 + 1] = read_bk_byte(k_slot_ids[i][1], ZVP_CUST_FID_NOT_SET);
-        }
-        g_rt.zoom_bk_captured = true;
-        zvp_logf("zoom_bk orig: C4=%02x/%02x B=%02x/%02x C=%02x/%02x (AFMF=%02x/%02x C1=%02x/%02x)",
-                 g_rt.zoom_bk_orig[0], g_rt.zoom_bk_orig[1],
-                 g_rt.zoom_bk_orig[2], g_rt.zoom_bk_orig[3],
-                 g_rt.zoom_bk_orig[4], g_rt.zoom_bk_orig[5],
-                 read_bk_byte(ZVP_BKID_KEY_AFMF_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_AFMF_MOVIE, 0xFFu),
-                 read_bk_byte(ZVP_BKID_KEY_C1_STILL, 0xFFu), read_bk_byte(ZVP_BKID_KEY_C1_MOVIE, 0xFFu));
+    if (prev_mask != g_rt.zoom_bk.written_mask || g_rt.zoom_bk.written_mask != 0u || err != 0) {
+        zvp_zoom_slot_plan_t plan;
+        zvp_zoom_build_slot_plan(g_rt.input.zoom_w_func, g_rt.input.zoom_t_func, &plan);
+        zvp_logf("zoom_bk sync: w_kc=0x%x t_kc=0x%x used=0x%x wmask=0x%x orig=(%02x/%02x,%02x/%02x) rc=%d",
+                 (unsigned)plan.w_keycode, (unsigned)plan.t_keycode,
+                 (unsigned)plan.vslot_used, (unsigned)g_rt.zoom_bk.written_mask,
+                 g_rt.zoom_bk.orig[0], g_rt.zoom_bk.orig[1],
+                 g_rt.zoom_bk.orig[2], g_rt.zoom_bk.orig[3], err);
     }
-
-    zvp_zoom_slot_plan_t plan;
-    zvp_zoom_build_slot_plan(g_rt.input.zoom_w_func, g_rt.input.zoom_t_func, &plan);
-
-    int err = 0;
-    for (int i = 0; i < ZVP_ZOOM_VSLOT_COUNT; ++i) {
-        bool used = (plan.vslot_used & (uint8_t)(1u << i)) != 0u;
-        uint8_t s_fid = used ? plan.vslot_still_fid[i] : g_rt.zoom_bk_orig[i * 2];
-        uint8_t m_fid = used ? plan.vslot_movie_fid[i] : g_rt.zoom_bk_orig[i * 2 + 1];
-        if (write_bk_byte(k_slot_ids[i][0], s_fid) != 0) err = -1;
-        if (write_bk_byte(k_slot_ids[i][1], m_fid) != 0) err = -1;
-    }
-
-    zvp_logf("zoom_bk sync: w_kc=0x%x t_kc=0x%x used=0x%x "
-             "C4=%02x/%02x B=%02x/%02x C=%02x/%02x rc=%d",
-             (unsigned)plan.w_keycode, (unsigned)plan.t_keycode, (unsigned)plan.vslot_used,
-             (plan.vslot_used & 1u) ? plan.vslot_still_fid[0] : g_rt.zoom_bk_orig[0],
-             (plan.vslot_used & 1u) ? plan.vslot_movie_fid[0] : g_rt.zoom_bk_orig[1],
-             (plan.vslot_used & 2u) ? plan.vslot_still_fid[1] : g_rt.zoom_bk_orig[2],
-             (plan.vslot_used & 2u) ? plan.vslot_movie_fid[1] : g_rt.zoom_bk_orig[3],
-             (plan.vslot_used & 4u) ? plan.vslot_still_fid[2] : g_rt.zoom_bk_orig[4],
-             (plan.vslot_used & 4u) ? plan.vslot_movie_fid[2] : g_rt.zoom_bk_orig[5],
-             err);
     return err;
 }
 
@@ -1197,10 +1235,10 @@ static void load_prefs_and_apply(void)
         zvp_palette_set_coords(&g_rt.palette, ZVP_PALETTE_MODE_WB,
                                cfg.palette_wb_x10, cfg.palette_wb_y10);
     }
-    if (cfg.version >= ZVP_PREFS_VERSION_V8 && cfg.zoom_bk_saved && !g_rt.zoom_bk_captured) {
-        memcpy(g_rt.zoom_bk_orig, cfg.zoom_bk_orig, sizeof(g_rt.zoom_bk_orig));
-        g_rt.zoom_bk_captured = true;
-    }
+    /* 仅采信 v14 且带 v2_magic 的掩码与备份原值，彻底隔离 v8..v13 历史污染字段 */
+    zvp_zoom_load_bk_from_prefs_fields(cfg.version, cfg.zoom_bk_v2_magic,
+                                       cfg.zoom_bk_written_mask, cfg.zoom_bk_v2_orig,
+                                       &g_rt.zoom_bk);
     if (cfg.version >= ZVP_PREFS_VERSION_V5) {
         zvp_zoom_func_t wf = (cfg.version == ZVP_PREFS_VERSION_V5)
                                  ? zvp_zoom_migrate_v5_func(cfg.zoom_w_func)
@@ -1208,13 +1246,12 @@ static void load_prefs_and_apply(void)
         zvp_zoom_func_t tf = (cfg.version == ZVP_PREFS_VERSION_V5)
                                  ? zvp_zoom_migrate_v5_func(cfg.zoom_t_func)
                                  : (zvp_zoom_func_t)cfg.zoom_t_func;
-        if (cfg.version == ZVP_PREFS_VERSION && cfg.zoom_reserved[0] == 0xd5u &&
+        if (cfg.version >= ZVP_PREFS_VERSION_V13 && cfg.zoom_reserved[0] == 0xd5u &&
             cfg.zoom_reserved[1] <= 3u) {
             g_rt.input.dial_reverse = (cfg.zoom_reserved[1] & 1u) != 0;
             g_rt.input.dial_center_enabled = (cfg.zoom_reserved[1] & 2u) != 0;
         }
         zvp_input_set_zoom_map(&g_rt.input, wf, tf);
-        (void)zvp_runtime_sync_zoom_backup();
     }
     if (cfg.version >= ZVP_PREFS_VERSION_V7 &&
         cfg.hires_mode > (uint8_t)ZVP_HIRES_MODE_OFF &&
@@ -1282,7 +1319,7 @@ static void load_prefs_and_apply(void)
 #endif
 #if ZVP_FEAT_FILM_BRACKET
     /* 胶片包围：v13 才有槽位配置；旧版按默认 A=1/B=2/C=3 处理，武装态始终从 IDLE 开始 */
-    if (cfg.version >= ZVP_PREFS_VERSION) {
+    if (cfg.version >= ZVP_PREFS_VERSION_V13) {
         zvp_fbrk_config_t fbrk_cfg;
         fbrk_cfg.slot_a = cfg.fbrk_slot_a;
         fbrk_cfg.slot_b = cfg.fbrk_slot_b;
@@ -1377,11 +1414,23 @@ static void rollback_state_on_gate_block(zvp_gate_status_t st,
         zvp_logf("门禁自恢复 WiFi Backup: wifi5g=%u orig_saved=%u rc=%d",
                  (unsigned)cfg.wifi5g_enabled, (unsigned)cfg.orig_saved, bk_rc);
     }
-    if (has_cfg && cfg.version >= ZVP_PREFS_VERSION_V8 && cfg.zoom_bk_saved) {
+    zvp_zoom_bk_state_t rb_zoom_bk;
+    memset(&rb_zoom_bk, 0, sizeof(rb_zoom_bk));
+    if (has_cfg) {
+        zvp_zoom_load_bk_from_prefs_fields(cfg.version, cfg.zoom_bk_v2_magic,
+                                           cfg.zoom_bk_written_mask, cfg.zoom_bk_v2_orig,
+                                           &rb_zoom_bk);
+    }
+    bool zoom_bk_restored = false;
+    if (has_cfg && rb_zoom_bk.written_mask != 0u) {
         int zbk_rc = zvp_recovery_restore_zoom_backup_vals(
-            wops, true, cfg.zoom_bk_orig);
-        zvp_logf("门禁自恢复 Zoom Backup: w=%u t=%u rc=%d",
-                 (unsigned)cfg.zoom_w_func, (unsigned)cfg.zoom_t_func, zbk_rc);
+            wops, rb_zoom_bk.written_mask, rb_zoom_bk.orig);
+        zvp_logf("门禁自恢复 Zoom Backup: w=%u t=%u mask=0x%x rc=%d",
+                 (unsigned)cfg.zoom_w_func, (unsigned)cfg.zoom_t_func,
+                 (unsigned)rb_zoom_bk.written_mask, zbk_rc);
+        if (zbk_rc == 0) {
+            zoom_bk_restored = true;
+        }
     }
 
     if (st == ZVP_GATE_DISABLED_NO_CARD) {
@@ -1396,6 +1445,11 @@ static void rollback_state_on_gate_block(zvp_gate_status_t st,
              cfg.zoom_t_func != (uint8_t)ZVP_ZOOM_FUNC_STOCK)) {
             cfg.zoom_w_func = (uint8_t)ZVP_ZOOM_FUNC_STOCK;
             cfg.zoom_t_func = (uint8_t)ZVP_ZOOM_FUNC_STOCK;
+            need_rewrite = true;
+        }
+        if (zoom_bk_restored && cfg.version >= ZVP_ZOOM_BK_PREFS_V2_VERSION) {
+            cfg.zoom_bk_written_mask = 0u;
+            memset(cfg.zoom_bk_v2_orig, 0, sizeof(cfg.zoom_bk_v2_orig));
             need_rewrite = true;
         }
         if (need_rewrite) {

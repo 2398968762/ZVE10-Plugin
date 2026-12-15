@@ -44,12 +44,12 @@ typedef struct zvp_zoom_func_meta {
     const char          *vi;
 } zvp_zoom_func_meta_t;
 
-/* 存活虚拟槽位（按优先级）：都命中 viewUnified2.so 0xc47258 活跃表，
- * 写 Backup 后按下必定有事件；ZV-E10 无对应物理键，不会与机身键冲突。 */
+/* 存活虚拟槽位（按优先级）：槽 0 为机身无物理键的 C4；
+ * 槽 1 为镜头 Focus Hold 键（仅在 W/T 同时占用两个不同原厂功能时按需启用）；
+ * 严禁触碰 0x150104C0（物理 MOVIE 独立录像键）。 */
 static const uint32_t k_vslot_keycode[ZVP_ZOOM_VSLOT_COUNT] = {
-    ZVP_KEY_CUSTOM4,   /* 槽 0：0x150103A0（已验证可用） */
-    ZVP_KEY_VSLOT_B,   /* 槽 1：0x150103B0 */
-    ZVP_KEY_VSLOT_C,   /* 槽 2：0x150104C0 */
+    ZVP_KEY_CUSTOM4,   /* 槽 0：0x150103A0（C4，ZV-E10 无物理键） */
+    ZVP_KEY_VSLOT_B,   /* 槽 1：0x150103B0（Focus Hold，hw=0x0f000004） */
 };
 
 static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {

@@ -119,10 +119,7 @@ int zvp_recovery_restore_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
                                      uint8_t orig_band_menu,
                                      const uint8_t orig_ap_ch_band[2]);
 
-/* 按备份的原厂参数还原变焦拨杆占用的 AEL/C4 Sony Backup 槽位 */
-int zvp_recovery_restore_zoom_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
-                                          bool zoom_bk_captured,
-                                          const uint8_t zoom_bk_orig[6]);
+/* （变焦槽 Backup 恢复与同步接口声明见 zvp_zoom_func_t 定义之后） */
 
 /* 开机 Boot-Loop 防重启看门狗：连续崩溃 >= max_fails 次后自动还原 mode3 并清 preload */
 typedef struct zvp_boot_guard_ops {
@@ -236,10 +233,20 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_COUNT          = 26
 } zvp_zoom_func_t;
 
-/* 存活虚拟槽位数量：C4 (0x150103A0) / B (0x150103B0) / C (0x150104C0)。
- * 三者都在 viewUnified2.so 0xc47258 活跃表中（states 1/2/4 齐全），
- * 且 ZV-E10 机身没有对应物理键，不会与 C1 / 镜头对焦保持 / REC 冲突。 */
-#define ZVP_ZOOM_VSLOT_COUNT 3
+/* 存活虚拟槽位数量：槽 0 = C4 (0x150103A0，机身无物理键)，
+ * 槽 1 = VSLOT_B (0x150103B0，镜头 Focus Hold 键 0x0f000004，仅双原厂功能占用时按需启用)。
+ * 严禁使用 0x150104C0（物理 MOVIE 独立录像键）。 */
+#define ZVP_ZOOM_VSLOT_COUNT 2
+
+#define ZVP_ZOOM_BK_PREFS_V2_VERSION 14u
+#define ZVP_ZOOM_BK_V2_MAGIC         0xA7u
+
+typedef struct zvp_zoom_bk_state {
+    uint8_t written_mask;                             /* bit i = 槽 i 当前已被插件改写且记录有效原厂值 */
+    uint8_t orig[ZVP_ZOOM_VSLOT_COUNT * 2];           /* [0/1]=C4 still/movie, [2/3]=VSLOT_B still/movie */
+} zvp_zoom_bk_state_t;
+
+typedef void (*zvp_zoom_before_write_fn)(void *user_data);
 
 typedef struct zvp_zoom_slot_plan {
     uint32_t w_keycode;
@@ -248,6 +255,27 @@ typedef struct zvp_zoom_slot_plan {
     uint8_t  vslot_still_fid[ZVP_ZOOM_VSLOT_COUNT];
     uint8_t  vslot_movie_fid[ZVP_ZOOM_VSLOT_COUNT];
 } zvp_zoom_slot_plan_t;
+
+/* 按脏位掩码仅还原实际被插件占用改写过的虚拟槽 Backup 值（未改写槽位零写入） */
+int zvp_recovery_restore_zoom_backup_vals(const zvp_wifi5g_platform_ops_t *ops,
+                                          uint8_t zoom_bk_written_mask,
+                                          const uint8_t zoom_bk_orig[ZVP_ZOOM_VSLOT_COUNT * 2]);
+
+/* 从持久化字段提取变焦槽 Backup 备份态：旧版配置 (<= v13) 或魔数不符一律清零 written_mask */
+void zvp_zoom_load_bk_from_prefs_fields(uint32_t prefs_version,
+                                        uint8_t v2_magic,
+                                        uint8_t v2_written_mask,
+                                        const uint8_t v2_orig[ZVP_ZOOM_VSLOT_COUNT * 2],
+                                        zvp_zoom_bk_state_t *out_state);
+
+/* 按槽位脏位掩码懒捕获并同步变焦拨杆虚拟槽 Backup（未占槽零读取/零写入） */
+int zvp_zoom_sync_slots(const zvp_wifi5g_platform_ops_t *ops,
+                        zvp_zoom_func_t w_func,
+                        zvp_zoom_func_t t_func,
+                        zvp_zoom_bk_state_t *bk_state,
+                        zvp_zoom_before_write_fn before_write_cb,
+                        void *cb_user,
+                        bool *out_prefs_dirty);
 
 typedef struct zvp_mode_dial_lever {
     bool down;

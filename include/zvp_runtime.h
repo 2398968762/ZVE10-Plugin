@@ -406,8 +406,7 @@ typedef struct zvp_runtime {
     int32_t  mode_dial_leave_from; /* 离开 iAuto 提交时 getter 的读数（iAuto 下为 6） */
     uint8_t  mode_dial_leave_tries;/* 离开 iAuto 后已调用 setter 的次数 */
     uint8_t  mode_dial_leave_category; /* 原厂提交所属的拍摄类别 */
-    bool     zoom_bk_captured;
-    uint8_t  zoom_bk_orig[6]; /* [0/1]=C4 槽 still/movie, [2/3]=槽B, [4/5]=槽C */
+    zvp_zoom_bk_state_t zoom_bk;
     zvp_native_bridge_t bridge;
     zvp_lvgl_port_t lvgl;
     zvp_ui_t ui;
