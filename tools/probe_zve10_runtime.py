@@ -147,7 +147,37 @@ def resolve_pmca_root(cam_py: str | None = None) -> str | None:
     return None
 
 
+def _mac_camera_present() -> bool:
+    out = subprocess.run(["ioreg", "-p", "IOUSB", "-l"], capture_output=True, text=True).stdout
+    # Sony 0x054C = 1356; 0x0D95 = 3477 Mass Storage, 0x0336 = 822 Service Mode
+    return '"idVendor" = 1356' in out and ('"idProduct" = 3477' in out or '"idProduct" = 822' in out)
+
+
+def wait_for_camera_mac(max_wait: float = 300.0) -> None:
+    """macOS: 每次 USB 会话结束后相机会从总线断开并退回 Playback，需重新插拔后才会重新枚举。
+    在下一次 cam.py 调用前等待相机重新出现，否则后续步骤会报「未检测到相机」。
+    macOS: the camera drops off USB after every session; wait for it to re-enumerate
+    before the next cam.py call, otherwise the next step fails with "camera not found"."""
+    import time
+    time.sleep(3)  # let the previous session's disconnect finish
+    start, hinted = time.time(), False
+    while time.time() - start < max_wait:
+        if _mac_camera_present():
+            time.sleep(2)
+            if _mac_camera_present():
+                return
+        if not hinted and time.time() - start > 20:
+            print("\n>>> 未检测到相机：请拔插一次 USB 线（不要关闭相机电源），脚本会继续等待 ..."
+                  "\n>>> Camera not on USB: unplug and replug the USB cable (do NOT power off the camera). Waiting ...",
+                  flush=True)
+            hinted = True
+        time.sleep(2)
+    print(">>> 5 分钟内未检测到相机，仍尝试执行。 / Camera not back after 5 minutes, trying anyway.", flush=True)
+
+
 def run_cam(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+    if sys.platform == "darwin":
+        wait_for_camera_mac()
     cam_py = resolve_cam_py(_ACTIVE_CAM_PY)
     if not os.path.isfile(cam_py):
         raise FileNotFoundError(
