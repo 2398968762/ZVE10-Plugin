@@ -82,8 +82,8 @@ void zvp_ui_set_m1_card_active(lv_obj_t *card, bool active)
     if (!card) {
         return;
     }
-    lv_obj_set_style_bg_color(card, active ? ZVP_COLOR_M1_CARD_ACT : ZVP_COLOR_M1_CARD, 0);
-    lv_obj_set_style_border_color(card, active ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_M1_BORDER, 0);
+    zvp_ui_set_bg_color_if_changed(card, active ? ZVP_COLOR_M1_CARD_ACT : ZVP_COLOR_M1_CARD);
+    zvp_ui_set_border_color_if_changed(card, active ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_M1_BORDER);
 }
 
 void zvp_ui_style_m1_row(lv_obj_t *row)
@@ -108,14 +108,7 @@ void zvp_ui_style_m1_row(lv_obj_t *row)
 
 void zvp_ui_set_row_editing(lv_obj_t *row, bool editing)
 {
-    if (!row) {
-        return;
-    }
-    if (editing) {
-        lv_obj_add_state(row, LV_STATE_USER_1);
-    } else {
-        lv_obj_clear_state(row, LV_STATE_USER_1);
-    }
+    zvp_ui_set_state_if_changed(row, LV_STATE_USER_1, editing);
 }
 
 static void resolve_tone_colors(zvp_ui_tone_t tone,
@@ -171,11 +164,11 @@ void zvp_ui_set_mini_btn_tone(lv_obj_t *btn, zvp_ui_tone_t tone)
     }
     lv_color_t bg, bd, fg;
     resolve_tone_colors(tone, &bg, &bd, &fg);
-    lv_obj_set_style_bg_color(btn, bg, 0);
-    lv_obj_set_style_border_color(btn, bd, 0);
+    zvp_ui_set_bg_color_if_changed(btn, bg);
+    zvp_ui_set_border_color_if_changed(btn, bd);
     lv_obj_t *lbl = lv_obj_get_child(btn, 0);
     if (lbl && lv_obj_check_type(lbl, &lv_label_class)) {
-        lv_obj_set_style_text_color(lbl, (tone == ZVP_UI_TONE_NEUTRAL) ? ZVP_COLOR_WHITE : fg, 0);
+        zvp_ui_set_text_color_if_changed(lbl, (tone == ZVP_UI_TONE_NEUTRAL) ? ZVP_COLOR_WHITE : fg);
     }
 }
 
@@ -259,10 +252,10 @@ void zvp_ui_set_m1_badge(lv_obj_t *badge, lv_obj_t *lbl,
     }
     lv_color_t bg, bd, fg;
     resolve_tone_colors(tone, &bg, &bd, &fg);
-    lv_obj_set_style_bg_color(badge, bg, 0);
-    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(badge, bd, 0);
-    lv_obj_set_style_text_color(lbl, fg, 0);
+    zvp_ui_set_bg_color_if_changed(badge, bg);
+    zvp_ui_set_bg_opa_if_changed(badge, LV_OPA_COVER);
+    zvp_ui_set_border_color_if_changed(badge, bd);
+    zvp_ui_set_text_color_if_changed(lbl, fg);
     zvp_ui_set_label_if_changed(lbl, txt);
 }
 
@@ -383,6 +376,102 @@ void zvp_ui_set_label_if_changed(lv_obj_t *lbl, const char *txt)
     lv_label_set_text(lbl, txt);
 }
 
+void zvp_ui_set_hidden_if_changed(lv_obj_t *obj, bool hidden)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) == hidden) {
+        return;
+    }
+    if (hidden) {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void zvp_ui_set_state_if_changed(lv_obj_t *obj, lv_state_t state, bool on)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_obj_has_state(obj, state) == on) {
+        return;
+    }
+    if (on) {
+        lv_obj_add_state(obj, state);
+    } else {
+        lv_obj_clear_state(obj, state);
+    }
+}
+
+void zvp_ui_set_text_color_if_changed(lv_obj_t *obj, lv_color_t col)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_color_eq(lv_obj_get_style_text_color(obj, 0), col)) {
+        return;
+    }
+    lv_obj_set_style_text_color(obj, col, 0);
+}
+
+void zvp_ui_set_bg_color_if_changed(lv_obj_t *obj, lv_color_t col)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_color_eq(lv_obj_get_style_bg_color(obj, 0), col)) {
+        return;
+    }
+    lv_obj_set_style_bg_color(obj, col, 0);
+}
+
+void zvp_ui_set_bg_opa_if_changed(lv_obj_t *obj, lv_opa_t opa)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_obj_get_style_bg_opa(obj, 0) == opa) {
+        return;
+    }
+    lv_obj_set_style_bg_opa(obj, opa, 0);
+}
+
+void zvp_ui_set_border_color_if_changed(lv_obj_t *obj, lv_color_t col)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_color_eq(lv_obj_get_style_border_color(obj, 0), col)) {
+        return;
+    }
+    lv_obj_set_style_border_color(obj, col, 0);
+}
+
+void zvp_ui_set_pos_if_changed(lv_obj_t *obj, int32_t x, int32_t y)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_obj_get_style_x(obj, 0) == x && lv_obj_get_style_y(obj, 0) == y) {
+        return;
+    }
+    lv_obj_set_pos(obj, x, y);
+}
+
+void zvp_ui_set_size_if_changed(lv_obj_t *obj, int32_t w, int32_t h)
+{
+    if (!obj) {
+        return;
+    }
+    if (lv_obj_get_style_width(obj, 0) == w && lv_obj_get_style_height(obj, 0) == h) {
+        return;
+    }
+    lv_obj_set_size(obj, w, h);
+}
+
 void zvp_ui_set_badge_checked(lv_obj_t *btn, lv_obj_t *lbl,
                               bool checked, const char *opt_txt)
 {
@@ -400,14 +489,18 @@ void zvp_ui_set_focus_obj(zvp_ui_t *ui, lv_obj_t *target)
     if (!ui || !ui->built) {
         return;
     }
+    if (ui->focused_obj == target &&
+        (!target || lv_obj_has_state(target, LV_STATE_FOCUSED))) {
+        return;
+    }
     if (ui->focused_obj && ui->focused_obj != target) {
-        lv_obj_clear_state(ui->focused_obj, LV_STATE_FOCUSED);
+        zvp_ui_set_state_if_changed(ui->focused_obj, LV_STATE_FOCUSED, false);
     }
     ui->focused_obj = target;
     if (!target) {
         return;
     }
-    lv_obj_add_state(target, LV_STATE_FOCUSED);
+    zvp_ui_set_state_if_changed(target, LV_STATE_FOCUSED, true);
     if (ui->input_group && lv_obj_get_group(target) == ui->input_group) {
         lv_group_focus_obj(target);
     }
@@ -474,18 +567,18 @@ static void on_ruler_touch(lv_event_t *e)
             int32_t delta = pt.x - r->last_x;
             r->last_x = pt.x;
             r->accum_px += delta;
-            /* 物理滚轮模式：左滑 (dx < 0) 数值增大，右滑 (dx > 0) 数值减小 */
+            /* 物理滚轮模式：左滑 (dx < 0) 数值增大，右滑 (dx > 0) 数值减小；合并单帧步进 */
+            int32_t steps = 0;
             while (r->accum_px <= -r->step_px) {
                 r->accum_px += r->step_px;
-                if (r->on_step) {
-                    r->on_step(1, r->user_data);
-                }
+                steps++;
             }
             while (r->accum_px >= r->step_px) {
                 r->accum_px -= r->step_px;
-                if (r->on_step) {
-                    r->on_step(-1, r->user_data);
-                }
+                steps--;
+            }
+            if (steps != 0 && r->on_step) {
+                r->on_step(steps, r->user_data);
             }
         }
         return;
@@ -585,6 +678,16 @@ void zvp_ui_ruler_update(zvp_ui_ruler_t *r,
     if (!r || !r->track) {
         return;
     }
+    if (r->cache_valid && r->cache_cur == cur_val && r->cache_def == def_val &&
+        r->cache_min == min_val && r->cache_max == max_val) {
+        return;
+    }
+    r->cache_valid = true;
+    r->cache_cur = cur_val;
+    r->cache_def = def_val;
+    r->cache_min = min_val;
+    r->cache_max = max_val;
+
     int32_t track_h = lv_obj_get_height(r->track);
     if (track_h < 20) {
         track_h = 39;
@@ -599,10 +702,10 @@ void zvp_ui_ruler_update(zvp_ui_ruler_t *r,
         int32_t cx = r->center_x + offset * r->step_px;
 
         if (val < min_val || val > max_val || cx < 8 || cx > r->track_w - 8) {
-            lv_obj_add_flag(tk, LV_OBJ_FLAG_HIDDEN);
+            zvp_ui_set_hidden_if_changed(tk, true);
             continue;
         }
-        lv_obj_clear_flag(tk, LV_OBJ_FLAG_HIDDEN);
+        zvp_ui_set_hidden_if_changed(tk, false);
 
         bool is_zero = (val == def_val);
         bool is_major = ((abs(val - def_val) % 5) == 0);
@@ -610,28 +713,25 @@ void zvp_ui_ruler_update(zvp_ui_ruler_t *r,
         int32_t h = is_zero ? 22 : (is_major ? 16 : 10);
         int32_t y = (track_h - h) / 2;
 
-        lv_obj_set_pos(tk, cx - w / 2, y);
-        lv_obj_set_size(tk, w, h);
+        zvp_ui_set_pos_if_changed(tk, cx - w / 2, y);
+        zvp_ui_set_size_if_changed(tk, w, h);
 
         if (is_zero) {
-            lv_obj_set_style_bg_color(tk, ZVP_COLOR_FOCUS_AMBER, 0);
-            lv_obj_set_style_bg_opa(tk, LV_OPA_COVER, 0);
-            lv_obj_set_pos(r->zero_dot, cx - 2, track_h - 6);
-            lv_obj_clear_flag(r->zero_dot, LV_OBJ_FLAG_HIDDEN);
+            zvp_ui_set_bg_color_if_changed(tk, ZVP_COLOR_FOCUS_AMBER);
+            zvp_ui_set_bg_opa_if_changed(tk, LV_OPA_COVER);
+            zvp_ui_set_pos_if_changed(r->zero_dot, cx - 2, track_h - 6);
+            zvp_ui_set_hidden_if_changed(r->zero_dot, false);
             zero_visible = true;
         } else if (is_major) {
-            lv_obj_set_style_bg_color(tk, ZVP_COLOR_WHITE, 0);
-            lv_obj_set_style_bg_opa(tk, 204, 0);
+            zvp_ui_set_bg_color_if_changed(tk, ZVP_COLOR_WHITE);
+            zvp_ui_set_bg_opa_if_changed(tk, 204);
         } else {
-            lv_obj_set_style_bg_color(tk, ZVP_COLOR_TEXT_SUB_B1, 0);
-            lv_obj_set_style_bg_opa(tk, 119, 0);
+            zvp_ui_set_bg_color_if_changed(tk, ZVP_COLOR_TEXT_SUB_B1);
+            zvp_ui_set_bg_opa_if_changed(tk, 119);
         }
     }
 
     if (!zero_visible) {
-        lv_obj_add_flag(r->zero_dot, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (r->center_ptr) {
-        lv_obj_move_foreground(r->center_ptr);
+        zvp_ui_set_hidden_if_changed(r->zero_dot, true);
     }
 }

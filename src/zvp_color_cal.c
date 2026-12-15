@@ -15,6 +15,17 @@ _Static_assert(sizeof(zvp_cal_cfg_disk_t) == 88, "zvp_cal_cfg_disk_t must be 88 
 #define ZVP_CAL_CFG_SAVE_DEBOUNCE_MS   600u
 #define ZVP_CAL_BOOT_RETRY_MS          500u
 #define ZVP_CAL_SETTLE_DELAY_MS         80u
+#define ZVP_CAL_BOOT_REAPPLY_DELAY1_MS 1200u
+#define ZVP_CAL_BOOT_REAPPLY_DELAY2_MS 1800u
+#define ZVP_CAL_BOOT_REAPPLY_DELAY3_MS 3000u
+
+static void cancel_boot_reapply(zvp_color_cal_ctx_t *ctx)
+{
+    if (ctx) {
+        ctx->boot_reapply_stage = 0u;
+        ctx->boot_reapply_due_ms = 0u;
+    }
+}
 
 typedef struct zvp_cal_bright_label_info {
     const char *full_name;
@@ -236,6 +247,7 @@ double zvp_cal_pow(double base, double exp_v)
 {
     if (base <= 0.0) return 0.0;
     if (base == 1.0 || exp_v == 0.0) return 1.0;
+    if (exp_v == 1.0) return base;
     return cal_exp(exp_v * cal_ln(base));
 }
 
@@ -404,37 +416,47 @@ void zvp_cal_build_payload_ex(const zvp_cal_hw_payload_t *factory_base,
     /* --- 1. 构造 1D LUT 曲线映射 (Log->709 监看 + Gamma + Contrast) --- */
     double gamma_val = (double)zvp_cal_clamp_param(p.vals[ZVP_CAL_PARAM_GAMMA]);
     double contrast_val = (double)zvp_cal_clamp_param(p.vals[ZVP_CAL_PARAM_CONTRAST]);
-    double gamma_exp = zvp_cal_pow(2.0, -gamma_val * 0.015);
-    double contrast_k = contrast_val * 0.035; /* 正值 S 曲线拉大反差，负值压低反差 */
+    bool need_gamma = (!all_zero && gamma_val != 0.0);
+    bool need_contrast = (!all_zero && contrast_val != 0.0);
+    if (!mon_active && !need_gamma && !need_contrast) {
+        memcpy(out_payload->lut_ch, base.lut_ch, sizeof(out_payload->lut_ch));
+    } else {
+        double gamma_exp = need_gamma ? zvp_cal_pow(2.0, -gamma_val * 0.015) : 1.0;
+        double contrast_k = contrast_val * 0.035; /* 正值 S 曲线拉大反差，负值压低反差 */
 
-    for (uint32_t hw_ch = 0u; hw_ch < 3u; hw_ch++) {
-        for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; i++) {
-            double u = (double)i / (double)(ZVP_CAL_LUT_POINTS - 1u);
-            if (mon_active) {
-                u = eval_monitor_1d(monitor_lut, u);
-            }
-            double x = sample_base_lut_linear(base.lut_ch[hw_ch], u);
-            double y = x;
-            if (!all_zero) {
-                /* 保持绝对黑位与最大白位连续的同时施加 Gamma */
-                y = zvp_cal_pow(x, gamma_exp);
-
-                /* 围绕 0.5 中灰的连续平滑反差曲线：y + k * (y - 0.5) * 4 * y * (1 - y) */
-                if (contrast_k >= 0.0) {
-                    double s_term = 4.0 * y * (1.0 - y) * (y - 0.5);
-                    y = y + contrast_k * s_term;
-                } else {
-                    /* 负对比度平滑向 0.5 收敛 */
-                    double blend = -contrast_val / 45.0; /* 最大约 0.67 柔和收敛 */
-                    y = y * (1.0 - blend) + 0.5 * blend;
+        for (uint32_t hw_ch = 0u; hw_ch < 3u; hw_ch++) {
+            for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; i++) {
+                double u = (double)i / (double)(ZVP_CAL_LUT_POINTS - 1u);
+                if (mon_active) {
+                    u = eval_monitor_1d(monitor_lut, u);
                 }
-            }
+                double x = sample_base_lut_linear(base.lut_ch[hw_ch], u);
+                double y = x;
+                if (!all_zero) {
+                    /* 保持绝对黑位与最大白位连续的同时施加 Gamma */
+                    if (need_gamma) {
+                        y = zvp_cal_pow(x, gamma_exp);
+                    }
 
-            y = clamp01(y);
-            int32_t q = cal_round_i32(y * (double)ZVP_CAL_LUT_MAX_VAL);
-            if (q < 0) q = 0;
-            if (q > (int32_t)ZVP_CAL_LUT_MAX_VAL) q = (int32_t)ZVP_CAL_LUT_MAX_VAL;
-            out_payload->lut_ch[hw_ch][i] = (uint16_t)q;
+                    /* 围绕 0.5 中灰的连续平滑反差曲线：y + k * (y - 0.5) * 4 * y * (1 - y) */
+                    if (need_contrast) {
+                        if (contrast_k >= 0.0) {
+                            double s_term = 4.0 * y * (1.0 - y) * (y - 0.5);
+                            y = y + contrast_k * s_term;
+                        } else {
+                            /* 负对比度平滑向 0.5 收敛 */
+                            double blend = -contrast_val / 45.0; /* 最大约 0.67 柔和收敛 */
+                            y = y * (1.0 - blend) + 0.5 * blend;
+                        }
+                    }
+                }
+
+                y = clamp01(y);
+                int32_t q = cal_round_i32(y * (double)ZVP_CAL_LUT_MAX_VAL);
+                if (q < 0) q = 0;
+                if (q > (int32_t)ZVP_CAL_LUT_MAX_VAL) q = (int32_t)ZVP_CAL_LUT_MAX_VAL;
+                out_payload->lut_ch[hw_ch][i] = (uint16_t)q;
+            }
         }
     }
 
@@ -818,7 +840,7 @@ int zvp_color_cal_capture_factory(zvp_color_cal_ctx_t *ctx)
     return rc;
 }
 
-static int apply_internal(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
+static int apply_internal_ex(zvp_color_cal_ctx_t *ctx, bool sync_sources, uint64_t now_ms)
 {
     if (!ctx) {
         return -EINVAL;
@@ -850,8 +872,13 @@ static int apply_internal(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
     }
 
     int rc = write_slot0_and_trigger(&ctx->ops, &target);
-    /* 先更新 Slot0 并触发脏标，再同步源模板，缩短与 VPH 主循环的竞态窗口 */
-    sync_source_templates(ctx, apply_vph);
+    /* 高频拖拽预览仅刷新实时 Slot0，16 个源槽推迟至停顿 settle 或抬手同步，避免连续 64 次 O_SYNC 写阻塞 UI 线程 */
+    if (sync_sources) {
+        sync_source_templates(ctx, apply_vph);
+        ctx->src_sync_pending = false;
+    } else if (ctx->src_active_count > 0u) {
+        ctx->src_sync_pending = true;
+    }
     ctx->last_apply_rc = rc;
     if (rc == 0) {
         ctx->applied_slot0 = target;
@@ -885,6 +912,11 @@ static int apply_internal(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
                  ZVP_TR("下发 VPH 槽位失败 (%d)", "Write VPH failed (%d)", "Lỗi ghi VPH (%d)"), rc);
     }
     return rc;
+}
+
+static int apply_internal(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
+{
+    return apply_internal_ex(ctx, true, now_ms);
 }
 
 static bool load_cfg_buffer(zvp_color_cal_ctx_t *ctx, const uint8_t *raw, size_t rlen, bool *out_migrated_v1)
@@ -1016,7 +1048,10 @@ int zvp_color_cal_boot_activate(zvp_color_cal_ctx_t *ctx)
     ctx->cfg_dirty_ms = 0u;
 
     if (ctx->enabled || (ctx->monitor_lut > ZVP_CAL_MON_OFF && ctx->monitor_lut < ZVP_CAL_MON_COUNT)) {
-        return apply_internal(ctx, 0u);
+        int rc = apply_internal(ctx, 0u);
+        ctx->boot_reapply_stage = 1u;
+        ctx->boot_reapply_due_ms = 0u;
+        return rc;
     }
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
              ZVP_TR("已读取配置 · 当前未开启", "Cfg loaded · Currently OFF", "Đã nạp cấu hình · Đang tắt"));
@@ -1028,6 +1063,7 @@ int zvp_color_cal_apply(zvp_color_cal_ctx_t *ctx, bool persist_cfg, uint64_t now
     if (!ctx) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     int rc = apply_internal(ctx, now_ms);
     if (persist_cfg) {
         ctx->cfg_dirty = true;
@@ -1041,6 +1077,7 @@ int zvp_color_cal_set_enabled(zvp_color_cal_ctx_t *ctx, bool enable, bool persis
     if (!ctx) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     ctx->enabled = enable;
     if (!enable && ctx->monitor_lut == ZVP_CAL_MON_OFF) {
         ctx->compare_original = false;
@@ -1059,6 +1096,7 @@ int zvp_color_cal_set_monitor_lut(zvp_color_cal_ctx_t *ctx, uint8_t mode, bool p
     if (!ctx || mode >= ZVP_CAL_MON_COUNT) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     ctx->monitor_lut = mode;
     ctx->compare_original = false;
     int rc = apply_internal(ctx, now_ms);
@@ -1086,6 +1124,7 @@ int zvp_color_cal_toggle_compare(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
     if (!ctx) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     if (!ctx->enabled && ctx->monitor_lut == ZVP_CAL_MON_OFF) {
         /* 关闭状态下按“对比原色”直接开启校色方便即时对比 */
         ctx->enabled = true;
@@ -1103,6 +1142,7 @@ int zvp_color_cal_select_preset(zvp_color_cal_ctx_t *ctx, uint8_t preset_idx, bo
     if (!ctx || preset_idx >= ZVP_CAL_PRESET_COUNT) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     ctx->preset_idx = preset_idx;
     if (preset_idx != ZVP_CAL_PRESET_CUSTOM) {
         ctx->params = s_cal_presets[preset_idx].params;
@@ -1123,6 +1163,7 @@ int zvp_color_cal_select_bright(zvp_color_cal_ctx_t *ctx, uint8_t level, bool se
     if (!ctx || level >= ZVP_CAL_BRIGHT_COUNT) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     save_ctx_to_active_profile(ctx);
     if (set_hw && ctx->ops.set_bright_level) {
         int hw_rc = ctx->ops.set_bright_level(level);
@@ -1201,11 +1242,13 @@ bool zvp_color_cal_sync_external_bright(zvp_color_cal_ctx_t *ctx, uint64_t now_m
     return true;
 }
 
-int zvp_color_cal_step_param(zvp_color_cal_ctx_t *ctx, zvp_cal_param_t param, int delta, uint64_t now_ms)
+int zvp_color_cal_step_param_ex(zvp_color_cal_ctx_t *ctx, zvp_cal_param_t param, int delta,
+                                bool sync_sources, uint64_t now_ms)
 {
     if (!ctx || (uint32_t)param >= ZVP_CAL_PARAM_COUNT) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     ctx->params.vals[param] = zvp_cal_clamp_param((int)ctx->params.vals[param] + delta);
     ctx->preset_idx = ZVP_CAL_PRESET_CUSTOM;
     save_ctx_to_active_profile(ctx);
@@ -1213,7 +1256,21 @@ int zvp_color_cal_step_param(zvp_color_cal_ctx_t *ctx, zvp_cal_param_t param, in
     ctx->compare_original = false;
     ctx->cfg_dirty = true;
     ctx->cfg_dirty_ms = now_ms;
-    return apply_internal(ctx, now_ms);
+    return apply_internal_ex(ctx, sync_sources, now_ms);
+}
+
+int zvp_color_cal_step_param(zvp_color_cal_ctx_t *ctx, zvp_cal_param_t param, int delta, uint64_t now_ms)
+{
+    return zvp_color_cal_step_param_ex(ctx, param, delta, true, now_ms);
+}
+
+void zvp_color_cal_flush_sources(zvp_color_cal_ctx_t *ctx)
+{
+    if (!ctx || !ctx->initialized || !ctx->src_sync_pending) {
+        return;
+    }
+    sync_source_templates(ctx, cal_is_active_vph(ctx));
+    ctx->src_sync_pending = false;
 }
 
 int zvp_color_cal_reset_params(zvp_color_cal_ctx_t *ctx, bool persist_cfg, uint64_t now_ms)
@@ -1221,6 +1278,7 @@ int zvp_color_cal_reset_params(zvp_color_cal_ctx_t *ctx, bool persist_cfg, uint6
     if (!ctx) {
         return -EINVAL;
     }
+    cancel_boot_reapply(ctx);
     zvp_cal_params_zero(&ctx->params);
     ctx->preset_idx = ZVP_CAL_PRESET_CUSTOM;
     save_ctx_to_active_profile(ctx);
@@ -1291,7 +1349,7 @@ bool zvp_color_cal_needs_fast_tick(const zvp_color_cal_ctx_t *ctx)
     if (!ctx || !ctx->initialized) {
         return false;
     }
-    if (ctx->cfg_dirty || ctx->hw_bright_sync_pending) {
+    if (ctx->cfg_dirty || ctx->hw_bright_sync_pending || ctx->src_sync_pending) {
         return true;
     }
     if (!ctx->has_hw_bright && ctx->ops.get_bright_level != NULL && ctx->bright_probe_tries < 20u) {
@@ -1319,6 +1377,10 @@ void zvp_color_cal_tick(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
             ctx->settle_due_ms = now_ms + ZVP_CAL_SETTLE_DELAY_MS;
         } else if (now_ms >= ctx->settle_due_ms) {
             (void)write_slot0_and_trigger(&ctx->ops, &ctx->applied_slot0);
+            if (ctx->src_sync_pending) {
+                sync_source_templates(ctx, cal_is_active_vph(ctx));
+                ctx->src_sync_pending = false;
+            }
             ctx->settle_pending = false;
             ctx->settle_due_ms = 0u;
         }
@@ -1362,6 +1424,65 @@ void zvp_color_cal_tick(zvp_color_cal_ctx_t *ctx, uint64_t now_ms)
                 if (apply_internal(ctx, now_ms) == 0) {
                     ctx->reapply_count++;
                 }
+            }
+        }
+    }
+
+    /* 冷启动多阶段强触发（+1.2s / +3.0s / +6.0s）：兜底应对晚于 80ms 完成初始化的 VPH/LiveView 管线 */
+    if (ctx->boot_reapply_stage >= 1u && ctx->boot_reapply_stage <= 3u) {
+        if (!cal_is_active_vph(ctx) || ctx->compare_original) {
+            cancel_boot_reapply(ctx);
+        } else if (ctx->boot_reapply_due_ms == 0u) {
+            ctx->boot_reapply_due_ms = now_ms + ZVP_CAL_BOOT_REAPPLY_DELAY1_MS;
+        } else if (now_ms >= ctx->boot_reapply_due_ms) {
+            bool bright_switched = zvp_color_cal_sync_external_bright(ctx, now_ms);
+            if (!ctx->factory_captured) {
+                (void)zvp_color_cal_capture_factory(ctx);
+            } else if (!ctx->src_probed) {
+                probe_and_capture_sources(ctx);
+            }
+
+            if (ctx->factory_captured) {
+                bool dram_clobbered = !ctx->has_applied;
+                if (!dram_clobbered && ctx->ops.phys_read) {
+                    uint16_t cur_mtx[ZVP_CAL_MTX_ELEMS];
+                    uint16_t cur_ch0_pt1 = 0u;
+                    if (ctx->ops.phys_read(ZVP_CAL_VPH_PA_SLOT0_MTXA, cur_mtx, sizeof(cur_mtx)) == 0 &&
+                        ctx->ops.phys_read(ZVP_CAL_VPH_PA_SLOT0_LUT + 2u, &cur_ch0_pt1, sizeof(cur_ch0_pt1)) == 0) {
+                        if (!slot0_matches_any_expected(ctx, cur_mtx, cur_ch0_pt1)) {
+                            dram_clobbered = true;
+                        }
+                    }
+                }
+
+                /* 强制重新核对并下发所有活跃源模板，防止 DRAM 被固件开机初始化覆盖回出厂表 */
+                ctx->src_patched = false;
+                sync_source_templates(ctx, true);
+
+                sync_active_profile_to_ctx(ctx);
+                zvp_cal_hw_payload_t base_pay;
+                resolve_active_base_payload(ctx, &base_pay);
+                zvp_cal_hw_payload_t target;
+                zvp_cal_build_payload_ex(&base_pay, &ctx->params, ctx->enabled, ctx->monitor_lut, &target);
+                if (write_slot0_and_trigger(&ctx->ops, &target) == 0) {
+                    ctx->applied_slot0 = target;
+                    ctx->has_applied = true;
+                    ctx->src_sync_pending = false;
+                }
+
+                if (dram_clobbered && !bright_switched) {
+                    ctx->reapply_count++;
+                }
+            }
+
+            if (ctx->boot_reapply_stage < 3u) {
+                uint64_t next_delay = (ctx->boot_reapply_stage == 1u)
+                                          ? (uint64_t)ZVP_CAL_BOOT_REAPPLY_DELAY2_MS
+                                          : (uint64_t)ZVP_CAL_BOOT_REAPPLY_DELAY3_MS;
+                ctx->boot_reapply_stage++;
+                ctx->boot_reapply_due_ms = now_ms + next_delay;
+            } else {
+                cancel_boot_reapply(ctx);
             }
         }
     }
@@ -1422,8 +1543,10 @@ int zvp_color_cal_shutdown_reset(zvp_color_cal_ctx_t *ctx, bool delete_cfg)
     ctx->cfg_dirty = false;
     ctx->settle_pending = false;
     ctx->settle_due_ms = 0u;
+    ctx->src_sync_pending = false;
     ctx->last_retry_ms = 0u;
     ctx->reapply_count = 0u;
+    cancel_boot_reapply(ctx);
     reset_all_profiles(ctx);
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
              ZVP_TR("未开启 · 使用出厂面板校准", "OFF · Factory panel cal", "Tắt · Màu LCD gốc"));

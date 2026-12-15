@@ -18,21 +18,17 @@ static void update_tab_visuals(zvp_ui_t *ui)
     for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
         bool act = ((int)ui->active_page == i);
         if (ui->tab_btns[i]) {
-            lv_obj_set_style_bg_color(ui->tab_btns[i],
-                                      act ? ZVP_COLOR_M1_CARD : ZVP_COLOR_BG_BLACK, 0);
-            lv_obj_set_style_bg_opa(ui->tab_btns[i],
-                                    act ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            zvp_ui_set_bg_color_if_changed(ui->tab_btns[i],
+                                           act ? ZVP_COLOR_M1_CARD : ZVP_COLOR_BG_BLACK);
+            zvp_ui_set_bg_opa_if_changed(ui->tab_btns[i],
+                                         act ? LV_OPA_COVER : LV_OPA_TRANSP);
         }
         if (ui->tab_lbls[i]) {
-            lv_obj_set_style_text_color(ui->tab_lbls[i],
-                                        act ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB, 0);
+            zvp_ui_set_text_color_if_changed(ui->tab_lbls[i],
+                                             act ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB);
         }
         if (ui->tab_inds[i]) {
-            if (act) {
-                lv_obj_clear_flag(ui->tab_inds[i], LV_OBJ_FLAG_HIDDEN);
-            } else {
-                lv_obj_add_flag(ui->tab_inds[i], LV_OBJ_FLAG_HIDDEN);
-            }
+            zvp_ui_set_hidden_if_changed(ui->tab_inds[i], !act);
         }
     }
 }
@@ -68,13 +64,13 @@ void zvp_ui_shell_set_submode(zvp_ui_t *ui, bool in_subpage)
         return;
     }
     if (in_subpage) {
-        lv_obj_add_flag(ui->m1_topbar, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(ui->m1_body, 0, 0);
-        lv_obj_set_size(ui->m1_body, ZVP_SCREEN_WIDTH, 428);
+        zvp_ui_set_hidden_if_changed(ui->m1_topbar, true);
+        zvp_ui_set_pos_if_changed(ui->m1_body, 0, 0);
+        zvp_ui_set_size_if_changed(ui->m1_body, ZVP_SCREEN_WIDTH, 428);
     } else {
-        lv_obj_clear_flag(ui->m1_topbar, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(ui->m1_body, 0, 56);
-        lv_obj_set_size(ui->m1_body, ZVP_SCREEN_WIDTH, 372);
+        zvp_ui_set_hidden_if_changed(ui->m1_topbar, false);
+        zvp_ui_set_pos_if_changed(ui->m1_body, 0, 56);
+        zvp_ui_set_size_if_changed(ui->m1_body, ZVP_SCREEN_WIDTH, 372);
     }
 }
 
@@ -93,11 +89,7 @@ void zvp_ui_set_workbench_active(zvp_ui_t *ui, bool active)
     zvp_runtime_t *rt = zvp_runtime_get();
     bool menu_open = rt && rt->input.menu_visible;
     if (ui->m1_shell) {
-        if (!menu_open || active) {
-            lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_clear_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
-        }
+        zvp_ui_set_hidden_if_changed(ui->m1_shell, (!menu_open || active));
     }
     zvp_ui_sync_overlay(ui);
 }
@@ -299,11 +291,7 @@ void zvp_ui_switch_page(zvp_ui_t *ui, zvp_ui_page_t page)
         if (!ui->pages[i]) {
             continue;
         }
-        if ((int)page == i) {
-            lv_obj_clear_flag(ui->pages[i], LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_add_flag(ui->pages[i], LV_OBJ_FLAG_HIDDEN);
-        }
+        zvp_ui_set_hidden_if_changed(ui->pages[i], ((int)page != i));
     }
     update_tab_visuals(ui);
     zvp_ui_refresh(ui);
@@ -319,14 +307,34 @@ void zvp_ui_refresh(zvp_ui_t *ui)
         return;
     }
 
-    for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
-        if (k_page_ops[i]->refresh) {
-            k_page_ops[i]->refresh(ui, rt);
+    if (rt->input.menu_visible) {
+        if (ui->active_page < ZVP_PAGE_COUNT && k_page_ops[ui->active_page]->refresh) {
+            k_page_ops[ui->active_page]->refresh(ui, rt);
         }
+    } else {
+        if (rt->aspect.enabled && k_page_ops[ZVP_PAGE_DISPLAY]->refresh) {
+            k_page_ops[ZVP_PAGE_DISPLAY]->refresh(ui, rt);
+        }
+        if (rt->mini_widget_enabled) {
+            zvp_ui_overlay_mini_refresh(ui, rt);
+        }
+        if (rt->palette.enabled) {
+            zvp_ui_overlay_palette_refresh(ui, rt);
+        }
+        if (rt->input.lut_drawer_open) {
+            zvp_ui_overlay_lut_drawer_refresh(ui, rt);
+        }
+#if ZVP_FEAT_FOCUS_BRACKET
+        if (zvp_fb_is_running(&rt->fb) && k_page_ops[ZVP_PAGE_TOOLS]->refresh) {
+            k_page_ops[ZVP_PAGE_TOOLS]->refresh(ui, rt);
+        }
+#endif
+#if ZVP_FEAT_FILM_BRACKET
+        if (zvp_fbrk_is_active(&rt->fbrk) && k_page_ops[ZVP_PAGE_IMAGING]->refresh) {
+            k_page_ops[ZVP_PAGE_IMAGING]->refresh(ui, rt);
+        }
+#endif
     }
-    zvp_ui_overlay_mini_refresh(ui, rt);
-    zvp_ui_overlay_palette_refresh(ui, rt);
-    zvp_ui_overlay_lut_drawer_refresh(ui, rt);
     zvp_ui_sync_overlay(ui);
 }
 
@@ -455,11 +463,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             }
             if (ui->built) {
                 if (ui->m1_shell) {
-                    if (show_menu && !ui->workbench_mode) {
-                        lv_obj_clear_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
-                    } else {
-                        lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);
-                    }
+                    zvp_ui_set_hidden_if_changed(ui->m1_shell, (!show_menu || ui->workbench_mode));
                 }
                 zvp_ui_overlay_mini_sync(ui, show_mini);
                 zvp_ui_overlay_palette_sync(ui, show_pal, show_pal_picker);
@@ -471,9 +475,6 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
                     }
                 }
                 sync_mode_dial_visual(ui, rt, show_dial, zvp_monotonic_ms());
-                if (!s_was_overlay && ui->scr) {
-                    lv_obj_invalidate(ui->scr);
-                }
             } else {
                 zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
                 sync_mode_dial_visual(ui, rt, show_dial, zvp_monotonic_ms());

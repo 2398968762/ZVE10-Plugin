@@ -676,10 +676,11 @@ static bool mod_color_cal_tick(zvp_runtime_t *rt, uint64_t now_ms,
                  rt->color_cal.enabled ? 1 : 0);
     }
     if (rt->color_cal.reapply_count != prev_cal_reapply) {
-        zvp_logf("[cal] 延迟就绪补刷完成 (#%u src=%u patched=%d)",
+        zvp_logf("[cal] 延迟就绪补刷完成 (#%u src=%u patched=%d stage=%u)",
                  (unsigned)rt->color_cal.reapply_count,
                  (unsigned)rt->color_cal.src_active_count,
-                 rt->color_cal.src_patched ? 1 : 0);
+                 rt->color_cal.src_patched ? 1 : 0,
+                 (unsigned)rt->color_cal.boot_reapply_stage);
     }
     return false;
 }

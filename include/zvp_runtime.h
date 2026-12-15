@@ -53,6 +53,7 @@ typedef struct zvp_native_bridge {
     uint32_t res_id;
     uint32_t ws_orig_step;
     uint64_t ws_orig_interval_us;
+    uint32_t ws_fast_reapply_cnt;
     bool ws_timing_valid;
     bool ws_fast_active;
 
@@ -113,8 +114,14 @@ void zvp_bridge_cleanup_internal_drive_b(void);
 int zvp_bridge_ensure_ticker(zvp_native_bridge_t *br);
 void zvp_bridge_stop_ticker(zvp_native_bridge_t *br);
 void zvp_bridge_set_fast_cadence(zvp_native_bridge_t *br, bool fast);
+bool zvp_bridge_read_ws_timing(const zvp_native_bridge_t *br,
+                               uint32_t *out_step,
+                               uint64_t *out_interval_us);
 int zvp_bridge_ensure_canvas(zvp_native_bridge_t *br);
 void zvp_bridge_set_overlay_visible(zvp_native_bridge_t *br, bool visible);
+bool zvp_bridge_is_overlay_visible(const zvp_native_bridge_t *br);
+bool zvp_bridge_begin_flush(zvp_native_bridge_t *br);
+void zvp_bridge_end_flush(zvp_native_bridge_t *br);
 void zvp_bridge_blit_argb8888(zvp_native_bridge_t *br,
                               int32_t x1, int32_t y1,
                               int32_t x2, int32_t y2,
@@ -413,6 +420,7 @@ typedef struct zvp_runtime {
 } zvp_runtime_t;
 
 void zvp_ui_overlay_lut_drawer_on_open(zvp_ui_t *ui, zvp_runtime_t *rt);
+void zvp_ui_overlay_lut_drawer_tick(zvp_runtime_t *rt, uint64_t now_ms);
 #if ZVP_FEAT_SAFETY_SHUTTER
 void zvp_ui_show_safety_toast(zvp_ui_t *ui, const zvp_runtime_t *rt);
 #endif

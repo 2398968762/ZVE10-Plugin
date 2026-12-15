@@ -106,6 +106,11 @@ typedef struct zvp_ui_ruler {
     zvp_ui_ruler_step_cb_t on_step;
     zvp_ui_ruler_peek_cb_t on_peek;
     void     *user_data;
+    bool      cache_valid;
+    int32_t   cache_cur;
+    int32_t   cache_def;
+    int32_t   cache_min;
+    int32_t   cache_max;
 } zvp_ui_ruler_t;
 
 void zvp_ui_ruler_init(zvp_ui_ruler_t *r, lv_obj_t *parent,
@@ -162,6 +167,14 @@ void zvp_ui_make_m1_pm_row(lv_obj_t *parent, const char *title,
                            void *ud, zvp_ui_pm_row_t *out_row);
 
 void zvp_ui_set_label_if_changed(lv_obj_t *lbl, const char *txt);
+void zvp_ui_set_hidden_if_changed(lv_obj_t *obj, bool hidden);
+void zvp_ui_set_state_if_changed(lv_obj_t *obj, lv_state_t state, bool on);
+void zvp_ui_set_text_color_if_changed(lv_obj_t *obj, lv_color_t col);
+void zvp_ui_set_bg_color_if_changed(lv_obj_t *obj, lv_color_t col);
+void zvp_ui_set_bg_opa_if_changed(lv_obj_t *obj, lv_opa_t opa);
+void zvp_ui_set_border_color_if_changed(lv_obj_t *obj, lv_color_t col);
+void zvp_ui_set_pos_if_changed(lv_obj_t *obj, int32_t x, int32_t y);
+void zvp_ui_set_size_if_changed(lv_obj_t *obj, int32_t w, int32_t h);
 void zvp_ui_set_badge_checked(lv_obj_t *btn, lv_obj_t *lbl,
                               bool checked, const char *opt_txt);
 void zvp_ui_set_focus_obj(zvp_ui_t *ui, lv_obj_t *target);

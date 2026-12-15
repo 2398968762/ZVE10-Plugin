@@ -2063,7 +2063,9 @@ static void runtime_on_animate_at(uint64_t now)
     static uint32_t s_tp_ui_logs = 0;
     static bool s_prev_tp_log_down = false;
     static bool s_prev_indev_down = false;
-    while (g_rt.tp_head != g_rt.tp_tail) {
+    uint32_t tp_budget = 32u;
+    while (g_rt.tp_head != g_rt.tp_tail && tp_budget > 0u) {
+        tp_budget--;
         uint32_t h = g_rt.tp_head;
         zvp_touch_sample_t smp = g_rt.touch_queue[h];
         __sync_synchronize();
@@ -2257,6 +2259,7 @@ static void runtime_on_animate_at(uint64_t now)
             mods[i]->tick(&g_rt, now, &mod_ui_refresh, &mod_overlay_sync);
         }
     }
+    zvp_ui_overlay_lut_drawer_tick(&g_rt, now);
     if (mod_ui_refresh && g_rt.ui.built) {
         zvp_ui_refresh(&g_rt.ui);
     }
@@ -2290,13 +2293,14 @@ static void runtime_on_animate_at(uint64_t now)
             if (!overlay_active) {
                 s_last_static_lvgl_ms = now;
             }
-            uint64_t lv_t0 = g_rt.palette.dragging ? zvp_monotonic_ms() : 0u;
+            bool pal_drag = g_rt.palette.dragging;
+            uint64_t lv_t0 = pal_drag ? zvp_monotonic_ms() : 0u;
             zvp_lvgl_port_render(&g_rt.lvgl);
             if ((drained_touch || had_key_nav) && g_rt.lvgl.disp) {
                 /* 触摸/按键改变界面后当帧立即同步提交，不等待定时器对齐 */
                 lv_refr_now(g_rt.lvgl.disp);
             }
-            if (g_rt.palette.dragging) {
+            if (pal_drag) {
                 uint32_t lv_dt = (uint32_t)(zvp_monotonic_ms() - lv_t0);
                 if (lv_dt > g_rt.ui.pal_drag_max_lvgl_ms) {
                     g_rt.ui.pal_drag_max_lvgl_ms = lv_dt;
@@ -2364,36 +2368,6 @@ void zvp_runtime_ui_frame_tick(void)
     s_in_anim = 1;
 
     uint64_t now = zvp_monotonic_ms();
-    /* 稳态（开机看门狗解除后）一次性统计 Sony WidgetBase::onAnimate 原生回调真实周期 */
-    if (g_rt.plugin_active && g_rt.guard_cleared) {
-        static uint64_t s_raw_prev_ms = 0u;
-        static uint32_t s_raw_cnt = 0u;
-        static uint64_t s_raw_sum = 0u;
-        static uint32_t s_raw_min = 0xFFFFFFFFu;
-        static uint32_t s_raw_max = 0u;
-        static uint32_t s_b0 = 0u, s_b16 = 0u, s_b33 = 0u, s_b50 = 0u;
-        if (s_raw_cnt < 64u) {
-            if (s_raw_prev_ms != 0u && now >= s_raw_prev_ms) {
-                uint32_t dt = (uint32_t)(now - s_raw_prev_ms);
-                s_raw_sum += dt;
-                if (dt < s_raw_min) s_raw_min = dt;
-                if (dt > s_raw_max) s_raw_max = dt;
-                if (dt <= 5u) s_b0++;
-                else if (dt <= 22u) s_b16++;
-                else if (dt <= 42u) s_b33++;
-                else s_b50++;
-                s_raw_cnt++;
-                if (s_raw_cnt == 64u) {
-                    zvp_logf("[perf] steady onAnimate (n=64): avg=%u.%ums min=%ums max=%ums hist(<=5:%u 6-22:%u 23-42:%u >42:%u)",
-                             (unsigned)(s_raw_sum / 64u),
-                             (unsigned)(((s_raw_sum % 64u) * 10u) / 64u),
-                             (unsigned)s_raw_min, (unsigned)s_raw_max,
-                             (unsigned)s_b0, (unsigned)s_b16, (unsigned)s_b33, (unsigned)s_b50);
-                }
-            }
-            s_raw_prev_ms = now;
-        }
-    }
     ensure_boot_evaluated_ui_thread(now);
 
     if (g_rt.plugin_active) {
@@ -2421,42 +2395,13 @@ void zvp_runtime_ui_frame_tick(void)
                          ((g_rt.mode_dial.dial.moving && g_rt.dial_frames.cadence.fast) ||
                           (wheel_before && wheel_rate.fast));
         zvp_bridge_set_fast_cadence(&g_rt.bridge, want_60hz || dial_fast);
-        if (g_rt.bridge.ws_fast_active) {
-            static uint64_t s_f_prev_ms = 0u;
-            static uint32_t s_f_cnt = 0u;
-            static uint64_t s_f_sum = 0u;
-            static uint32_t s_f_min = 0xFFFFFFFFu;
-            static uint32_t s_f_max = 0u;
-            static uint32_t s_fb0 = 0u, s_fb16 = 0u, s_fb33 = 0u, s_fb50 = 0u;
-            if (s_f_cnt < 64u) {
-                if (s_f_prev_ms != 0u && now >= s_f_prev_ms) {
-                    uint32_t fdt = (uint32_t)(now - s_f_prev_ms);
-                    s_f_sum += fdt;
-                    if (fdt < s_f_min) s_f_min = fdt;
-                    if (fdt > s_f_max) s_f_max = fdt;
-                    if (fdt <= 5u) s_fb0++;
-                    else if (fdt <= 22u) s_fb16++;
-                    else if (fdt <= 42u) s_fb33++;
-                    else s_fb50++;
-                    s_f_cnt++;
-                    if (s_f_cnt == 64u) {
-                        zvp_logf("[perf] fast 60Hz onAnimate (n=64): avg=%u.%ums min=%ums max=%ums hist(<=5:%u 6-22:%u 23-42:%u >42:%u)",
-                                 (unsigned)(s_f_sum / 64u),
-                                 (unsigned)(((s_f_sum % 64u) * 10u) / 64u),
-                                 (unsigned)s_f_min, (unsigned)s_f_max,
-                                 (unsigned)s_fb0, (unsigned)s_fb16, (unsigned)s_fb33, (unsigned)s_fb50);
-                    }
-                }
-                s_f_prev_ms = now;
-            }
-        }
 
         bool has_pending = (g_rt.q_head != g_rt.q_tail) ||
                            (g_rt.tp_head != g_rt.tp_tail) ||
                            zvp_mode_dial_queue_pending(&g_rt.mode_dial_events) ||
                            g_rt.touch_dirty || g_rt.flip_dirty;
-        /* 使用 12ms 门槛容纳 ~16.6ms VSYNC 轻微调度抖动，防止偶发 15ms 被延迟到下一跳 (~33ms) */
-        uint64_t tick_interval = (has_pending || runtime_needs_fast_tick(&g_rt, now)) ? 12u : 100u;
+        /* 使用 6ms 门槛避免误杀 8~11ms 正常 60Hz 抖动帧，仍过滤 0~5ms catch-up 追帧 */
+        uint64_t tick_interval = (has_pending || runtime_needs_fast_tick(&g_rt, now)) ? 6u : 100u;
         if (has_pending || g_rt.last_anim_ms == 0u || (now - g_rt.last_anim_ms) >= tick_interval) {
             g_rt.last_anim_ms = now;
             g_rt.bridge.anim_ticks++;

@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <link.h>
+#include <pthread.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -77,6 +78,47 @@ int zvp_hal_write_mem(uintptr_t addr, const void *buf, size_t len)
  * /dev/mem 物理内存读写与 OSAL/DMM 异步单元池分配
  * ========================================================================== */
 
+#define ZVP_PHYS_CACHE_SLOTS 16u
+
+typedef struct zvp_phys_page_slot {
+    uint32_t page_pa;
+    void    *va;
+    bool     used;
+} zvp_phys_page_slot_t;
+
+static pthread_mutex_t s_phys_mu = PTHREAD_MUTEX_INITIALIZER;
+static int s_phys_fd = -1;
+static zvp_phys_page_slot_t s_phys_cache[ZVP_PHYS_CACHE_SLOTS];
+static uint32_t s_phys_fifo = 0u;
+
+static void *phys_map_page_locked(uint32_t page_pa)
+{
+    for (uint32_t i = 0u; i < ZVP_PHYS_CACHE_SLOTS; ++i) {
+        if (s_phys_cache[i].used && s_phys_cache[i].page_pa == page_pa) {
+            return s_phys_cache[i].va;
+        }
+    }
+    if (s_phys_fd < 0) {
+        s_phys_fd = open("/dev/mem", O_RDWR | O_SYNC);
+        if (s_phys_fd < 0) {
+            return NULL;
+        }
+    }
+    void *va = mmap(NULL, 4096u, PROT_READ | PROT_WRITE, MAP_SHARED, s_phys_fd, (off_t)page_pa);
+    if (va == MAP_FAILED) {
+        return NULL;
+    }
+    uint32_t slot = s_phys_fifo % ZVP_PHYS_CACHE_SLOTS;
+    s_phys_fifo++;
+    if (s_phys_cache[slot].used && s_phys_cache[slot].va) {
+        munmap(s_phys_cache[slot].va, 4096u);
+    }
+    s_phys_cache[slot].page_pa = page_pa;
+    s_phys_cache[slot].va = va;
+    s_phys_cache[slot].used = true;
+    return va;
+}
+
 static int phys_rw(uint32_t pa, void *rw_buf, size_t len, bool is_write)
 {
     if (len == 0u) {
@@ -85,11 +127,8 @@ static int phys_rw(uint32_t pa, void *rw_buf, size_t len, bool is_write)
     if (!rw_buf) {
         return -1;
     }
-    int fd = open("/dev/mem", O_RDWR | O_SYNC);
-    if (fd < 0) {
-        return -2;
-    }
 
+    pthread_mutex_lock(&s_phys_mu);
     size_t done = 0u;
     uint8_t *p = (uint8_t *)rw_buf;
     int rc = 0;
@@ -101,9 +140,9 @@ static int phys_rw(uint32_t pa, void *rw_buf, size_t len, bool is_write)
         if (chunk > (len - done)) {
             chunk = len - done;
         }
-        void *va = mmap(NULL, 4096u, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)page_pa);
-        if (va == MAP_FAILED) {
-            rc = -3;
+        void *va = phys_map_page_locked(page_pa);
+        if (!va) {
+            rc = (s_phys_fd < 0) ? -2 : -3;
             break;
         }
         volatile uint8_t *vptr = (volatile uint8_t *)va + page_off;
@@ -125,10 +164,9 @@ static int phys_rw(uint32_t pa, void *rw_buf, size_t len, bool is_write)
                 memcpy(p + done, (const void *)(uintptr_t)vptr, chunk);
             }
         }
-        munmap(va, 4096u);
         done += chunk;
     }
-    close(fd);
+    pthread_mutex_unlock(&s_phys_mu);
     return rc;
 }
 

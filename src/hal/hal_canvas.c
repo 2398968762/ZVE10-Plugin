@@ -193,6 +193,40 @@ static int resolve_libobj_symbols(zvp_native_bridge_t *br)
     return 0;
 }
 
+static bool ws_timing_plausible(uint32_t step, uint64_t interval_us)
+{
+    return step <= 3u && interval_us >= 14000ull && interval_us <= 70000ull;
+}
+
+static void init_ws_timing_snapshot(zvp_native_bridge_t *br, void *ws)
+{
+    uint32_t ws_step = *(const volatile uint32_t *)((const uint8_t *)ws + 0x480u);
+    uint64_t ws_interval_us = *(const volatile uint64_t *)((const uint8_t *)ws + 16u);
+    br->widget_system = ws;
+    br->ws_orig_step = ws_step;
+    br->ws_orig_interval_us = ws_interval_us;
+    if (ws_timing_plausible(ws_step, ws_interval_us)) {
+        br->ws_timing_valid = true;
+    }
+}
+
+bool zvp_bridge_read_ws_timing(const zvp_native_bridge_t *br,
+                               uint32_t *out_step,
+                               uint64_t *out_interval_us)
+{
+    if (!br || !br->widget_system) {
+        return false;
+    }
+    const uint8_t *ws = (const uint8_t *)br->widget_system;
+    if (out_step) {
+        *out_step = *(const volatile uint32_t *)(ws + 0x480u);
+    }
+    if (out_interval_us) {
+        *out_interval_us = *(const volatile uint64_t *)(ws + 16u);
+    }
+    return true;
+}
+
 int zvp_bridge_ensure_ticker(zvp_native_bridge_t *br)
 {
     if (!br) {
@@ -273,38 +307,65 @@ int zvp_bridge_ensure_ticker(zvp_native_bridge_t *br)
 
     br->ticker_widget = tk;
     br->ticker_ready = true;
-    {
-        uint32_t ws_step = *(const uint32_t *)((const uint8_t *)ws + 0x480u);
-        uint64_t ws_interval_us = *(const uint64_t *)((const uint8_t *)ws + 16u);
-        br->widget_system = ws;
-        br->ws_orig_step = ws_step;
-        br->ws_orig_interval_us = ws_interval_us;
-        if (ws_step >= 1u && ws_step <= 3u &&
-            ws_interval_us >= 20000ull && ws_interval_us <= 70000ull) {
-            br->ws_timing_valid = true;
-        }
-        zvp_logf("常驻 ticker 心跳挂载完成: tlid=0x%08x slot=%d orig=%p ws=%p step=%u interval_us=%llu valid=%d",
-                 (unsigned)tlid, slot, (void *)br->orig_on_animate,
-                 ws, (unsigned)ws_step, (unsigned long long)ws_interval_us,
-                 br->ws_timing_valid ? 1 : 0);
-    }
+    init_ws_timing_snapshot(br, ws);
+    zvp_logf("常驻 ticker 心跳挂载完成: tlid=0x%08x slot=%d orig=%p ws=%p step=%u interval_us=%llu valid=%d",
+             (unsigned)tlid, slot, (void *)br->orig_on_animate,
+             ws, (unsigned)br->ws_orig_step, (unsigned long long)br->ws_orig_interval_us,
+             br->ws_timing_valid ? 1 : 0);
     return 0;
 }
 
 void zvp_bridge_set_fast_cadence(zvp_native_bridge_t *br, bool fast)
 {
-    if (!br || !br->ws_timing_valid || !br->widget_system || br->ws_fast_active == fast) {
+    if (!br || !br->widget_system) {
         return;
     }
     uint8_t *ws = (uint8_t *)br->widget_system;
-    if (fast) {
-        *(volatile uint32_t *)(ws + 0x480u) = 0u;
-        *(volatile uint64_t *)(ws + 16u) = 16666ull;
-    } else {
-        *(volatile uint32_t *)(ws + 0x480u) = br->ws_orig_step;
-        *(volatile uint64_t *)(ws + 16u) = br->ws_orig_interval_us;
+    uint32_t cur_step = *(const volatile uint32_t *)(ws + 0x480u);
+    uint64_t cur_interval = *(const volatile uint64_t *)(ws + 16u);
+
+    /* 开机瞬间未命中合理范围时延迟采样，避免 ws_timing_valid 永久锁死 */
+    if (!br->ws_timing_valid) {
+        if (!ws_timing_plausible(cur_step, cur_interval)) {
+            return;
+        }
+        br->ws_orig_step = cur_step;
+        br->ws_orig_interval_us = cur_interval;
+        br->ws_timing_valid = true;
     }
-    br->ws_fast_active = fast;
+
+    if (fast) {
+        bool need_write = (cur_step != 0u) || (cur_interval < 15000ull || cur_interval > 17000ull);
+        if (!br->ws_fast_active) {
+            if (ws_timing_plausible(cur_step, cur_interval)) {
+                br->ws_orig_step = cur_step;
+                br->ws_orig_interval_us = cur_interval;
+            }
+            if (need_write) {
+                *(volatile uint32_t *)(ws + 0x480u) = 0u;
+                *(volatile uint64_t *)(ws + 16u) = 16666ull;
+            }
+            br->ws_fast_active = true;
+        } else if (need_write) {
+            /* 加速期间被原厂改回低帧率，立即拉回 60Hz 并记录漂移次数 */
+            if (ws_timing_plausible(cur_step, cur_interval)) {
+                br->ws_orig_step = cur_step;
+                br->ws_orig_interval_us = cur_interval;
+            }
+            *(volatile uint32_t *)(ws + 0x480u) = 0u;
+            *(volatile uint64_t *)(ws + 16u) = 16666ull;
+            br->ws_fast_reapply_cnt++;
+        }
+    } else {
+        if (br->ws_fast_active) {
+            *(volatile uint32_t *)(ws + 0x480u) = br->ws_orig_step;
+            *(volatile uint64_t *)(ws + 16u) = br->ws_orig_interval_us;
+            br->ws_fast_active = false;
+        } else if (ws_timing_plausible(cur_step, cur_interval)) {
+            br->ws_orig_step = cur_step;
+            br->ws_orig_interval_us = cur_interval;
+        }
+    }
 }
 
 void zvp_bridge_stop_ticker(zvp_native_bridge_t *br)
@@ -431,11 +492,91 @@ int zvp_bridge_ensure_canvas(zvp_native_bridge_t *br)
     return 0;
 }
 
+static uint16_t *s_shadow_rgba = NULL;
+static void *s_shadow_bmp = NULL;
+static int16_t s_shadow_pitch = 0;
+static bool s_shadow_valid = false;
+static void *s_overlay_vis_cw = NULL;
+static int s_overlay_vis_state = -1;
+static void *s_flush_locked_bmp = NULL;
+static void *s_flush_locked_bits = NULL;
+static void *s_cached_bmp_obj = NULL;
+static int16_t s_cached_pitch = (int16_t)(ZVP_SCREEN_WIDTH * 2);
+
+static int16_t detect_bmp_pitch_bytes(void *bmp_obj)
+{
+    if (!bmp_obj) {
+        return (int16_t)(ZVP_SCREEN_WIDTH * 2);
+    }
+    if (s_cached_bmp_obj != bmp_obj) {
+        int16_t detected_pitch = (int16_t)(ZVP_SCREEN_WIDTH * 2);
+        uintptr_t *bmp_vt = *(uintptr_t **)bmp_obj;
+        if (bmp_vt && bmp_vt[0x20u / sizeof(uintptr_t)]) {
+            typedef int (*fn_bmp_rowbytes_t)(void *bmp, int16_t *out_bytes);
+            fn_bmp_rowbytes_t fn_rb = (fn_bmp_rowbytes_t)bmp_vt[0x20u / sizeof(uintptr_t)];
+            int16_t rb = 0;
+            if (fn_rb(bmp_obj, &rb) == 0 && rb > 0) {
+                detected_pitch = rb;
+            }
+        }
+        s_cached_pitch = detected_pitch;
+        s_cached_bmp_obj = bmp_obj;
+    }
+    return s_cached_pitch;
+}
+
+bool zvp_bridge_is_overlay_visible(const zvp_native_bridge_t *br)
+{
+    if (!br || !br->canvas_ready || !br->canvas_widget) {
+        return false;
+    }
+    return (s_overlay_vis_cw == br->canvas_widget && s_overlay_vis_state == 1);
+}
+
+bool zvp_bridge_begin_flush(zvp_native_bridge_t *br)
+{
+    if (!br || !br->canvas_ready || !br->bmp_obj || !s_obj.grm_lock_bits) {
+        return false;
+    }
+    if (s_flush_locked_bmp == br->bmp_obj && s_flush_locked_bits != NULL) {
+        return true;
+    }
+    if (s_flush_locked_bmp && s_flush_locked_bits && s_obj.grm_unlock_bits) {
+        s_obj.grm_unlock_bits(s_flush_locked_bmp);
+    }
+    s_flush_locked_bmp = NULL;
+    s_flush_locked_bits = NULL;
+    (void)detect_bmp_pitch_bytes(br->bmp_obj);
+    void *bits = NULL;
+    if (s_obj.grm_lock_bits(br->bmp_obj, -1, &bits) != 0 || !bits) {
+        return false;
+    }
+    s_flush_locked_bmp = br->bmp_obj;
+    s_flush_locked_bits = bits;
+    return true;
+}
+
+void zvp_bridge_end_flush(zvp_native_bridge_t *br)
+{
+    (void)br;
+    if (s_flush_locked_bmp && s_flush_locked_bits && s_obj.grm_unlock_bits) {
+        s_obj.grm_unlock_bits(s_flush_locked_bmp);
+    }
+    s_flush_locked_bmp = NULL;
+    s_flush_locked_bits = NULL;
+}
+
 void zvp_bridge_set_overlay_visible(zvp_native_bridge_t *br, bool visible)
 {
     if (!br || !br->canvas_ready || !br->canvas_widget || !br->layer_obj) {
         return;
     }
+    int want = visible ? 1 : 0;
+    if (s_overlay_vis_cw == br->canvas_widget && s_overlay_vis_state == want) {
+        return;
+    }
+    s_overlay_vis_cw = br->canvas_widget;
+    s_overlay_vis_state = want;
     if (visible) {
         s_obj.cacheimg_set_size(br->canvas_widget,
                                 (float)ZVP_SCREEN_WIDTH,
@@ -461,6 +602,7 @@ void zvp_bridge_clear_canvas(zvp_native_bridge_t *br)
     if (!br || !br->canvas_ready || !br->bmp_obj) {
         return;
     }
+    zvp_bridge_end_flush(br);
     void *bits = NULL;
     if (s_obj.grm_lock_bits(br->bmp_obj, -1, &bits) != 0 || !bits) {
         return;
@@ -474,6 +616,19 @@ void zvp_bridge_clear_canvas(zvp_native_bridge_t *br)
     }
     memset(bits, 0, (size_t)row_px * (size_t)ZVP_SCREEN_HEIGHT * 2u);
     s_obj.grm_unlock_bits(br->bmp_obj);
+    if (row_px == ZVP_SCREEN_WIDTH) {
+        if (!s_shadow_rgba) {
+            s_shadow_rgba = (uint16_t *)malloc((size_t)ZVP_SCREEN_WIDTH * (size_t)ZVP_SCREEN_HEIGHT * 2u);
+        }
+        if (s_shadow_rgba) {
+            memset(s_shadow_rgba, 0, (size_t)ZVP_SCREEN_WIDTH * (size_t)ZVP_SCREEN_HEIGHT * 2u);
+            s_shadow_bmp = br->bmp_obj;
+            s_shadow_pitch = (int16_t)(row_px * 2u);
+            s_shadow_valid = true;
+        }
+    } else {
+        s_shadow_valid = false;
+    }
 }
 
 static inline uint16_t argb8888_to_rgba4444(uint32_t px)
@@ -482,6 +637,26 @@ static inline uint16_t argb8888_to_rgba4444(uint32_t px)
                       ((px >> 4)  & 0x0F00u) |
                       ( px        & 0x00F0u) |
                       ((px >> 28) & 0x000Fu));
+}
+
+static void write_rgba4444_span_fast(uint16_t *dst_ptr, const uint16_t *src_rgba, int32_t w)
+{
+    int32_t col = 0;
+    /* :uc 非缓存显存仅允许 4 字节对齐的 32-bit 写，奇起始地址先单像素对齐 */
+    if (col < w && (((uintptr_t)(dst_ptr + col) & 3u) != 0u)) {
+        *(volatile uint16_t *)(dst_ptr + col) = src_rgba[col];
+        col++;
+    }
+    volatile uint32_t *dst32 = (volatile uint32_t *)(dst_ptr + col);
+    int32_t pairs = (w - col) >> 1;
+    const uint16_t *sp = src_rgba + col;
+    for (int32_t i = 0; i < pairs; ++i) {
+        dst32[i] = (uint32_t)sp[i * 2] | ((uint32_t)sp[i * 2 + 1] << 16);
+    }
+    col += pairs * 2;
+    if (col < w) {
+        *(volatile uint16_t *)(dst_ptr + col) = src_rgba[col];
+    }
 }
 
 void zvp_bridge_blit_argb8888(zvp_native_bridge_t *br,
@@ -502,26 +677,13 @@ void zvp_bridge_blit_argb8888(zvp_native_bridge_t *br,
         return;
     }
 
-    static void *s_cached_bmp_obj = NULL;
-    static int16_t s_cached_pitch = (int16_t)(ZVP_SCREEN_WIDTH * 2);
-    if (s_cached_bmp_obj != br->bmp_obj) {
-        int16_t detected_pitch = (int16_t)(ZVP_SCREEN_WIDTH * 2);
-        uintptr_t *bmp_vt = *(uintptr_t **)br->bmp_obj;
-        if (bmp_vt && bmp_vt[0x20u / sizeof(uintptr_t)]) {
-            typedef int (*fn_bmp_rowbytes_t)(void *bmp, int16_t *out_bytes);
-            fn_bmp_rowbytes_t fn_rb = (fn_bmp_rowbytes_t)bmp_vt[0x20u / sizeof(uintptr_t)];
-            int16_t rb = 0;
-            if (fn_rb(br->bmp_obj, &rb) == 0 && rb > 0) {
-                detected_pitch = rb;
-            }
-        }
-        s_cached_pitch = detected_pitch;
-        s_cached_bmp_obj = br->bmp_obj;
+    int16_t pitch_bytes = detect_bmp_pitch_bytes(br->bmp_obj);
+    bool held_by_frame = (s_flush_locked_bmp == br->bmp_obj && s_flush_locked_bits != NULL);
+    void *bits = s_flush_locked_bits;
+    int lock_rc = 0;
+    if (!held_by_frame) {
+        lock_rc = s_obj.grm_lock_bits(br->bmp_obj, -1, &bits);
     }
-    int16_t pitch_bytes = s_cached_pitch;
-
-    void *bits = NULL;
-    int lock_rc = s_obj.grm_lock_bits(br->bmp_obj, -1, &bits);
     static uint32_t s_blit_logs = 0;
     /* 虚拟模式拨盘可见时不打印前几次 blit 诊断，避免拖慢拨轮首帧 */
     const zvp_runtime_t *blit_rt = zvp_runtime_get();
@@ -539,6 +701,7 @@ void zvp_bridge_blit_argb8888(zvp_native_bridge_t *br,
     int is32 = (pitch_bytes >= (int16_t)(ZVP_SCREEN_WIDTH * 4));
     int32_t w = x2 - x1 + 1;
     int32_t h = y2 - y1 + 1;
+    bool bulk_direct = ((int64_t)w * (int64_t)h) >= 65536;
     uint32_t non_zero = 0;
     bool count_nz = trace && s_blit_logs <= 2u;
 
@@ -563,47 +726,70 @@ void zvp_bridge_blit_argb8888(zvp_native_bridge_t *br,
                     dst_row32[ZVP_SCREEN_WIDTH - 1 - (x1 + col)] = px;
                 }
             }
-        } else if (!rot180) {
-            uint16_t *dst_ptr = (uint16_t *)dst_row_bytes + x1;
-            int32_t col = 0;
-            if (col < w && (((uintptr_t)dst_ptr & 3u) != 0u)) {
-                uint16_t c = argb8888_to_rgba4444(src_row[col++]);
-                if (count_nz && c != 0u) non_zero++;
-                *dst_ptr++ = c;
-            }
-            for (; col + 1 < w; col += 2) {
-                uint32_t s0 = src_row[col];
-                uint32_t s1 = src_row[col + 1];
-                if ((s0 | s1) == 0u) {
-                    *(uint32_t *)dst_ptr = 0u;
-                    dst_ptr += 2;
-                    continue;
-                }
-                uint32_t c0 = argb8888_to_rgba4444(s0);
-                uint32_t c1 = argb8888_to_rgba4444(s1);
-                if (count_nz) {
-                    if (c0 != 0u) non_zero++;
-                    if (c1 != 0u) non_zero++;
-                }
-                *(uint32_t *)dst_ptr = (c1 << 16) | c0;
-                dst_ptr += 2;
-            }
-            if (col < w) {
-                uint16_t c = argb8888_to_rgba4444(src_row[col]);
-                if (count_nz && c != 0u) non_zero++;
-                *dst_ptr = c;
-            }
         } else {
-            uint16_t *dst_row16 = (uint16_t *)dst_row_bytes;
-            for (int32_t col = 0; col < w; ++col) {
-                uint16_t rgba4444 = argb8888_to_rgba4444(src_row[col]);
-                if (count_nz && rgba4444 != 0u) non_zero++;
-                dst_row16[ZVP_SCREEN_WIDTH - 1 - (x1 + col)] = rgba4444;
+            uint16_t line_rgba[ZVP_SCREEN_WIDTH];
+            int32_t dst_x = rot180 ? (ZVP_SCREEN_WIDTH - 1 - x2) : x1;
+            if (!rot180) {
+                for (int32_t col = 0; col < w; ++col) {
+                    uint32_t px = src_row[col];
+                    uint16_t c = px ? argb8888_to_rgba4444(px) : 0u;
+                    line_rgba[col] = c;
+                    if (count_nz && c != 0u) non_zero++;
+                }
+            } else {
+                for (int32_t col = 0; col < w; ++col) {
+                    uint32_t px = src_row[col];
+                    uint16_t c = px ? argb8888_to_rgba4444(px) : 0u;
+                    line_rgba[w - 1 - col] = c;
+                    if (count_nz && c != 0u) non_zero++;
+                }
+            }
+            uint16_t *dst_ptr = (uint16_t *)dst_row_bytes + dst_x;
+            bool use_shadow = (s_shadow_valid && s_shadow_rgba &&
+                               s_shadow_bmp == br->bmp_obj &&
+                               s_shadow_pitch == pitch_bytes);
+            if (bulk_direct) {
+                /* 大块连续更新（如列表滚动/全页切换）跳过逐像素 span 差分，保持 shadow 同步并以 32-bit 成对写入 :uc */
+                if (use_shadow) {
+                    uint16_t *sh_ptr = s_shadow_rgba + (size_t)dst_y * ZVP_SCREEN_WIDTH + dst_x;
+                    memcpy(sh_ptr, line_rgba, (size_t)w * 2u);
+                }
+                write_rgba4444_span_fast(dst_ptr, line_rgba, w);
+            } else if (use_shadow) {
+                uint16_t *sh_ptr = s_shadow_rgba + (size_t)dst_y * ZVP_SCREEN_WIDTH + dst_x;
+                int32_t col = 0;
+                while (col < w) {
+                    while (col < w && line_rgba[col] == sh_ptr[col]) {
+                        col++;
+                    }
+                    if (col >= w) {
+                        break;
+                    }
+                    int32_t span_l = col;
+                    col++;
+                    while (col < w) {
+                        if (line_rgba[col] != sh_ptr[col]) {
+                            col++;
+                        } else if (col + 1 < w && line_rgba[col + 1] != sh_ptr[col + 1]) {
+                            /* 合并单像素相同间隙，减少 memcpy 调用次数 */
+                            col += 2;
+                        } else {
+                            break;
+                        }
+                    }
+                    int32_t span_cnt = col - span_l;
+                    memcpy(sh_ptr + span_l, line_rgba + span_l, (size_t)span_cnt * 2u);
+                    write_rgba4444_span_fast(dst_ptr + span_l, line_rgba + span_l, span_cnt);
+                }
+            } else {
+                write_rgba4444_span_fast(dst_ptr, line_rgba, w);
             }
         }
     }
 
-    s_obj.grm_unlock_bits(br->bmp_obj);
+    if (!held_by_frame) {
+        s_obj.grm_unlock_bits(br->bmp_obj);
+    }
     if (count_nz) {
         zvp_logf("blit #%u done: non_zero=%u is32=%d spr_set=%p spr_inv=%p",
                  (unsigned)s_blit_logs, (unsigned)non_zero, is32,
@@ -616,6 +802,7 @@ void zvp_bridge_commit_sprite(zvp_native_bridge_t *br)
     if (!br || !br->canvas_ready || !br->canvas_widget) {
         return;
     }
+    zvp_bridge_end_flush(br);
     void *sprite = (uint8_t *)br->canvas_widget + ZVP_CACHEIMG_OFF_SPRITE;
     if (br->gfx_img && s_obj.gfximg_set_dirty && s_obj.element_mark_dirty && s_obj.element_invalidate) {
         s_obj.gfximg_set_dirty(br->gfx_img);

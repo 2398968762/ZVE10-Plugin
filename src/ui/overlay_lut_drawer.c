@@ -84,12 +84,26 @@ typedef struct zvp_lut_drawer_ctx {
     bool              peeking;
     zvp_lut_param_t   fine_param;
 
+    /* 差量刷新缓存，避免重复标脏 */
+    int8_t            cache_top_expanded;
+    bool              ruler_cache_valid;
+    uint32_t          ruler_cache_sel;
+    zvp_lut_param_t   ruler_cache_param;
+    int               ruler_cache_cur;
+    int               ruler_cache_def;
+    bool              ruler_cache_mod;
+
     /* 刻度条拖动状态 */
     bool              drag_active;
     bool              drag_moved;
     int16_t           drag_start_x;
     int               drag_start_val;
     int               drag_px_per_step;
+    bool              drag_preview_pending;
+    int               drag_pending_val;
+    zvp_lut_param_t   drag_pending_param;
+    uint32_t          drag_pending_sel;
+    uint64_t          drag_last_commit_ms;
 } zvp_lut_drawer_ctx_t;
 
 static zvp_lut_drawer_ctx_t s_drw;
@@ -194,25 +208,47 @@ static int param_default_bound_val(const zvp_lut_ctx_t *lut, uint32_t sel, zvp_l
     }
 }
 
+static void format_param_val_text(zvp_lut_param_t p, int val, char *out, size_t cap)
+{
+    switch (p) {
+        case ZVP_LUT_PARAM_STRENGTH:
+            snprintf(out, cap, "%u", (unsigned)((val < 0) ? 0 : val) * 10u);
+            break;
+        case ZVP_LUT_PARAM_FADE:
+        case ZVP_LUT_PARAM_GRAIN:
+        case ZVP_LUT_PARAM_SOFT:
+            snprintf(out, cap, "%u", (unsigned)((val < 0) ? 0 : val));
+            break;
+        case ZVP_LUT_PARAM_CONTRAST:
+        case ZVP_LUT_PARAM_HIGHLIGHTS:
+        case ZVP_LUT_PARAM_SHADOWS:
+        case ZVP_LUT_PARAM_SATURATION:
+        case ZVP_LUT_PARAM_SHARPNESS:
+            if (val == 0) {
+                snprintf(out, cap, "0");
+            } else {
+                snprintf(out, cap, "%+d", val);
+            }
+            break;
+        default:
+            snprintf(out, cap, "0");
+            break;
+    }
+}
+
 static void format_param_dock_text(const zvp_lut_ctx_t *lut, uint32_t sel, zvp_lut_param_t p, char *out, size_t cap)
 {
     const zvp_lut_adjust_t *adj = &lut->adjust[sel];
     switch (p) {
-        case ZVP_LUT_PARAM_STRENGTH:   snprintf(out, cap, "%u", (unsigned)adj->strength10 * 10u); break;
-        case ZVP_LUT_PARAM_CONTRAST:   snprintf(out, cap, "%+d", (int)adj->contrast);   if (adj->contrast == 0) snprintf(out, cap, "0");   break;
-        case ZVP_LUT_PARAM_HIGHLIGHTS: snprintf(out, cap, "%+d", (int)adj->highlights); if (adj->highlights == 0) snprintf(out, cap, "0"); break;
-        case ZVP_LUT_PARAM_SHADOWS:    snprintf(out, cap, "%+d", (int)adj->shadows);    if (adj->shadows == 0) snprintf(out, cap, "0");    break;
-        case ZVP_LUT_PARAM_FADE:       snprintf(out, cap, "%u", (unsigned)adj->fade); break;
-        case ZVP_LUT_PARAM_SATURATION: snprintf(out, cap, "%+d", (int)adj->saturation); if (adj->saturation == 0) snprintf(out, cap, "0"); break;
-        case ZVP_LUT_PARAM_SHARPNESS:
-            if (lut->sharpness[sel] == 0) {
-                snprintf(out, cap, "0");
-            } else {
-                snprintf(out, cap, "%+d", (int)lut->sharpness[sel]);
-            }
-            break;
-        case ZVP_LUT_PARAM_GRAIN: snprintf(out, cap, "%u", (unsigned)lut->grain[sel]); break;
-        case ZVP_LUT_PARAM_SOFT:  snprintf(out, cap, "%u", (unsigned)lut->soft[sel]); break;
+        case ZVP_LUT_PARAM_STRENGTH:   format_param_val_text(p, (int)adj->strength10, out, cap); break;
+        case ZVP_LUT_PARAM_CONTRAST:   format_param_val_text(p, (int)adj->contrast, out, cap);   break;
+        case ZVP_LUT_PARAM_HIGHLIGHTS: format_param_val_text(p, (int)adj->highlights, out, cap); break;
+        case ZVP_LUT_PARAM_SHADOWS:    format_param_val_text(p, (int)adj->shadows, out, cap);    break;
+        case ZVP_LUT_PARAM_FADE:       format_param_val_text(p, (int)adj->fade, out, cap);       break;
+        case ZVP_LUT_PARAM_SATURATION: format_param_val_text(p, (int)adj->saturation, out, cap); break;
+        case ZVP_LUT_PARAM_SHARPNESS:  format_param_val_text(p, (int)lut->sharpness[sel], out, cap); break;
+        case ZVP_LUT_PARAM_GRAIN:      format_param_val_text(p, (int)lut->grain[sel], out, cap); break;
+        case ZVP_LUT_PARAM_SOFT:       format_param_val_text(p, (int)lut->soft[sel], out, cap);  break;
         default: snprintf(out, cap, "0"); break;
     }
 }
@@ -231,24 +267,14 @@ static void format_param_ruler_text(const zvp_lut_ctx_t *lut, uint32_t sel, zvp_
 
 static void set_item_selected(lv_obj_t *btn, lv_obj_t *ind, lv_obj_t *lbl, bool selected, lv_color_t active_col, lv_color_t idle_col)
 {
-    if (btn) {
-        if (selected) lv_obj_add_state(btn, LV_STATE_CHECKED);
-        else lv_obj_clear_state(btn, LV_STATE_CHECKED);
-    }
-    if (ind) {
-        if (selected) lv_obj_clear_flag(ind, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(ind, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (lbl) {
-        lv_obj_set_style_text_color(lbl, selected ? active_col : idle_col, 0);
-    }
+    zvp_ui_set_state_if_changed(btn, LV_STATE_CHECKED, selected);
+    zvp_ui_set_hidden_if_changed(ind, !selected);
+    zvp_ui_set_text_color_if_changed(lbl, selected ? active_col : idle_col);
 }
 
 static void set_obj_hidden(lv_obj_t *obj, bool hide)
 {
-    if (!obj) return;
-    if (hide) lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    zvp_ui_set_hidden_if_changed(obj, hide);
 }
 
 static lv_obj_t *make_amber_bar(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h)
@@ -304,21 +330,39 @@ static void update_ruler_visual(const zvp_runtime_t *rt)
     zvp_lut_param_t p = ((uint32_t)s_drw.fine_param < ZVP_DRW_FINE_COUNT)
                             ? s_drw.fine_param
                             : ZVP_LUT_PARAM_STRENGTH;
+    bool pending_match = (s_drw.drag_preview_pending &&
+                          s_drw.drag_pending_sel == sel &&
+                          s_drw.drag_pending_param == p &&
+                          p != ZVP_LUT_PARAM_SOFT);
     char vbuf[16];
-    format_param_ruler_text(&rt->lut, sel, p, vbuf, sizeof(vbuf));
+    if (pending_match) {
+        format_param_val_text(p, s_drw.drag_pending_val, vbuf, sizeof(vbuf));
+    } else {
+        format_param_ruler_text(&rt->lut, sel, p, vbuf, sizeof(vbuf));
+    }
     zvp_ui_set_label_if_changed(s_drw.lbl_ruler_name, k_param_names[p]);
     zvp_ui_set_label_if_changed(s_drw.lbl_ruler_val, vbuf);
 
-    bool modified = zvp_lut_slot_is_modified(&rt->lut, sel);
+    int cur = 0, lo = 0, hi = 1, zero_meta = 0;
+    bool bipolar = false;
+    bool has_bounds = (p != ZVP_LUT_PARAM_SOFT &&
+                       zvp_lut_get_param_bounds(&rt->lut, p, &cur, &lo, &hi, &zero_meta, &bipolar) == 0 &&
+                       hi > lo);
+    if (pending_match && has_bounds) {
+        cur = s_drw.drag_pending_val;
+    }
+    int def_val = param_default_bound_val(&rt->lut, sel, p);
+    bool modified = zvp_lut_slot_is_modified(&rt->lut, sel) || (pending_match && cur != def_val);
     lv_color_t rst_col = modified ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_DIS;
-    lv_obj_set_style_text_color(s_drw.lbl_group_rst_ico, rst_col, 0);
-    lv_obj_set_style_text_color(s_drw.lbl_group_rst_txt, rst_col, 0);
+    zvp_ui_set_text_color_if_changed(s_drw.lbl_group_rst_ico, rst_col);
+    zvp_ui_set_text_color_if_changed(s_drw.lbl_group_rst_txt, rst_col);
 
     bool is_soft = (p == ZVP_LUT_PARAM_SOFT);
     set_obj_hidden(s_drw.ruler_track, is_soft);
     set_obj_hidden(s_drw.soft_box, !is_soft);
 
     if (is_soft) {
+        s_drw.ruler_cache_valid = false;
         uint8_t sv = rt->lut.soft[sel];
         for (int i = 0; i < 3; i++) {
             bool on = ((int)sv == i);
@@ -329,12 +373,24 @@ static void update_ruler_visual(const zvp_runtime_t *rt)
         return;
     }
 
-    int cur = 0, lo = 0, hi = 1, zero_meta = 0;
-    bool bipolar = false;
-    if (zvp_lut_get_param_bounds(&rt->lut, p, &cur, &lo, &hi, &zero_meta, &bipolar) != 0 || hi <= lo) {
+    if (!has_bounds) {
         return;
     }
-    int def_val = param_default_bound_val(&rt->lut, sel, p);
+    if (s_drw.ruler_cache_valid &&
+        s_drw.ruler_cache_sel == sel &&
+        s_drw.ruler_cache_param == p &&
+        s_drw.ruler_cache_cur == cur &&
+        s_drw.ruler_cache_def == def_val &&
+        s_drw.ruler_cache_mod == modified) {
+        return;
+    }
+    s_drw.ruler_cache_valid = true;
+    s_drw.ruler_cache_sel = sel;
+    s_drw.ruler_cache_param = p;
+    s_drw.ruler_cache_cur = cur;
+    s_drw.ruler_cache_def = def_val;
+    s_drw.ruler_cache_mod = modified;
+
     int total_steps = hi - lo;
     int px_step = (total_steps <= 12) ? 22 : 15;
 
@@ -350,28 +406,28 @@ static void update_ruler_visual(const zvp_runtime_t *rt)
         int32_t tw = is_major ? 2 : 1;
         int32_t th = is_major ? 16 : 9;
         lv_obj_t *tk = s_drw.ruler_ticks[used++];
-        lv_obj_clear_flag(tk, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(tk, tx - (tw / 2), 20 - (th / 2));
-        lv_obj_set_size(tk, tw, th);
+        zvp_ui_set_hidden_if_changed(tk, false);
+        zvp_ui_set_pos_if_changed(tk, tx - (tw / 2), 20 - (th / 2));
+        zvp_ui_set_size_if_changed(tk, tw, th);
         if (is_def) {
-            lv_obj_set_style_bg_color(tk, ZVP_COLOR_FOCUS_AMBER, 0);
-            lv_obj_set_style_bg_opa(tk, LV_OPA_COVER, 0);
-            lv_obj_clear_flag(s_drw.ruler_def_dot, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_pos(s_drw.ruler_def_dot, tx - 2, 33);
+            zvp_ui_set_bg_color_if_changed(tk, ZVP_COLOR_FOCUS_AMBER);
+            zvp_ui_set_bg_opa_if_changed(tk, LV_OPA_COVER);
+            zvp_ui_set_hidden_if_changed(s_drw.ruler_def_dot, false);
+            zvp_ui_set_pos_if_changed(s_drw.ruler_def_dot, tx - 2, 33);
             def_dot_shown = true;
         } else if (is_major) {
-            lv_obj_set_style_bg_color(tk, ZVP_COLOR_WHITE, 0);
-            lv_obj_set_style_bg_opa(tk, 221, 0);
+            zvp_ui_set_bg_color_if_changed(tk, ZVP_COLOR_WHITE);
+            zvp_ui_set_bg_opa_if_changed(tk, 221);
         } else {
-            lv_obj_set_style_bg_color(tk, ZVP_COLOR_TEXT_SUB_B1, 0);
-            lv_obj_set_style_bg_opa(tk, 136, 0);
+            zvp_ui_set_bg_color_if_changed(tk, ZVP_COLOR_TEXT_SUB_B1);
+            zvp_ui_set_bg_opa_if_changed(tk, 136);
         }
     }
     while (used < ZVP_DRW_RULER_MAX_TICKS) {
-        lv_obj_add_flag(s_drw.ruler_ticks[used++], LV_OBJ_FLAG_HIDDEN);
+        zvp_ui_set_hidden_if_changed(s_drw.ruler_ticks[used++], true);
     }
     if (!def_dot_shown) {
-        lv_obj_add_flag(s_drw.ruler_def_dot, LV_OBJ_FLAG_HIDDEN);
+        zvp_ui_set_hidden_if_changed(s_drw.ruler_def_dot, true);
     }
 }
 
@@ -672,13 +728,46 @@ static void on_soft_seg_clicked(lv_event_t *e)
 static void apply_peeking_visibility(bool peeking)
 {
     s_drw.peeking = peeking;
-    set_obj_hidden(s_drw.backdrop, peeking);
     set_obj_hidden(s_drw.top_bar, peeking);
     set_obj_hidden(s_drw.left_panel, peeking);
     set_obj_hidden(s_drw.fine_dock, peeking);
     if (peeking) {
         set_obj_hidden(s_drw.btn_fav_float, true);
     }
+}
+
+enum {
+    ZVP_DRW_RULER_PREVIEW_THROTTLE_MS = 80u,
+};
+
+static bool flush_drag_pending_preview(zvp_runtime_t *rt, uint64_t now_ms, bool force)
+{
+    if (!rt || !s_drw.drag_preview_pending) {
+        return false;
+    }
+    if (!force && s_drw.drag_last_commit_ms != 0u && now_ms >= s_drw.drag_last_commit_ms &&
+        (now_ms - s_drw.drag_last_commit_ms) < ZVP_DRW_RULER_PREVIEW_THROTTLE_MS) {
+        return false;
+    }
+    bool committed = false;
+    uint32_t sel = s_drw.drag_pending_sel;
+    zvp_lut_param_t param = s_drw.drag_pending_param;
+    int target = s_drw.drag_pending_val;
+    s_drw.drag_preview_pending = false;
+
+    if (sel > 0u && sel < rt->lut.num_slots && rt->lut.active_sel == sel) {
+        int cur = 0, lo = 0, hi = 1, zero = 0;
+        bool bipolar = false;
+        if (zvp_lut_get_param_bounds(&rt->lut, param, &cur, &lo, &hi, &zero, &bipolar) == 0 &&
+            (cur != target || force)) {
+            (void)zvp_lut_set_param_value(&rt->lut, param, target);
+            rt->lut_cfg_dirty_ms = now_ms;
+            rt->lut.cfg_dirty = true;
+            s_drw.drag_last_commit_ms = now_ms;
+            committed = true;
+        }
+    }
+    return committed;
 }
 
 static void on_ruler_track_event(lv_event_t *e)
@@ -708,6 +797,7 @@ static void on_ruler_track_event(lv_event_t *e)
         int total_steps = hi - lo;
         s_drw.drag_active = true;
         s_drw.drag_moved = false;
+        s_drw.drag_preview_pending = false;
         s_drw.drag_start_x = local_x;
         s_drw.drag_start_val = cur;
         s_drw.drag_px_per_step = (total_steps <= 12) ? 22 : 15;
@@ -723,6 +813,7 @@ static void on_ruler_track_event(lv_event_t *e)
             }
         }
         if (s_drw.drag_moved) {
+            uint64_t now_ms = zvp_monotonic_ms();
             int diff = (int)s_drw.drag_start_x - (int)local_x; /* 物理滚轮：左滑增、右滑减 */
             int half = s_drw.drag_px_per_step / 2;
             int delta_steps = (diff >= 0) ? ((diff + half) / s_drw.drag_px_per_step)
@@ -733,11 +824,20 @@ static void on_ruler_track_event(lv_event_t *e)
                 int target = s_drw.drag_start_val + delta_steps;
                 if (target < lo) target = lo;
                 if (target > hi) target = hi;
-                if (target != cur) {
-                    (void)zvp_lut_set_param_value(&rt->lut, s_drw.fine_param, target);
-                    rt->lut_cfg_dirty_ms = zvp_monotonic_ms();
-                    rt->lut.cfg_dirty = true;
+                int shown_cur = (s_drw.drag_preview_pending &&
+                                 s_drw.drag_pending_sel == rt->lut.active_sel &&
+                                 s_drw.drag_pending_param == s_drw.fine_param)
+                                    ? s_drw.drag_pending_val
+                                    : cur;
+                if (target != shown_cur) {
+                    s_drw.drag_preview_pending = true;
+                    s_drw.drag_pending_val = target;
+                    s_drw.drag_pending_param = s_drw.fine_param;
+                    s_drw.drag_pending_sel = rt->lut.active_sel;
+                    (void)flush_drag_pending_preview(rt, now_ms, false);
                     update_ruler_visual(rt);
+                } else if (s_drw.drag_preview_pending) {
+                    (void)flush_drag_pending_preview(rt, now_ms, false);
                 }
             }
         }
@@ -748,6 +848,9 @@ static void on_ruler_track_event(lv_event_t *e)
         bool moved = s_drw.drag_moved;
         s_drw.drag_active = false;
         s_drw.drag_moved = false;
+        if (s_drw.drag_preview_pending) {
+            (void)flush_drag_pending_preview(rt, zvp_monotonic_ms(), true);
+        }
         if (s_drw.peeking) {
             apply_peeking_visibility(false);
             zvp_ui_overlay_lut_drawer_refresh(&rt->ui, rt);
@@ -764,6 +867,7 @@ void zvp_ui_overlay_lut_drawer_build(zvp_ui_t *ui, lv_obj_t *scr)
     memset(&s_drw, 0, sizeof(s_drw));
     s_drw.cat = ZVP_LUT_CAT_SONY;
     s_drw.last_brand_cat = ZVP_LUT_CAT_SONY;
+    s_drw.cache_top_expanded = -1;
 
     /* 0. 空白取景关闭遮罩层 (放在最底层，点击空白关抽屉且防 AF 穿透) */
     s_drw.backdrop = lv_obj_create(scr);
@@ -1117,12 +1221,17 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
                           : 1u;
     uint32_t cur_sel = (rt->lut.active_sel < nslots) ? rt->lut.active_sel : 0u;
 
-    /* 1. 顶栏更新 (收起 108x56 单键 btn_top_cat / 展开 640x56 九键) */
-    lv_obj_set_size(s_drw.top_bar, s_drw.top_expanded ? 640 : 108, 56);
-    lv_obj_set_style_border_side(s_drw.top_bar,
-                                 s_drw.top_expanded ? LV_BORDER_SIDE_BOTTOM
-                                                    : (LV_BORDER_SIDE_BOTTOM | LV_BORDER_SIDE_RIGHT),
-                                 0);
+    /* 1. 顶栏更新 (收起 108x56 单键 btn_top_cat / 展开 640x56 九键，仅变更时刷新布局) */
+    int8_t exp_flag = s_drw.top_expanded ? 1 : 0;
+    if (s_drw.cache_top_expanded != exp_flag) {
+        s_drw.cache_top_expanded = exp_flag;
+        zvp_ui_set_size_if_changed(s_drw.top_bar, s_drw.top_expanded ? 640 : 108, 56);
+        lv_obj_set_style_border_side(s_drw.top_bar,
+                                     s_drw.top_expanded ? LV_BORDER_SIDE_BOTTOM
+                                                        : (LV_BORDER_SIDE_BOTTOM | LV_BORDER_SIDE_RIGHT),
+                                     0);
+        lv_obj_update_layout(s_drw.top_bar);
+    }
 
     bool fav_sel = (!s_drw.sd_mode && s_drw.cat == ZVP_LUT_CAT_FAV);
     bool brand_or_sd = s_drw.sd_mode || (cur_sel > 0u && !fav_sel);
@@ -1167,7 +1276,6 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
                           cat_active, fav_sel ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_WHITE,
                           ZVP_COLOR_TEXT_SUB_B1);
     }
-    lv_obj_update_layout(s_drw.top_bar);
 
     /* 2. 左侧列表与左底 [⊘ 原厂] */
     if (s_drw.sd_mode) {
@@ -1176,10 +1284,10 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
             lv_obj_t *row = s_drw.row_btns[r];
             if (!row) continue;
             if (r >= sd_vis) {
-                lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+                set_obj_hidden(row, true);
                 continue;
             }
-            lv_obj_clear_flag(row, LV_OBJ_FLAG_HIDDEN);
+            set_obj_hidden(row, false);
             char row_buf[80], badge_buf[16];
             bool is_cur = false;
             if (!s_drw.sd_has_card_files && r == 0u) {
@@ -1203,8 +1311,8 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
             zvp_ui_set_label_if_changed(s_drw.row_names[r], row_buf);
             zvp_ui_set_label_if_changed(s_drw.row_badges[r], badge_buf);
             set_obj_hidden(s_drw.row_badges[r], false);
-            lv_obj_add_flag(s_drw.row_favs[r], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(s_drw.row_mod_dots[r], LV_OBJ_FLAG_HIDDEN);
+            set_obj_hidden(s_drw.row_favs[r], true);
+            set_obj_hidden(s_drw.row_mod_dots[r], true);
             set_item_selected(row, s_drw.row_inds[r], s_drw.row_names[r],
                               is_cur, ZVP_COLOR_WHITE, ZVP_COLOR_TEXT_SUB_B1);
         }
@@ -1214,17 +1322,17 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
             lv_obj_t *row = s_drw.row_btns[r];
             if (!row) continue;
             if (r >= s_drw.visible_count) {
-                lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+                set_obj_hidden(row, true);
                 continue;
             }
-            lv_obj_clear_flag(row, LV_OBJ_FLAG_HIDDEN);
+            set_obj_hidden(row, false);
             uint32_t slot = s_drw.row_slots[r];
             if (slot == 0xFFu) {
                 zvp_ui_set_label_if_changed(s_drw.row_names[r], ZVP_TR("暂无收藏", "No Favs", "Trống"));
                 zvp_ui_set_label_if_changed(s_drw.row_badges[r], "");
                 set_obj_hidden(s_drw.row_badges[r], true);
-                lv_obj_add_flag(s_drw.row_favs[r], LV_OBJ_FLAG_HIDDEN);
-                lv_obj_add_flag(s_drw.row_mod_dots[r], LV_OBJ_FLAG_HIDDEN);
+                set_obj_hidden(s_drw.row_favs[r], true);
+                set_obj_hidden(s_drw.row_mod_dots[r], true);
                 set_item_selected(row, s_drw.row_inds[r], s_drw.row_names[r],
                                   false, ZVP_COLOR_WHITE, ZVP_COLOR_TEXT_SUB_B1);
                 continue;
@@ -1239,14 +1347,17 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
             bool is_active = (slot > 0u && slot == cur_sel);
             bool is_fav = zvp_lut_is_favorite(&rt->lut, slot);
             bool is_mod = zvp_lut_slot_is_modified(&rt->lut, slot);
-            lv_obj_set_width(s_drw.row_names[r], is_fav ? 76 : 92);
+            int32_t nw = is_fav ? 76 : 92;
+            if (lv_obj_get_style_width(s_drw.row_names[r], 0) != nw) {
+                lv_obj_set_width(s_drw.row_names[r], nw);
+            }
             lv_label_long_mode_t wm = (is_active || ui->focused_obj == row) ? LV_LABEL_LONG_SCROLL : LV_LABEL_LONG_CLIP;
             if (lv_label_get_long_mode(s_drw.row_names[r]) != wm) {
                 lv_label_set_long_mode(s_drw.row_names[r], wm);
             }
             set_obj_hidden(s_drw.row_favs[r], !is_fav);
-            lv_obj_set_style_text_color(s_drw.row_favs[r],
-                                        is_active ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB_B1, 0);
+            zvp_ui_set_text_color_if_changed(s_drw.row_favs[r],
+                                             is_active ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB_B1);
             zvp_ui_set_label_if_changed(s_drw.row_badges[r], "");
             set_obj_hidden(s_drw.row_badges[r], true);
             set_obj_hidden(s_drw.row_mod_dots[r], !is_mod);
@@ -1278,8 +1389,8 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
     bool off_sel = (!s_drw.sd_mode && cur_sel == 0u);
     set_item_selected(s_drw.btn_off, s_drw.ind_off, s_drw.lbl_off_txt,
                       off_sel, ZVP_COLOR_WHITE, ZVP_COLOR_TEXT_SUB_B1);
-    lv_obj_set_style_text_color(s_drw.lbl_off_ico,
-                                off_sel ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB_B1, 0);
+    zvp_ui_set_text_color_if_changed(s_drw.lbl_off_ico,
+                                     off_sel ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB_B1);
 
     /* 3. [★ 收藏] 浮键与微调底栏/刻度条互斥刷新 */
     bool show_fine = (!s_drw.sd_mode && cur_sel > 0u);
@@ -1291,8 +1402,8 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
                                     is_fav ? ZVP_TR("已藏", "Saved", "Đã lưu")
                                            : ZVP_TR("收藏", "Fav", "Lưu"));
         lv_color_t fc = is_fav ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB_B1;
-        lv_obj_set_style_text_color(s_drw.lbl_fav_ico, fc, 0);
-        lv_obj_set_style_text_color(s_drw.lbl_fav_txt, fc, 0);
+        zvp_ui_set_text_color_if_changed(s_drw.lbl_fav_ico, fc);
+        zvp_ui_set_text_color_if_changed(s_drw.lbl_fav_txt, fc);
     }
 
     set_obj_hidden(s_drw.fine_dock, !show_fine || s_drw.peeking);
@@ -1308,8 +1419,8 @@ void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt)
             set_item_selected(s_drw.fine_btns[i], s_drw.fine_inds[i], s_drw.fine_vals[i],
                               sel_i, ZVP_COLOR_WHITE, ZVP_COLOR_TEXT_SUB_B1);
             if (s_drw.fine_icos[i]) {
-                lv_obj_set_style_text_color(s_drw.fine_icos[i],
-                                            sel_i ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB_B1, 0);
+                zvp_ui_set_text_color_if_changed(s_drw.fine_icos[i],
+                                                 sel_i ? ZVP_COLOR_WHITE : ZVP_COLOR_TEXT_SUB_B1);
             }
 
             int cur_v = 0, lo = 0, hi = 0, zero = 0;
@@ -1329,10 +1440,14 @@ void zvp_ui_overlay_lut_drawer_sync(zvp_ui_t *ui, zvp_runtime_t *rt, bool open)
     if (!ui || !rt || !s_drw.top_bar) return;
 
     if (!open) {
+        if (s_drw.drag_preview_pending) {
+            (void)flush_drag_pending_preview(rt, zvp_monotonic_ms(), true);
+        }
         s_drw.top_expanded = false;
         s_drw.ruler_open = false;
         s_drw.peeking = false;
         s_drw.drag_active = false;
+        s_drw.drag_preview_pending = false;
         zvp_input_set_lut_ruler_active(&rt->input, false);
         set_obj_hidden(s_drw.backdrop, true);
         set_obj_hidden(s_drw.top_bar, true);
@@ -1346,7 +1461,7 @@ void zvp_ui_overlay_lut_drawer_sync(zvp_ui_t *ui, zvp_runtime_t *rt, bool open)
     bool show_fine = (!s_drw.sd_mode && rt->lut.active_sel > 0u && rt->lut.active_sel < rt->lut.num_slots);
     zvp_input_set_lut_ruler_active(&rt->input, show_fine && s_drw.ruler_open);
 
-    set_obj_hidden(s_drw.backdrop, s_drw.peeking);
+    set_obj_hidden(s_drw.backdrop, false);
     set_obj_hidden(s_drw.top_bar, s_drw.peeking);
     set_obj_hidden(s_drw.left_panel, s_drw.peeking);
     zvp_ui_overlay_lut_drawer_refresh(ui, rt);
@@ -1579,6 +1694,14 @@ bool zvp_ui_overlay_lut_drawer_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t 
     return true;
 }
 
+void zvp_ui_overlay_lut_drawer_tick(zvp_runtime_t *rt, uint64_t now_ms)
+{
+    if (!rt || !rt->input.lut_drawer_open || !s_drw.drag_preview_pending) {
+        return;
+    }
+    (void)flush_drag_pending_preview(rt, now_ms, false);
+}
+
 void zvp_ui_overlay_lut_drawer_reset_state(void)
 {
     s_drw.sd_mode = false;
@@ -1586,6 +1709,10 @@ void zvp_ui_overlay_lut_drawer_reset_state(void)
     s_drw.ruler_open = false;
     s_drw.peeking = false;
     s_drw.drag_active = false;
+    s_drw.drag_preview_pending = false;
+    s_drw.drag_last_commit_ms = 0u;
+    s_drw.cache_top_expanded = -1;
+    s_drw.ruler_cache_valid = false;
     s_drw.cat = ZVP_LUT_CAT_SONY;
     s_drw.last_brand_cat = ZVP_LUT_CAT_SONY;
     s_drw.fine_param = ZVP_LUT_PARAM_STRENGTH;

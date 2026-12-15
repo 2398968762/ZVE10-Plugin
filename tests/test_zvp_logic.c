@@ -2228,6 +2228,18 @@ static void test_color_cal_source_templates(void)
     assert(src9_ch0[1] == 77u);
     assert(src0_mtx[0] == 512u && src0_mtx[4] == 512u && src0_mtx[8] == 512u);
 
+    /* 高频预览步进（延迟同步源模板）：先只写 Slot0，80ms settle tick 后自动补齐源模板 */
+    assert(zvp_color_cal_toggle_compare(&ctx, 1650u) == 0); /* 退出对比恢复开启 */
+    assert(zvp_color_cal_step_param_ex(&ctx, ZVP_CAL_PARAM_TEMP, -4, false, 1700u) == 0);
+    assert(ctx.src_sync_pending);
+    assert(zvp_color_cal_needs_fast_tick(&ctx));
+    zvp_color_cal_tick(&ctx, 1720u); /* 未到 80ms，仍挂起 */
+    assert(ctx.src_sync_pending);
+    zvp_color_cal_tick(&ctx, 1790u); /* 到期自动补写 15 对源模板 */
+    assert(!ctx.src_sync_pending);
+    assert(ctx.src_patched);
+    assert(zvp_cal_pow(0.42, 1.0) == 0.42);
+
     assert(zvp_color_cal_shutdown_reset(&ctx, true) == 0);
     assert(!ctx.src_patched && !ctx.enabled);
 }
@@ -2537,6 +2549,124 @@ static void test_color_cal_sunny_persistence(void)
     assert(g_mock_sync_hw_backup_calls == 1u);
     assert(!ctx_async.hw_bright_sync_pending);
     assert(!zvp_color_cal_needs_fast_tick(&ctx_async));
+}
+
+static void test_color_cal_boot_reapply(void)
+{
+    memset(g_mock_src_dram, 0xAA, sizeof(g_mock_src_dram));
+    g_mock_cal_cfg_exists = false;
+    g_mock_cal_cfg_len = 0u;
+    g_mock_hw_bright = ZVP_CAL_BRIGHT_0;
+    g_mock_hw_bright_ready = true;
+    g_mock_src_sel_idx = 6u;
+    g_mock_src_dirty_flag = 0u;
+
+    init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);
+    for (uint32_t i = 0u; i < ZVP_CAL_VPH_SRC_COUNT; i++) {
+        init_mock_src_slot(k_test_src_pairs[i].mtx_pa, k_test_src_pairs[i].lut_pa, 512u, 96u);
+    }
+
+    zvp_color_cal_platform_ops_t ops = {
+        .phys_read         = mock_src_phys_read_with_sel,
+        .phys_write        = mock_src_phys_write,
+        .read_file         = mock_cal_read_file,
+        .atomic_write_file = mock_cal_write_file,
+        .remove_file       = mock_cal_remove_file,
+        .get_bright_level  = mock_get_bright_level_gated,
+        .set_bright_level  = mock_set_bright_level,
+    };
+
+    /* 先生成一份 en=1, TEMP=+12, GAMMA=+6 的持久化 cal.cfg */
+    zvp_color_cal_ctx_t setup;
+    zvp_color_cal_init(&setup, &ops);
+    assert(zvp_color_cal_boot_activate(&setup) == 0);
+    assert(zvp_color_cal_step_param(&setup, ZVP_CAL_PARAM_TEMP, 12, 500u) == 0);
+    assert(zvp_color_cal_step_param(&setup, ZVP_CAL_PARAM_GAMMA, 6, 510u) == 0);
+    assert(zvp_color_cal_flush_cfg(&setup) == 0);
+    uint16_t expect_mtx[9];
+    memcpy(expect_mtx, g_mock_src_dram + (ZVP_CAL_VPH_PA_SLOT0_MTX + 0x2au - MOCK_VPH_SRC_BASE_PA), sizeof(expect_mtx));
+    assert(expect_mtx[0] != 512u);
+
+    /* 1. 模拟冷启动重启：恢复 DRAM 为出厂单位阵后执行 boot_activate */
+    init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);
+    for (uint32_t i = 0u; i < ZVP_CAL_VPH_SRC_COUNT; i++) {
+        init_mock_src_slot(k_test_src_pairs[i].mtx_pa, k_test_src_pairs[i].lut_pa, 512u, 96u);
+    }
+    zvp_color_cal_ctx_t ctx;
+    zvp_color_cal_init(&ctx, &ops);
+    assert(zvp_color_cal_boot_activate(&ctx) == 0);
+    assert(ctx.enabled && ctx.boot_reapply_stage == 1u && ctx.boot_reapply_due_ms == 0u);
+    assert(!zvp_color_cal_needs_fast_tick(&ctx)); /* 不拉高 fast tick */
+
+    /* 锚定首跳 t=100 -> settle=180, stage1=1300 */
+    zvp_color_cal_tick(&ctx, 100u);
+    assert(ctx.boot_reapply_stage == 1u && ctx.boot_reapply_due_ms == 1300u);
+    g_mock_src_dirty_flag = 0u;
+    zvp_color_cal_tick(&ctx, 180u); /* 消耗既有 80ms settle 补刷 */
+    assert(!ctx.settle_pending && g_mock_src_dirty_flag == 1u);
+    g_mock_src_dirty_flag = 0u;
+    zvp_color_cal_tick(&ctx, 1299u);
+    assert(g_mock_src_dirty_flag == 0u && ctx.boot_reapply_stage == 1u);
+
+    /* Stage 1 (+1.2s): 模拟 Slot0 DRAM 未被改写但早期 DIRTY_FLAG 被硬件吞掉 */
+    zvp_color_cal_tick(&ctx, 1300u);
+    assert(g_mock_src_dirty_flag == 1u);
+    assert(ctx.reapply_count == 0u); /* Slot0 DRAM 一致时不误递增 reapply_count */
+    assert(ctx.boot_reapply_stage == 2u && ctx.boot_reapply_due_ms == 3100u);
+
+    /* Stage 2 (+3.0s): 模拟原厂 VPH 初始化把 Slot0 与 src#0 覆盖回 512 单位阵 */
+    init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);
+    init_mock_src_slot(k_test_src_pairs[0].mtx_pa, k_test_src_pairs[0].lut_pa, 512u, 96u);
+    g_mock_src_dirty_flag = 0u;
+    zvp_color_cal_tick(&ctx, 3100u);
+    uint16_t cur_slot0[9], cur_src0[9];
+    memcpy(cur_slot0, g_mock_src_dram + (ZVP_CAL_VPH_PA_SLOT0_MTX + 0x2au - MOCK_VPH_SRC_BASE_PA), sizeof(cur_slot0));
+    memcpy(cur_src0, g_mock_src_dram + (k_test_src_pairs[0].mtx_pa + 0x2au - MOCK_VPH_SRC_BASE_PA), sizeof(cur_src0));
+    assert(memcmp(cur_slot0, expect_mtx, sizeof(expect_mtx)) == 0);
+    assert(memcmp(cur_src0, expect_mtx, sizeof(expect_mtx)) == 0);
+    assert(g_mock_src_dirty_flag == 1u);
+    assert(ctx.reapply_count == 1u);
+    assert(ctx.boot_reapply_stage == 3u && ctx.boot_reapply_due_ms == 6100u);
+
+    /* Stage 3 (+6.0s): 最后一次强触发并彻底收工归零 */
+    g_mock_src_dirty_flag = 0u;
+    zvp_color_cal_tick(&ctx, 6100u);
+    assert(g_mock_src_dirty_flag == 1u);
+    assert(ctx.boot_reapply_stage == 0u && ctx.boot_reapply_due_ms == 0u);
+    assert(ctx.reapply_count == 1u);
+
+    /* 6s 结束后彻底恢复 0 轮询与 0 触发 */
+    uint32_t reads_done = g_mock_src_read_calls;
+    g_mock_src_dirty_flag = 0u;
+    for (uint32_t i = 0u; i < 30u; i++) {
+        zvp_color_cal_tick(&ctx, 6200u + i * 200u);
+    }
+    assert(g_mock_src_read_calls == reads_done);
+    assert(g_mock_src_dirty_flag == 0u);
+
+    /* 2. 用户在冷启动窗口内手动关闭校色：立即取消剩余阶段，后续不再重开或刷写 */
+    init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);
+    zvp_color_cal_ctx_t ctx_cancel;
+    zvp_color_cal_init(&ctx_cancel, &ops);
+    assert(zvp_color_cal_boot_activate(&ctx_cancel) == 0);
+    assert(ctx_cancel.boot_reapply_stage == 1u);
+    zvp_color_cal_tick(&ctx_cancel, 100u);
+    assert(zvp_color_cal_set_enabled(&ctx_cancel, false, false, 200u) == 0);
+    assert(!ctx_cancel.enabled && ctx_cancel.boot_reapply_stage == 0u);
+    zvp_color_cal_tick(&ctx_cancel, 300u); /* 消耗关闭操作自身的 80ms settle */
+    assert(!ctx_cancel.settle_pending);
+    g_mock_src_dirty_flag = 0u;
+    zvp_color_cal_tick(&ctx_cancel, 2000u);
+    zvp_color_cal_tick(&ctx_cancel, 6000u);
+    assert(!ctx_cancel.enabled && g_mock_src_dirty_flag == 0u);
+
+    /* 3. 用户微调参数同样立即取消剩余冷启动补刷 */
+    zvp_color_cal_ctx_t ctx_step;
+    zvp_color_cal_init(&ctx_step, &ops);
+    assert(zvp_color_cal_boot_activate(&ctx_step) == 0);
+    assert(ctx_step.boot_reapply_stage == 1u);
+    assert(zvp_color_cal_step_param(&ctx_step, ZVP_CAL_PARAM_SAT, -5, 300u) == 0);
+    assert(ctx_step.boot_reapply_stage == 0u);
 }
 
 static void put_u16_le_test(uint8_t *p, uint16_t v)
@@ -7965,6 +8095,7 @@ int main(void)
     test_color_cal_source_templates();
     test_color_cal_multi_brightness();
     test_color_cal_sunny_persistence();
+    test_color_cal_boot_reapply();
     test_color_cal_monitor_lut_slog();
     test_shutter_burst_exposure_logic();
     test_palette_and_multi_float_touch();

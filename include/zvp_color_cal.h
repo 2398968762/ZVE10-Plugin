@@ -190,12 +190,15 @@ typedef struct zvp_color_cal_ctx {
     /* av-cam.bin .data 段 16 对活跃源模板备份与固化状态 */
     bool                 src_probed;
     bool                 src_patched;
+    bool                 src_sync_pending;
     uint8_t              src_active_count;
     uint8_t              src_active[ZVP_CAL_VPH_SRC_COUNT];
     zvp_cal_hw_payload_t src_factory[ZVP_CAL_VPH_SRC_COUNT];
     zvp_cal_hw_payload_t src_applied[ZVP_CAL_VPH_SRC_COUNT];
 
     uint32_t reapply_count;
+    uint8_t  boot_reapply_stage;    /* 0=未安排/已完成, 1..3=冷启动多阶段补刷待执行阶段 */
+    uint64_t boot_reapply_due_ms;   /* 下次冷启动补刷触发时间 */
     int      last_apply_rc;
     char     last_msg[96];
     zvp_color_cal_platform_ops_t ops;
@@ -232,6 +235,8 @@ int  zvp_color_cal_select_bright(zvp_color_cal_ctx_t *ctx, uint8_t level, bool s
 int  zvp_color_cal_step_bright(zvp_color_cal_ctx_t *ctx, int delta, bool persist_cfg, uint64_t now_ms);
 bool zvp_color_cal_sync_external_bright(zvp_color_cal_ctx_t *ctx, uint64_t now_ms);
 int  zvp_color_cal_step_param(zvp_color_cal_ctx_t *ctx, zvp_cal_param_t param, int delta, uint64_t now_ms);
+int  zvp_color_cal_step_param_ex(zvp_color_cal_ctx_t *ctx, zvp_cal_param_t param, int delta, bool sync_sources, uint64_t now_ms);
+void zvp_color_cal_flush_sources(zvp_color_cal_ctx_t *ctx);
 int  zvp_color_cal_reset_params(zvp_color_cal_ctx_t *ctx, bool persist_cfg, uint64_t now_ms);
 int  zvp_color_cal_verify_once(zvp_color_cal_ctx_t *ctx);
 bool zvp_color_cal_needs_fast_tick(const zvp_color_cal_ctx_t *ctx);
