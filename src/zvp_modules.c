@@ -552,14 +552,24 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
 #endif
     process_lut_resume_and_watchdog(rt, now_ms);
 
+    /* 虚拟模式拨盘转动/吸附动画期间推迟落盘，避免闪存写入拉低拨轮帧率 */
+    const zvp_mode_dial_t *dial = &rt->mode_dial.dial;
+    bool dial_moving = dial->moving || zvp_mode_dial_wheel_animating(dial, now_ms) ||
+                       (rt->input.mode_dial_visible && dial->snapping &&
+                        now_ms >= dial->animated_at_ms &&
+                        now_ms - dial->animated_at_ms < dial->animation_ms) ||
+                       (rt->input.mode_dial_visible && !dial->wheel && dial->pp_strip &&
+                        now_ms >= dial->pp_animated_at_ms &&
+                        now_ms - dial->pp_animated_at_ms < ZVP_DIAL_WHEEL_STEP_MS);
+
     if (!zvp_runtime_is_power_quiescing()) {
-        if (rt->lut.cfg_dirty && !rt->lut.fine_editing &&
+        if (!dial_moving && rt->lut.cfg_dirty && !rt->lut.fine_editing &&
             rt->lut_cfg_dirty_ms != 0u && now_ms >= rt->lut_cfg_dirty_ms &&
             (now_ms - rt->lut_cfg_dirty_ms) >= 600u) {
             rt->lut_cfg_dirty_ms = 0u;
             (void)zvp_lut_flush_pending_cfg(&rt->lut);
         }
-        if (rt->pal_prefs_dirty_ms != 0u && !rt->palette.dragging &&
+        if (!dial_moving && rt->pal_prefs_dirty_ms != 0u && !rt->palette.dragging &&
             now_ms >= rt->pal_prefs_dirty_ms &&
             (now_ms - rt->pal_prefs_dirty_ms) >= 600u) {
             rt->pal_prefs_dirty_ms = 0u;
@@ -721,7 +731,9 @@ static bool mod_input_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 {
     (void)now_ms;
     return zvp_input_has_active_overlay(&rt->input) ||
-           rt->input.c1_is_down || rt->input.fn_is_down || rt->input.del_is_down;
+           rt->input.c1_is_down || rt->input.fn_is_down || rt->input.del_is_down ||
+           zvp_input_center_pending(&rt->input) ||
+           rt->input.mode_dial_w.down || rt->input.mode_dial_t.down;
 }
 
 static int mod_input_reset_factory(zvp_runtime_t *rt)
@@ -733,6 +745,10 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_auto_flip(&rt->input, true);
     zvp_input_set_edge_swipe_enabled(&rt->input, true);
     zvp_input_set_fn_long_enabled(&rt->input, true);
+    /* 虚拟模式拨盘：恢复默认（W 逆时针 / T 顺时针、中央键长按交还原厂） */
+    rt->input.dial_reverse = false;
+    rt->input.dial_center_enabled = false;
+    zvp_input_set_center_ready(&rt->input, false);
     rt->native_menu_touch_enabled = false;
     zvp_menu_touch_uninstall();
     rt->pb_focus_enabled = true;

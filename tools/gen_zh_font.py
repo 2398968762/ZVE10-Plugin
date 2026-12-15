@@ -141,21 +141,33 @@ def render_font_c(font_path: str, px_size: int, sym_name: str, out_path: str, cp
             )
         f.write("};\n\n")
 
-        f.write("static const uint16_t unicode_list_extra[] = {\n")
+        ascii_start = ascii_cps[0]
+        ascii_span = ascii_cps[-1] - ascii_start + 1
+        sparse_ascii = ascii_span != len(ascii_cps)
+        if sparse_ascii:
+            ascii_offsets = ", ".join(f"0x{cp - ascii_start:04x}" for cp in ascii_cps)
+            f.write(f"static const uint16_t unicode_list_ascii[] = {{{ascii_offsets}}};\n\n")
+
         base_extra = extra_cps[0] if extra_cps else 0x80
-        for i in range(0, len(extra_cps), 12):
-            chunk = ", ".join(f"0x{cp - base_extra:04x}" for cp in extra_cps[i:i + 12])
-            f.write(f"    {chunk},\n")
-        f.write("};\n\n")
+        if extra_cps:
+            f.write("static const uint16_t unicode_list_extra[] = {\n")
+            for i in range(0, len(extra_cps), 12):
+                chunk = ", ".join(f"0x{cp - base_extra:04x}" for cp in extra_cps[i:i + 12])
+                f.write(f"    {chunk},\n")
+            f.write("};\n\n")
 
         range_len_extra = (extra_cps[-1] - base_extra + 1) if extra_cps else 1
         glyph_id_extra_start = 1 + len(ascii_cps)
 
         f.write("static const lv_font_fmt_txt_cmap_t cmaps[] = {\n")
         f.write("    {\n")
-        f.write(f"        .range_start = {ascii_cps[0]}, .range_length = {len(ascii_cps)}, .glyph_id_start = 1,\n")
-        f.write("        .unicode_list = NULL, .glyph_id_ofs_list = NULL, .list_length = 0,\n")
-        f.write("        .type = LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY\n")
+        f.write(f"        .range_start = {ascii_start}, .range_length = {ascii_span}, .glyph_id_start = 1,\n")
+        if sparse_ascii:
+            f.write("        .unicode_list = unicode_list_ascii, .glyph_id_ofs_list = NULL,\n")
+            f.write(f"        .list_length = {len(ascii_cps)}, .type = LV_FONT_FMT_TXT_CMAP_SPARSE_TINY\n")
+        else:
+            f.write("        .unicode_list = NULL, .glyph_id_ofs_list = NULL, .list_length = 0,\n")
+            f.write("        .type = LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY\n")
         f.write("    },\n")
         if extra_cps:
             f.write("    {\n")

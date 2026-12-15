@@ -1,5 +1,29 @@
 #include "zvp_runtime.h"
 
+static void record_dial_frame(zvp_runtime_t *rt)
+{
+    uint64_t now = zvp_monotonic_ms();
+    int32_t angle = rt->ui.mode_dial_view.layout.rotation_mdeg;
+    zvp_mode_dial_note_presented(&rt->mode_dial.dial, angle, now);
+
+    zvp_dial_frame_stats_t *stats = &rt->dial_frames;
+    if (!stats->frames || stats->start_ms != rt->mode_dial.rocker_start_ms) {
+        *stats = (zvp_dial_frame_stats_t){
+            .start_ms = rt->mode_dial.rocker_start_ms, .first_ms = now,
+            .last_ms = now, .frames = 1, .last_angle_mdeg = angle,
+        };
+    } else if (stats->last_angle_mdeg != angle) {
+        uint64_t gap = now - stats->last_ms;
+        if (gap > stats->longest_gap_ms) {
+            stats->longest_gap_ms = gap;
+        }
+        if (gap > 66u) ++stats->gaps_over_66ms;
+        stats->last_ms = now;
+        stats->last_angle_mdeg = angle;
+        stats->frames++;
+    }
+}
+
 static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
     zvp_runtime_t *rt = zvp_runtime_get();
@@ -22,13 +46,17 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
         }
         if (lv_display_flush_is_last(disp)) {
             uint64_t s0 = rt->palette.dragging ? zvp_monotonic_ms() : 0u;
+            if (rt->input.mode_dial_visible && rt->ui.mode_dial_view_ready &&
+                rt->mode_dial.dial.moving) {
+                record_dial_frame(rt);
+            }
             zvp_bridge_commit_sprite(&rt->bridge);
             if (rt->palette.dragging) {
                 uint32_t sms = (uint32_t)(zvp_monotonic_ms() - s0);
                 if (sms > rt->ui.pal_drag_max_spr_ms) rt->ui.pal_drag_max_spr_ms = sms;
             }
             static uint32_t s_dirty_logs = 0u;
-            if (s_dirty_logs < 12u && !(w == ZVP_SCREEN_WIDTH && h == 80)) {
+            if (!rt->input.mode_dial_visible && s_dirty_logs < 12u && !(w == ZVP_SCREEN_WIDTH && h == 80)) {
                 s_dirty_logs++;
                 zvp_logf("[perf] dirty flush #%u: rect=(%d,%d)-(%d,%d) %dx%d",
                          (unsigned)s_dirty_logs, (int)area->x1, (int)area->y1,

@@ -154,6 +154,11 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         0u, ZVP_ZOOM_SLOT_FLEX, ZVP_CUST_FID_LOCK_ON_AF, ZVP_CUST_FID_LOCK_ON_AF,
         "对象跟踪", "Lock-on AF", "Bám đuổi đối tượng"
     },
+    /* 不占用任何原厂自定义键槽：拨杆事件在插件内部转为拨盘手势，原厂 setter 直接写曝光模式 */
+    [ZVP_ZOOM_FUNC_MODE_DIAL] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "虚拟模式拨盘", "Virtual Mode Dial", "Vòng xoay chế độ ảo"
+    },
 };
 
 static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
@@ -261,7 +266,8 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
            func == ZVP_ZOOM_FUNC_STOCK ||
            func == ZVP_ZOOM_FUNC_DISABLE ||
            func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
-           func == ZVP_ZOOM_FUNC_LUT_DRAWER;
+           func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
+           func == ZVP_ZOOM_FUNC_MODE_DIAL;
 }
 
 zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
@@ -290,8 +296,136 @@ void zvp_input_set_zoom_map(zvp_input_state_t *st, zvp_zoom_func_t w_func, zvp_z
     /* 旧 prefs 里可能存着已删除的 8/9（虚拟C2/C3），这里统一归一为原厂默认 */
     st->zoom_w_func = zvp_zoom_migrate_removed_func(w_func);
     st->zoom_t_func = zvp_zoom_migrate_removed_func(t_func);
+    /* 拨盘需要 W(逆时针)/T(顺时针) 一对方向：任一端选择拨盘即两端同时切换 */
+    if (st->zoom_w_func == ZVP_ZOOM_FUNC_MODE_DIAL || st->zoom_t_func == ZVP_ZOOM_FUNC_MODE_DIAL) {
+        st->zoom_w_func = ZVP_ZOOM_FUNC_MODE_DIAL;
+        st->zoom_t_func = ZVP_ZOOM_FUNC_MODE_DIAL;
+    }
     st->zoom_w_is_down = false;
     st->zoom_t_is_down = false;
+}
+
+void zvp_input_select_zoom_func(zvp_input_state_t *st, bool is_w, zvp_zoom_func_t func)
+{
+    if (!st) {
+        return;
+    }
+    zvp_zoom_func_t w = is_w ? func : st->zoom_w_func;
+    zvp_zoom_func_t t = is_w ? st->zoom_t_func : func;
+    /* 离开拨盘时另一端恢复原厂默认，否则会被 set_zoom_map 重新规整回拨盘 */
+    if (func != ZVP_ZOOM_FUNC_MODE_DIAL) {
+        if (w == ZVP_ZOOM_FUNC_MODE_DIAL) {
+            w = ZVP_ZOOM_FUNC_STOCK;
+        }
+        if (t == ZVP_ZOOM_FUNC_MODE_DIAL) {
+            t = ZVP_ZOOM_FUNC_STOCK;
+        }
+    }
+    zvp_input_set_zoom_map(st, w, t);
+}
+
+void zvp_input_set_mode_dial_ready(zvp_input_state_t *st, bool ready)
+{
+    if (st) {
+        st->mode_dial_ready = ready;
+    }
+}
+
+/* The center key reaches createEvent directly. Only that callback may
+ * replay a tap. The UI tick and release race to claim a hold exactly once. */
+enum { CENTER_IDLE, CENTER_PENDING, CENTER_OWNED };
+
+void zvp_input_set_center_ready(zvp_input_state_t *st, bool ready)
+{
+    __atomic_store_n(&st->dial_center_ready, ready, __ATOMIC_RELEASE);
+    if (!ready) {
+        uint32_t pending = CENTER_PENDING;
+        (void)__atomic_compare_exchange_n(&st->center_hold, &pending, CENTER_OWNED, false,
+                                          __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    }
+}
+
+bool zvp_input_center_pending(const zvp_input_state_t *st)
+{
+    return __atomic_load_n(&st->center_hold, __ATOMIC_ACQUIRE) == CENTER_PENDING;
+}
+
+static bool center_due(const zvp_input_state_t *st, uint64_t now_ms)
+{
+    uint32_t start = __atomic_load_n(&st->center_started_ms, __ATOMIC_RELAXED);
+    uint32_t elapsed = (uint32_t)now_ms - start;
+    return elapsed >= ZVP_DIAL_CENTER_HOLD_MS && elapsed < 0x80000000u;
+}
+
+bool zvp_input_center_tick(zvp_input_state_t *st, uint64_t now_ms)
+{
+    if (!zvp_input_center_pending(st) || !center_due(st, now_ms)) return false;
+    uint32_t pending = CENTER_PENDING;
+    return __atomic_compare_exchange_n(&st->center_hold, &pending, CENTER_OWNED, false,
+                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) &&
+           __atomic_load_n(&st->dial_center_ready, __ATOMIC_ACQUIRE);
+}
+
+zvp_center_action_t zvp_input_center_event(zvp_input_state_t *st, uint32_t event, uint64_t now_ms)
+{
+    uint32_t state = __atomic_load_n(&st->center_hold, __ATOMIC_ACQUIRE);
+    if (event == ZVP_EV_ENTER_PRESS) {
+        if (state != CENTER_IDLE) return ZVP_CENTER_CONSUME;
+        if (!__atomic_load_n(&st->dial_center_ready, __ATOMIC_ACQUIRE) ||
+            st->menu_visible || st->mode_dial_visible || st->mode_dial_enter_owned ||
+            st->mode_dial_w.down || st->mode_dial_t.down) return ZVP_CENTER_PASS;
+        __atomic_store_n(&st->center_started_ms, (uint32_t)now_ms, __ATOMIC_RELAXED);
+        __atomic_store_n(&st->center_hold, CENTER_PENDING, __ATOMIC_RELEASE);
+        return ZVP_CENTER_CONSUME;
+    }
+    if (state == CENTER_IDLE) return ZVP_CENTER_PASS;
+    if (event == (ZVP_KEY_ENTER | 4u)) return ZVP_CENTER_CONSUME;
+    if (event != ZVP_EV_ENTER_RELEASE) return ZVP_CENTER_PASS;
+    state = __atomic_exchange_n(&st->center_hold, CENTER_IDLE, __ATOMIC_ACQ_REL);
+    if (state != CENTER_PENDING || !__atomic_load_n(&st->dial_center_ready, __ATOMIC_ACQUIRE) ||
+        st->menu_visible || st->mode_dial_visible) return ZVP_CENTER_CONSUME;
+    return center_due(st, now_ms) ? ZVP_CENTER_OPEN : ZVP_CENTER_REPLAY;
+}
+
+bool zvp_input_owns_wheel(const zvp_input_state_t *st, uint32_t keycode)
+{
+    return st && zvp_input_is_dial_keycode(keycode) &&
+           __atomic_load_n(&st->dial_wheel_active, __ATOMIC_ACQUIRE) && !st->menu_visible;
+}
+
+/* In a center-key session only the top dial selects PP. Raw pulses and
+ * direction events share the same base code in both display orientations. */
+bool zvp_input_dial_is_pp(uint32_t keycode)
+{
+    uint32_t base = keycode & ~15u;
+    return base == ZVP_KEY_DIAL_TOP || base == ZVP_KEY_DIAL_TOP_R180;
+}
+
+int zvp_input_wheel_step(uint32_t event, int32_t speed)
+{
+    if (!zvp_input_is_dial_keycode(event & ~15u)) return 0;
+    /* callback_dial_signed_speed emits one event per nonzero w2. The body
+     * reports e.g. +22, 0 for one click. The magnitude is not a click count. */
+    switch (event & 15u) {
+    case 0u: return (speed > 0) - (speed < 0);
+    case 10u: return 1;
+    case 11u: return -1;
+    default: return 0;
+    }
+}
+
+void zvp_input_set_mode_dial_visible(zvp_input_state_t *st, bool visible)
+{
+    if (st) {
+        st->mode_dial_visible = visible;
+    }
+}
+
+void zvp_input_set_mode_dial_applying(zvp_input_state_t *st, bool applying)
+{
+    if (st) {
+        st->mode_dial_applying = applying;
+    }
 }
 
 bool zvp_input_is_zoom_keycode(uint32_t keycode)
@@ -535,7 +669,8 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
         *io_is_down = false;
         return ZVP_ACT_CONSUME_SYS;
     }
-    if (!zoom_func_is_enabled(func) || func == ZVP_ZOOM_FUNC_STOCK) {
+    if (!zoom_func_is_enabled(func) || func == ZVP_ZOOM_FUNC_STOCK ||
+        func == ZVP_ZOOM_FUNC_MODE_DIAL) {
         *io_is_down = false;
         return ZVP_ACT_NONE;
     }
@@ -581,6 +716,81 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
         return remap_act | ZVP_ACT_CONSUME_SYS;
     }
     return ZVP_ACT_CONSUME_SYS;
+}
+
+static uint32_t process_mode_dial_lever_key(zvp_mode_dial_lever_t *lever,
+                                           bool ready, bool is_aux,
+                                           bool is_press, bool ccw)
+{
+    if (is_aux) {
+        if (is_press && !lever->aux_down) {
+            lever->aux_owned = lever->down ? lever->owned : ready;
+        }
+        lever->aux_down = is_press;
+        return lever->aux_owned ? ZVP_ACT_CONSUME_SYS : ZVP_ACT_NONE;
+    }
+
+    /* Latch ownership for both edges, including across context changes. */
+    if (is_press && !lever->down) {
+        lever->owned = ready && (!lever->aux_down || lever->aux_owned);
+        if (lever->owned) {
+            lever->aux_owned = true;
+            lever->ccw = ccw;
+        }
+    }
+    bool edge = lever->down != is_press;
+    lever->down = is_press;
+    if (lever->owned) {
+        uint32_t act = lever->ccw ? ZVP_ACT_MODE_DIAL_W : ZVP_ACT_MODE_DIAL_T;
+        return ZVP_ACT_CONSUME_SYS | (edge ? act : ZVP_ACT_NONE);
+    }
+    return ready && !is_press && !edge ? ZVP_ACT_CONSUME_SYS : ZVP_ACT_NONE;
+}
+
+/* 按下在拨盘可见时被接管，则其连发与松开也吞掉，避免原厂只收到半个按键 */
+static uint32_t process_owned_dial_key(bool *io_owned, bool visible, bool is_press,
+                                       uint32_t press_act)
+{
+    if (is_press) {
+        if (*io_owned) {
+            return ZVP_ACT_CONSUME_SYS;
+        }
+        if (!visible) {
+            return ZVP_ACT_NONE;
+        }
+        *io_owned = true;
+        return press_act | ZVP_ACT_CONSUME_SYS;
+    }
+    if (*io_owned) {
+        *io_owned = false;
+        return ZVP_ACT_CONSUME_SYS;
+    }
+    return ZVP_ACT_NONE;
+}
+
+/* 菜单关闭、拨盘浮层可见：中心键确认，MENU 取消，半按/全按快门取消后照常透传给相机。
+ * 确认后写入仍在后台进行时，中心键与 MENU 照旧被吞掉（确认与取消此时都不起作用）。 */
+static uint32_t process_mode_dial_overlay_key(zvp_input_state_t *st, uint32_t keycode,
+                                              bool is_press)
+{
+    const bool owns = st->mode_dial_visible || st->mode_dial_applying;
+    switch (keycode) {
+    case ZVP_KEY_ENTER:
+    case ZVP_KEY_LEGACY_ENTER:
+        return process_owned_dial_key(&st->mode_dial_enter_owned, owns,
+                                      is_press, ZVP_ACT_MODE_DIAL_CONFIRM);
+    case ZVP_KEY_MENU:
+    case ZVP_KEY_LEGACY_MENU:
+        return process_owned_dial_key(&st->mode_dial_menu_owned, owns,
+                                      is_press, ZVP_ACT_MODE_DIAL_CANCEL);
+    case 0x15010020u: /* S1 半按 */
+    case 0x15010030u: /* S2 全按 */
+    case 0x15010230u:
+    case 0x15010290u:
+        return (is_press && st->mode_dial_visible) ? ZVP_ACT_MODE_DIAL_CANCEL : ZVP_ACT_NONE;
+    default:
+        return ZVP_ACT_NONE;
+    }
 }
 
 uint32_t zvp_input_process_key(zvp_input_state_t *st,
@@ -732,21 +942,25 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
         }
     }
 
-    /* 变焦拨杆 W / T 端自定义重映射（分别支持 W 与 T 独立映射、禁用及回放保护） */
-    if (keycode == ZVP_KEY_ZOOM_W || keycode == ZVP_KEY_ZOOM_W_AUX) {
-        return process_zoom_lever_key(st, st->zoom_w_func, &st->zoom_w_is_down,
-                                      (keycode == ZVP_KEY_ZOOM_W_AUX), is_press,
-                                      ZVP_ACT_ZOOM_W_REMAP);
-    }
-    if (keycode == ZVP_KEY_ZOOM_T || keycode == ZVP_KEY_ZOOM_T_AUX) {
-        return process_zoom_lever_key(st, st->zoom_t_func, &st->zoom_t_is_down,
-                                      (keycode == ZVP_KEY_ZOOM_T_AUX), is_press,
-                                      ZVP_ACT_ZOOM_T_REMAP);
+    if (zvp_input_is_zoom_keycode(keycode)) {
+        bool is_w = keycode == ZVP_KEY_ZOOM_W || keycode == ZVP_KEY_ZOOM_W_AUX;
+        bool is_aux = keycode == ZVP_KEY_ZOOM_W_AUX || keycode == ZVP_KEY_ZOOM_T_AUX;
+        bool dial_ready = st->mode_dial_ready && !st->menu_visible && !st->playback_active;
+        uint32_t dial_act = process_mode_dial_lever_key(
+            is_w ? &st->mode_dial_w : &st->mode_dial_t, dial_ready, is_aux, is_press,
+            is_w != st->dial_reverse);
+        if (dial_act != ZVP_ACT_NONE) {
+            return dial_act;
+        }
+        return process_zoom_lever_key(st, is_w ? st->zoom_w_func : st->zoom_t_func,
+                                      is_w ? &st->zoom_w_is_down : &st->zoom_t_is_down,
+                                      is_aux, is_press,
+                                      is_w ? ZVP_ACT_ZOOM_W_REMAP : ZVP_ACT_ZOOM_T_REMAP);
     }
 
-    /* 菜单与独立抽屉均关闭状态下，所有方向键/确认键全部放行给相机 */
+    /* 菜单关闭状态下，除拨盘浮层接管的确认/取消键外，所有方向键/确认键全部放行给相机 */
     if (!ui_active) {
-        return ZVP_ACT_NONE;
+        return process_mode_dial_overlay_key(st, keycode, is_press);
     }
 
     /* 菜单/抽屉开启状态下，拦截导航按键并转为 UI 控制动作 */
@@ -925,7 +1139,7 @@ bool zvp_input_has_active_overlay(const zvp_input_state_t *st)
     if (!st) {
         return false;
     }
-    if (st->menu_visible || st->lut_drawer_open || st->mini_widget_visible) {
+    if (st->menu_visible || st->lut_drawer_open || st->mini_widget_visible || st->mode_dial_visible) {
         return true;
     }
     for (uint32_t i = 0u; i < ZVP_INPUT_MAX_EXTRA_FLOATS; i++) {

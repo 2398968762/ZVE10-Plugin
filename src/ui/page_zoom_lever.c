@@ -10,9 +10,9 @@ typedef struct zvp_ctrl_ui_ctx {
     zvp_ctrl_sub_t submode;
     lv_obj_t      *home_box;
 
-    /* 按键映射表驱动 4 行 + 底部 2 开关 */
-    lv_obj_t *row_btns[4];
-    lv_obj_t *row_vals[4];
+    /* 按键映射表驱动 6 行（前 4 行为 W/T、C1、Fn；后 2 行为虚拟模式拨盘选项） + 底部 2 开关 */
+    lv_obj_t *row_btns[6];
+    lv_obj_t *row_vals[6];
     lv_obj_t *card_edge;
     lv_obj_t *badge_edge;
     lv_obj_t *lbl_edge_badge;
@@ -47,6 +47,8 @@ static const char *zoom_func_ui_label(zvp_zoom_func_t func)
 {
     return zvp_zoom_func_label(func, ZVP_TR(ZVP_LABEL_ZH, ZVP_LABEL_EN, ZVP_LABEL_VI));
 }
+
+static void toggle_dial_option(zvp_runtime_t *rt, int which);
 
 static void ctrl_enter_picker(zvp_ui_t *ui, uint8_t target)
 {
@@ -146,15 +148,31 @@ static void on_ctrl_row_clicked(lv_event_t *e)
 {
     uint32_t idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt || idx >= 4u) return;
+    if (!rt || idx >= 6u) return;
     zvp_ui_set_focus_obj(&rt->ui, s_ctrl.row_btns[idx]);
     if (idx == 0u || idx == 1u) {
         ctrl_enter_picker(&rt->ui, (uint8_t)idx);
     } else if (idx == 2u) {
         trigger_c1_mode_toggle(rt, "touch");
-    } else {
+    } else if (idx == 3u) {
         trigger_fn_long_toggle(rt, "touch");
+    } else {
+        toggle_dial_option(rt, idx == 4u ? 0 : 1);
     }
+}
+
+static void toggle_dial_option(zvp_runtime_t *rt, int which)
+{
+    if (!rt) return;
+    if (which == 0) {
+        rt->input.dial_reverse = !rt->input.dial_reverse;
+    } else if (rt->input.dial_center_enabled || zvp_bridge_center_replay_available()) {
+        rt->input.dial_center_enabled = !rt->input.dial_center_enabled;
+    } else {
+        return;
+    }
+    zvp_runtime_save_prefs();
+    zvp_ui_refresh(&rt->ui);
 }
 
 static void on_edge_card_clicked(lv_event_t *e)
@@ -185,14 +203,11 @@ static void on_pk_back_clicked(lv_event_t *e)
 static void select_pk_item(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t fidx)
 {
     if (!rt || fidx >= ZVP_ZOOM_FUNC_COUNT) return;
-    zvp_zoom_func_t w = rt->input.zoom_w_func;
-    zvp_zoom_func_t t = rt->input.zoom_t_func;
-    if (s_ctrl.pk_target == 0u) w = (zvp_zoom_func_t)fidx;
-    else t = (zvp_zoom_func_t)fidx;
-    zvp_input_set_zoom_map(&rt->input, w, t);
+    /* 拨盘模式同时占用 W/T 两端；选其它功能时离开拨盘、另一端回原厂默认 */
+    zvp_input_select_zoom_func(&rt->input, s_ctrl.pk_target == 0u, (zvp_zoom_func_t)fidx);
     (void)zvp_runtime_sync_zoom_backup();
     zvp_runtime_save_prefs();
-    zvp_logf("ui zoom_remap -> w=%d t=%d", (int)w, (int)t);
+    zvp_logf("ui zoom_remap -> w=%d t=%d", (int)rt->input.zoom_w_func, (int)rt->input.zoom_t_func);
     ctrl_exit_picker(ui);
 }
 
@@ -218,25 +233,28 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_style_pad_all(s_ctrl.home_box, 0, 0);
     lv_obj_clear_flag(s_ctrl.home_box, LV_OBJ_FLAG_SCROLLABLE);
 
-    static const char *const k_slot_titles[4] = {
+    static const char *const k_slot_titles[6] = {
         ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W"),
         ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T"),
         ZVP_TR("C1 按键唤醒", "C1 Hotkey", "Phím C1"),
         ZVP_TR("Fn 键长按", "Fn Long Press", "Giữ Fn"),
+        ZVP_TR("拨盘转向", "Dial Direction", "Chiều xoay"),
+        ZVP_TR("长按中央键", "Hold Center", "Giữ nút giữa"),
     };
 
-    for (uint32_t i = 0u; i < 4u; ++i) {
+    /* 6 行 × 44px（4..264）+ 底部两张 96px 卡片（268..364），容纳在 372px 主体区内 */
+    for (uint32_t i = 0u; i < 6u; ++i) {
         lv_obj_t *r = lv_button_create(s_ctrl.home_box);
-        lv_obj_set_pos(r, 16, 10 + (int32_t)i * 58);
-        lv_obj_set_size(r, 608, 50);
+        lv_obj_set_pos(r, 16, 4 + (int32_t)i * 44);
+        lv_obj_set_size(r, 608, 40);
         zvp_ui_style_m1_row(r);
         lv_obj_add_event_cb(r, on_ctrl_row_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
 
         lv_obj_t *lt = zvp_ui_make_label(r, k_slot_titles[i], &zvp_font_zh20, ZVP_COLOR_WHITE);
-        lv_obj_set_pos(lt, 16, 13);
+        lv_obj_set_pos(lt, 16, 7);
 
         lv_obj_t *lv = zvp_ui_make_label(r, "", &zvp_font_zh20, ZVP_COLOR_FOCUS_AMBER);
-        lv_obj_set_pos(lv, 240, 13);
+        lv_obj_set_pos(lv, 240, 7);
         lv_obj_set_width(lv, 350);
         lv_obj_set_style_text_align(lv, LV_TEXT_ALIGN_RIGHT, 0);
         lv_label_set_long_mode(lv, LV_LABEL_LONG_CLIP);
@@ -246,36 +264,36 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     }
 
     s_ctrl.card_edge = lv_button_create(s_ctrl.home_box);
-    lv_obj_set_pos(s_ctrl.card_edge, 16, 248);
-    lv_obj_set_size(s_ctrl.card_edge, 299, 112);
+    lv_obj_set_pos(s_ctrl.card_edge, 16, 268);
+    lv_obj_set_size(s_ctrl.card_edge, 299, 96);
     zvp_ui_style_m1_card(s_ctrl.card_edge, false);
     lv_obj_add_event_cb(s_ctrl.card_edge, on_edge_card_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lt_ed = zvp_ui_make_label(s_ctrl.card_edge,
                                         ZVP_TR("左滑呼出滤镜抽屉", "Edge Swipe LUT", "Vuốt trái LUT"),
                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_set_pos(lt_ed, 14, 14);
+    lv_obj_set_pos(lt_ed, 14, 8);
     s_ctrl.badge_edge = zvp_ui_make_m1_badge(s_ctrl.card_edge, &s_ctrl.lbl_edge_badge);
-    lv_obj_set_pos(s_ctrl.badge_edge, 14, 48);
+    lv_obj_set_pos(s_ctrl.badge_edge, 14, 40);
     lv_obj_t *ed_sub = zvp_ui_make_label(s_ctrl.card_edge,
                                          ZVP_TR("取景左边缘向内滑呼出", "Swipe from left edge", "Vuốt từ cạnh trái"),
                                          &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
-    lv_obj_set_pos(ed_sub, 14, 78);
+    lv_obj_set_pos(ed_sub, 14, 68);
 
     s_ctrl.card_mtouch = lv_button_create(s_ctrl.home_box);
-    lv_obj_set_pos(s_ctrl.card_mtouch, 325, 248);
-    lv_obj_set_size(s_ctrl.card_mtouch, 299, 112);
+    lv_obj_set_pos(s_ctrl.card_mtouch, 325, 268);
+    lv_obj_set_size(s_ctrl.card_mtouch, 299, 96);
     zvp_ui_style_m1_card(s_ctrl.card_mtouch, false);
     lv_obj_add_event_cb(s_ctrl.card_mtouch, on_mtouch_card_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lt_mt = zvp_ui_make_label(s_ctrl.card_mtouch,
                                         ZVP_TR("原厂菜单全触控", "Menu/Fn Touch", "Chạm Menu gốc"),
                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_set_pos(lt_mt, 14, 14);
+    lv_obj_set_pos(lt_mt, 14, 8);
     s_ctrl.badge_mtouch = zvp_ui_make_m1_badge(s_ctrl.card_mtouch, &s_ctrl.lbl_mtouch_badge);
-    lv_obj_set_pos(s_ctrl.badge_mtouch, 14, 48);
+    lv_obj_set_pos(s_ctrl.badge_mtouch, 14, 40);
     s_ctrl.lbl_mtouch_desc = zvp_ui_make_label(s_ctrl.card_mtouch,
                                                ZVP_TR("点击/滑屏操作原厂菜单", "Touch native menu/Fn", "Chạm menu gốc"),
                                                &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
-    lv_obj_set_pos(s_ctrl.lbl_mtouch_desc, 14, 78);
+    lv_obj_set_pos(s_ctrl.lbl_mtouch_desc, 14, 68);
 
     /* 2. 二级子页：13 项功能选择器 */
     s_ctrl.sub_picker = lv_obj_create(page);
@@ -357,6 +375,26 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     lv_obj_set_style_text_color(s_ctrl.row_vals[3],
                                 rt->input.fn_long_enabled ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
 
+    zvp_ui_set_label_if_changed(s_ctrl.row_vals[4],
+                                rt->input.dial_reverse
+                                    ? ZVP_TR("W 右转 / T 左转", "W right / T left", "W phải / T trái")
+                                    : ZVP_TR("W 左转 / T 右转", "W left / T right", "W trái / T phải"));
+    lv_obj_set_style_text_color(s_ctrl.row_vals[4], ZVP_COLOR_WHITE, 0);
+
+    bool center_supported = zvp_bridge_center_replay_available();
+    zvp_ui_set_label_if_changed(s_ctrl.row_vals[5],
+                                !center_supported
+                                    ? ZVP_TR("不可用", "Unavailable", "Không có")
+                                    : rt->input.dial_center_enabled
+                                          ? zoom_func_ui_label(ZVP_ZOOM_FUNC_MODE_DIAL)
+                                          : ZVP_TR("原厂功能", "Camera default", "Mặc định"));
+    lv_obj_set_style_text_color(s_ctrl.row_vals[5],
+                                !center_supported ? ZVP_COLOR_TEXT_SUB
+                                                  : rt->input.dial_center_enabled
+                                                        ? ZVP_COLOR_FOCUS_AMBER
+                                                        : ZVP_COLOR_WHITE,
+                                0);
+
     zvp_ui_set_m1_card_active(s_ctrl.card_edge, rt->input.edge_swipe_enabled);
     zvp_ui_set_m1_badge(s_ctrl.badge_edge, s_ctrl.lbl_edge_badge,
                         rt->input.edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật")
@@ -380,8 +418,12 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         zvp_ui_set_label_if_changed(s_ctrl.lbl_mtouch_desc, mtbuf);
     }
 
-    if (s_ctrl.sub_picker && s_ctrl.submode == ZVP_CTRL_SUB_PICKER) {
+    if (s_ctrl.submode == ZVP_CTRL_SUB_PICKER) {
         zvp_zoom_func_t cur_f = (s_ctrl.pk_target == 0u) ? wf : tf;
+        /* 拨盘为两端共用一对方向：任何一端选中它，两端实际都是拨盘 */
+        if (wf == ZVP_ZOOM_FUNC_MODE_DIAL || tf == ZVP_ZOOM_FUNC_MODE_DIAL) {
+            cur_f = ZVP_ZOOM_FUNC_MODE_DIAL;
+        }
         if (s_ctrl.lbl_pk_info) {
             zvp_ui_set_label_if_changed(s_ctrl.lbl_pk_info, zoom_func_ui_label(cur_f));
         }
@@ -481,7 +523,7 @@ static bool control_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     lv_obj_t *cur = ui->focused_obj;
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 6; ++i) {
         if (cur == s_ctrl.row_btns[i]) {
             if (act_mask & ZVP_ACT_NAV_UP) {
                 if (i == 0) zvp_ui_shell_focus_active_tab(ui);
@@ -489,26 +531,30 @@ static bool control_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
             } else if (act_mask & ZVP_ACT_DIAL_PREV) {
                 if (i == 0) zvp_ui_shell_focus_active_tab(ui);
                 else zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[i - 1]);
-            } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
-                if (i < 3) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[i + 1]);
+            } else if (act_mask & ZVP_ACT_NAV_DOWN) {
+                if (i < 5) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[i + 1]);
+                else zvp_ui_set_focus_obj(ui, s_ctrl.card_edge);
+            } else if (act_mask & ZVP_ACT_DIAL_NEXT) {
+                if (i < 5) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[i + 1]);
                 else zvp_ui_set_focus_obj(ui, s_ctrl.card_edge);
             } else if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_RIGHT)) {
                 if (i == 0 || i == 1) ctrl_enter_picker(ui, (uint8_t)i);
                 else if (i == 2) trigger_c1_mode_toggle(rt, "key");
-                else trigger_fn_long_toggle(rt, "key");
+                else if (i == 3) trigger_fn_long_toggle(rt, "key");
+                else toggle_dial_option(rt, i == 4 ? 0 : 1);
             }
             return true;
         }
     }
 
     if (cur == s_ctrl.card_edge) {
-        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[3]);
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[5]);
         else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_ctrl.card_mtouch);
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_edge_swipe_toggle(rt, "key");
         return true;
     }
     if (cur == s_ctrl.card_mtouch) {
-        if (act_mask & ZVP_ACT_NAV_UP) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[3]);
+        if (act_mask & ZVP_ACT_NAV_UP) zvp_ui_set_focus_obj(ui, s_ctrl.row_btns[5]);
         else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_ctrl.card_edge);
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_native_touch_toggle(rt, "key");
         return true;
