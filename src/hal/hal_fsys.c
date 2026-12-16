@@ -586,6 +586,102 @@ int zvp_hal_write_sd_file(const char *dir, const char *path, const void *buf, si
     return err;
 }
 
+static int fsys_write_buf(int fh, const void *buf, size_t len)
+{
+    size_t done = 0u;
+    while (done < len) {
+        size_t chunk = len - done;
+        if (chunk > 65536u) chunk = 65536u;
+        int wr = s_fsys_write(fh, (const uint8_t *)buf + done, (uint32_t)chunk);
+        if (wr <= 0) {
+            return (wr < 0) ? wr : -EIO;
+        }
+        done += (size_t)wr;
+    }
+    return 0;
+}
+
+static int posix_write_buf(int fd, const void *buf, size_t len)
+{
+    size_t done = 0u;
+    while (done < len) {
+        ssize_t n = write(fd, (const uint8_t *)buf + done, len - done);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -(errno > 0 ? errno : EIO);
+        }
+        if (n == 0) return -EIO;
+        done += (size_t)n;
+    }
+    return 0;
+}
+
+int zvp_hal_append_sd_file_hdr(const char *dir, const char *path,
+                               const void *hdr, size_t hdr_len,
+                               const void *data, size_t data_len)
+{
+    if (!path || !path[0] || (!data && data_len > 0u)) {
+        return -EINVAL;
+    }
+    if (zvp_runtime_is_power_quiescing()) {
+        return -ESHUTDOWN;
+    }
+    if (is_fsys_drive_path(path)) {
+        resolve_fsys_syms();
+        if (!s_fsys_open || !s_fsys_write || !s_fsys_close || !s_fsys_seek) {
+            return -ENOSYS;
+        }
+        zvp_hal_fsys_io_lock();
+        if (dir && dir[0] && s_fsys_mkdir) {
+            (void)s_fsys_mkdir(dir);
+        }
+        int fh = -1;
+        /* mode=6 (0x02|0x04): 不存在时创建，存在时保留原数据打开 */
+        int rc = s_fsys_open(path, &fh, 6);
+        if (rc != 0 || fh < 0) {
+            zvp_hal_fsys_io_unlock();
+            return rc ? rc : -EIO;
+        }
+        int64_t end_pos = 0;
+        int err = s_fsys_seek(fh, 0, 2, &end_pos);
+        if (err == 0 && end_pos == 0 && hdr && hdr_len > 0u) {
+            err = fsys_write_buf(fh, hdr, hdr_len);
+        }
+        if (err == 0 && data && data_len > 0u) {
+            err = fsys_write_buf(fh, data, data_len);
+        }
+        int crc = s_fsys_close(fh);
+        if (err == 0 && crc != 0) err = crc;
+        zvp_hal_fsys_io_unlock();
+        return err;
+    }
+
+    if (dir && dir[0]) {
+        if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+            return -(errno > 0 ? errno : EIO);
+        }
+    }
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) {
+        return -(errno > 0 ? errno : EIO);
+    }
+    off_t end_pos = lseek(fd, 0, SEEK_END);
+    int err = (end_pos < 0) ? -(errno > 0 ? errno : EIO) : 0;
+    if (err == 0 && end_pos == 0 && hdr && hdr_len > 0u) {
+        err = posix_write_buf(fd, hdr, hdr_len);
+    }
+    if (err == 0 && data && data_len > 0u) {
+        err = posix_write_buf(fd, data, data_len);
+    }
+    if (err == 0 && fsync(fd) != 0) {
+        err = -(errno > 0 ? errno : EIO);
+    }
+    if (close(fd) != 0 && err == 0) {
+        err = -(errno > 0 ? errno : EIO);
+    }
+    return err;
+}
+
 int zvp_hal_read_sd_range(const char *path, size_t offset, void *buf, size_t len, size_t *out_len)
 {
     if (out_len) *out_len = 0u;
@@ -988,3 +1084,182 @@ int zvp_hal_scan_sd_poses(zvp_pose_sd_item_t *out_items, uint32_t max_items, uin
     return 0;
 }
 #endif /* ZVP_FEAT_POSE_GUIDE */
+
+#if ZVP_FEAT_VIDEO_META
+static char vm_ascii_upper(char c)
+{
+    if (c >= 'a' && c <= 'z') return (char)(c - 'a' + 'A');
+    return c;
+}
+
+static bool vm_extract_mp4_stem(const char *fname, char *out_stem, size_t cap)
+{
+    if (!fname || !fname[0] || fname[0] == '.' || !out_stem || cap == 0u) {
+        return false;
+    }
+    size_t len = strlen(fname);
+    if (len < 5u || len - 4u >= cap) return false;
+    const char *ext = fname + len - 4u;
+    if (ext[0] != '.' ||
+        vm_ascii_upper(ext[1]) != 'M' ||
+        vm_ascii_upper(ext[2]) != 'P' ||
+        ext[3] != '4') {
+        return false;
+    }
+    size_t slen = len - 4u;
+    memcpy(out_stem, fname, slen);
+    out_stem[slen] = '\0';
+    return true;
+}
+
+static void vm_stem_hashes(const char *stem, uint32_t *out_h1, uint32_t *out_h2)
+{
+    uint32_t h1 = 2166136261u;
+    uint32_t h2 = 5381u;
+    for (size_t i = 0u; stem[i]; ++i) {
+        uint8_t c = (uint8_t)vm_ascii_upper(stem[i]);
+        h1 ^= c;
+        h1 *= 16777619u;
+        h2 = ((h2 << 5u) + h2) ^ c;
+    }
+    *out_h1 = h1;
+    *out_h2 = h2;
+}
+
+static bool vm_bloom_has(const zvp_clip_baseline_t *base, const char *stem)
+{
+    uint32_t h1 = 0u, h2 = 0u;
+    vm_stem_hashes(stem, &h1, &h2);
+    uint32_t b1 = h1 & 4095u;
+    uint32_t b2 = h2 & 4095u;
+    return ((base->bloom[b1 >> 6u] & (1ULL << (b1 & 63u))) != 0ULL) &&
+           ((base->bloom[b2 >> 6u] & (1ULL << (b2 & 63u))) != 0ULL);
+}
+
+static bool vm_stem_is_newer(const char *cand, const char *cur)
+{
+    if (!cand || !cand[0]) return false;
+    if (!cur || !cur[0]) return true;
+    size_t lc = strlen(cand);
+    size_t lo = strlen(cur);
+    if (lc != lo) return lc > lo;
+    for (size_t i = 0u; i < lc; ++i) {
+        char a = vm_ascii_upper(cand[i]);
+        char b = vm_ascii_upper(cur[i]);
+        if (a != b) return (uint8_t)a > (uint8_t)b;
+    }
+    return false;
+}
+
+void zvp_hal_m4root_baseline_mark(zvp_clip_baseline_t *base, const char *stem)
+{
+    if (!base || !stem || !stem[0]) return;
+    uint32_t h1 = 0u, h2 = 0u;
+    vm_stem_hashes(stem, &h1, &h2);
+    uint32_t b1 = h1 & 4095u;
+    uint32_t b2 = h2 & 4095u;
+    base->bloom[b1 >> 6u] |= (1ULL << (b1 & 63u));
+    base->bloom[b2 >> 6u] |= (1ULL << (b2 & 63u));
+    base->count++;
+    if (vm_stem_is_newer(stem, base->max_stem)) {
+        snprintf(base->max_stem, sizeof(base->max_stem), "%s", stem);
+    }
+    base->initialized = true;
+}
+
+int zvp_hal_scan_m4root_clips(zvp_clip_baseline_t *io_base,
+                              char *out_new_stem, size_t stem_cap,
+                              char *out_dir, size_t dir_cap,
+                              uint32_t *out_total_clips)
+{
+    if (out_total_clips) *out_total_clips = 0u;
+    if (!io_base) return -EINVAL;
+
+    resolve_fsys_syms();
+    if (!s_fsys_mounts || !s_fsys_find_first || !s_fsys_find_next) {
+        return -ENOSYS;
+    }
+
+    uint32_t drives = s_fsys_mounts();
+    if (drives == 0u) return -ENODEV;
+
+    uint8_t *find_info = (uint8_t *)calloc(1u, 2088u);
+    if (!find_info) return -ENOMEM;
+
+    bool init_only = (out_new_stem == NULL || stem_cap == 0u);
+    if (init_only) {
+        memset(io_base, 0, sizeof(*io_base));
+    }
+
+    uint32_t total = 0u;
+    char best_new[64] = { 0 };
+    char best_new_dir[64] = { 0 };
+    char cur_max[64] = { 0 };
+    char cur_max_dir[64] = { 0 };
+
+    for (uint32_t d = 0u; d < 26u; ++d) {
+        if ((drives & (1u << d)) == 0u) continue;
+        char dir_buf[64];
+        char pat[96];
+        snprintf(dir_buf, sizeof(dir_buf), "%c:/PRIVATE/M4ROOT/CLIP", (char)('A' + d));
+        snprintf(pat, sizeof(pat), "%s/*.*", dir_buf);
+
+        zvp_hal_fsys_io_lock();
+        memset(find_info, 0, 2088u);
+        int rc = s_fsys_find_first(pat, 0x80u, find_info);
+        if (rc == 0) {
+            do {
+                const char *fname = NULL;
+                memcpy(&fname, find_info + 0u, sizeof(fname));
+                uint8_t attr = find_info[38u];
+                char stem[64];
+                if (fname && (attr & 0x10u) == 0u &&
+                    vm_extract_mp4_stem(fname, stem, sizeof(stem))) {
+                    total++;
+                    if (init_only) {
+                        zvp_hal_m4root_baseline_mark(io_base, stem);
+                    } else {
+                        if (vm_stem_is_newer(stem, cur_max)) {
+                            snprintf(cur_max, sizeof(cur_max), "%s", stem);
+                            snprintf(cur_max_dir, sizeof(cur_max_dir), "%s", dir_buf);
+                        }
+                        if (!io_base->initialized || !vm_bloom_has(io_base, stem)) {
+                            if (vm_stem_is_newer(stem, best_new)) {
+                                snprintf(best_new, sizeof(best_new), "%s", stem);
+                                snprintf(best_new_dir, sizeof(best_new_dir), "%s", dir_buf);
+                            }
+                        }
+                    }
+                }
+            } while (s_fsys_find_next(find_info) == 0);
+        }
+        zvp_hal_fsys_io_unlock();
+    }
+    free(find_info);
+
+    if (out_total_clips) *out_total_clips = total;
+    if (init_only) {
+        io_base->initialized = true;
+        return 0;
+    }
+
+    const char *picked = NULL;
+    const char *picked_dir = NULL;
+    if (best_new[0] != '\0') {
+        picked = best_new;
+        picked_dir = best_new_dir;
+    } else if (total > io_base->count && vm_stem_is_newer(cur_max, io_base->max_stem)) {
+        picked = cur_max;
+        picked_dir = cur_max_dir;
+    }
+
+    if (!picked) {
+        return -ENOENT;
+    }
+    snprintf(out_new_stem, stem_cap, "%s", picked);
+    if (out_dir && dir_cap > 0u) {
+        snprintf(out_dir, dir_cap, "%s", picked_dir ? picked_dir : "");
+    }
+    return 0;
+}
+#endif /* ZVP_FEAT_VIDEO_META */

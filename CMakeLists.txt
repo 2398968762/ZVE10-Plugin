@@ -40,6 +40,8 @@ option(ZVP_FEAT_POSE_GUIDE "启用人像姿势线稿引导模块" ON)
 option(ZVP_FEAT_SOUND "启用自定义快门音与左上角迷你浮窗" ON)
 option(ZVP_FEAT_ZOOM_LEVER "启用变焦拨杆 W/T 重映射与虚拟模式拨盘" ON)
 option(ZVP_FEAT_WIFI5G "启用中国区 5GHz Wi-Fi 解锁模块" ON)
+option(ZVP_FEAT_VIDEO_META "启用录像元数据 Sidecar JSON 输出 (依赖 ZVP_FEAT_ZOOM_LEVER)" ON)
+option(ZVP_FEAT_FILTER_LOG "启用拍照滤镜记录模块 (记录 DSC 文件名与滤镜映射)" ON)
 
 if(ZVP_LANG_EN AND ZVP_LANG_VI)
     message(FATAL_ERROR "Select only one UI language")
@@ -65,6 +67,8 @@ set(ZVP_ALL_FEATURES
     SOUND
     ZOOM_LEVER
     WIFI5G
+    VIDEO_META
+    FILTER_LOG
 )
 
 if(ZVP_PROFILE_UPPER STREQUAL "LITE")
@@ -100,10 +104,18 @@ if(NOT ZVP_EFF_FEAT_LUT)
         message(STATUS "[ZVP] ZVP_FEAT_LUT=OFF -> 自动关闭 ZVP_FEAT_FILM_BRACKET")
         set(ZVP_EFF_FEAT_FILM_BRACKET OFF)
     endif()
+    if(ZVP_EFF_FEAT_FILTER_LOG)
+        message(STATUS "[ZVP] ZVP_FEAT_LUT=OFF -> 自动关闭 ZVP_FEAT_FILTER_LOG")
+        set(ZVP_EFF_FEAT_FILTER_LOG OFF)
+    endif()
 endif()
 if(NOT ZVP_EFF_FEAT_NATIVE_TOUCH AND ZVP_EFF_FEAT_PB_FOCUS)
     message(STATUS "[ZVP] ZVP_FEAT_NATIVE_TOUCH=OFF -> 自动关闭 ZVP_FEAT_PB_FOCUS")
     set(ZVP_EFF_FEAT_PB_FOCUS OFF)
+endif()
+if(NOT ZVP_EFF_FEAT_ZOOM_LEVER AND ZVP_EFF_FEAT_VIDEO_META)
+    message(STATUS "[ZVP] ZVP_FEAT_ZOOM_LEVER=OFF -> 自动关闭 ZVP_FEAT_VIDEO_META (依赖 PP/WB/拍摄状态读取)")
+    set(ZVP_EFF_FEAT_VIDEO_META OFF)
 endif()
 
 set(ZVP_FEAT_DEFS "")
@@ -257,6 +269,9 @@ if(ZVP_EFF_FEAT_DOUBLE_EXP)
 endif()
 if(ZVP_EFF_FEAT_POSE_GUIDE)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_pose.c)
+endif()
+if(ZVP_EFF_FEAT_FILTER_LOG)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_filter_log.c)
 endif()
 if(ZVP_TJPGD_SOURCES)
     list(APPEND ZVP_LOGIC_SOURCES ${ZVP_TJPGD_SOURCES})
@@ -422,6 +437,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/zvp_fopen_hook.c
         src/zvp_capture_probe.c
         src/zvp_modules.c
+        src/zvp_video_meta.c
         src/zvp_entry.c
     )
 

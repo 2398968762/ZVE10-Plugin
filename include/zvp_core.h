@@ -53,6 +53,12 @@
 #ifndef ZVP_FEAT_WIFI5G
 #define ZVP_FEAT_WIFI5G 1
 #endif
+#ifndef ZVP_FEAT_VIDEO_META
+#define ZVP_FEAT_VIDEO_META 1
+#endif
+#ifndef ZVP_FEAT_FILTER_LOG
+#define ZVP_FEAT_FILTER_LOG 1
+#endif
 
 #ifdef __cplusplus
 extern "C" {

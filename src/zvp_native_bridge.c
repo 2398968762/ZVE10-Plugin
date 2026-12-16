@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
@@ -35,6 +36,150 @@ int zvp_bridge_init_platform(zvp_wifi5g_platform_ops_t *out_wifi_ops,
     }
     return 0;
 }
+
+/* ============================================================================
+ * 原厂 WB 状态读取桥接（FW 2.03 / viewUnified2.so）
+ *
+ * WrapperWhiteBalance::getWhiteBalanceDecimalVal(
+ *     ViewBaseProduct* product,
+ *     WRAPPER_WHITE_BALANCE* out_mode,
+ *     int* out_kelvin,
+ *     int* out_shift0,
+ *     int* out_shift1,
+ *     WRAPPER_WHITE_BALANCE default_mode)
+ *
+ * default_mode 必须为 0，否则原厂路径直接回落到传入的默认值而不读当前状态。
+ * 函数首段签名 + dlsym 地址双重锚定，固件偏移不符时不调用。
+ * ========================================================================== */
+#if !defined(ZVP_HOST_TEST)
+#define ZVP_WB_CTOR_OFF   0x005D59C4u
+#define ZVP_WB_DTOR_OFF   0x005D598Cu
+#define ZVP_WB_GET_OFF    0x005D7B8Cu
+
+static const uint8_t k_wb_ctor_sig[28] = {
+    0xb0u, 0xb5u, 0x00u, 0xafu, 0x05u, 0x4cu, 0x05u, 0x46u,
+    0xb6u, 0xf7u, 0x16u, 0xe2u, 0x04u, 0x4bu, 0x7cu, 0x44u,
+    0x28u, 0x46u, 0xe3u, 0x58u, 0x08u, 0x33u, 0x2bu, 0x60u,
+    0xb0u, 0xbdu, 0x00u, 0xbfu,
+};
+static const uint8_t k_wb_dtor_sig[28] = {
+    0x98u, 0xb5u, 0x04u, 0x46u, 0x05u, 0x4bu, 0x00u, 0xafu,
+    0x05u, 0x4au, 0x7bu, 0x44u, 0x9bu, 0x58u, 0x08u, 0x33u,
+    0x03u, 0x60u, 0xb6u, 0xf7u, 0xb6u, 0xe3u, 0x20u, 0x46u,
+    0x98u, 0xbdu, 0x00u, 0xbfu,
+};
+static const uint8_t k_wb_get_sig[32] = {
+    0x2du, 0xe9u, 0xf0u, 0x4fu, 0xadu, 0xf5u, 0x6bu, 0x7du,
+    0x00u, 0xafu, 0x98u, 0x46u, 0x81u, 0x46u, 0xd7u, 0xf8u,
+    0xd8u, 0x33u, 0x07u, 0xf5u, 0x67u, 0x70u, 0x14u, 0x46u,
+    0xd7u, 0xf8u, 0xd0u, 0x63u, 0xd7u, 0xf8u, 0xd4u, 0x53u,
+};
+
+typedef void (*zvp_wb_ctor_t)(void *self);
+typedef void (*zvp_wb_dtor_t)(void *self);
+typedef int  (*zvp_wb_get_t)(void *self, void *product,
+                             int *out_mode, int *out_kelvin,
+                             int *out_shift0, int *out_shift1,
+                             int default_mode);
+
+static struct {
+    bool          probed;
+    zvp_wb_ctor_t ctor;
+    zvp_wb_dtor_t dtor;
+    zvp_wb_get_t  get;
+} s_wb;
+
+static void wb_resolve(void)
+{
+    if (s_wb.probed) {
+        return;
+    }
+    s_wb.probed = true;
+
+    static const char k_vu2[] = "/usr/lib/viewUnified2.so";
+    uintptr_t vb = zvp_hal_find_module_base("viewUnified2.so");
+    if (!vb) {
+        zvp_logf("[wb] viewUnified2.so 未加载，WB 读取不可用");
+        return;
+    }
+
+    void *ctor = zvp_hal_find_sym("_ZN19WrapperWhiteBalanceC1Ev", k_vu2);
+    void *dtor = zvp_hal_find_sym("_ZN19WrapperWhiteBalanceD1Ev", k_vu2);
+    void *get  = zvp_hal_find_sym(
+        "_ZN19WrapperWhiteBalance25getWhiteBalanceDecimalValEP15ViewBaseProductPNS_21WRAPPER_WHITE_BALANCEEPiS4_S4_S2_",
+        k_vu2);
+
+    bool sym_ok = ctor == (void *)(vb + ZVP_WB_CTOR_OFF + 1u) &&
+                  dtor == (void *)(vb + ZVP_WB_DTOR_OFF + 1u) &&
+                  get  == (void *)(vb + ZVP_WB_GET_OFF  + 1u);
+    bool sig_ok = sym_ok &&
+                  memcmp((const void *)(vb + ZVP_WB_CTOR_OFF), k_wb_ctor_sig,
+                         sizeof(k_wb_ctor_sig)) == 0 &&
+                  memcmp((const void *)(vb + ZVP_WB_DTOR_OFF), k_wb_dtor_sig,
+                         sizeof(k_wb_dtor_sig)) == 0 &&
+                  memcmp((const void *)(vb + ZVP_WB_GET_OFF), k_wb_get_sig,
+                         sizeof(k_wb_get_sig)) == 0;
+    if (!sig_ok) {
+        zvp_logf("[wb] 原厂 WB 符号锚定失败 vb=0x%08x sym=%d sig=%d",
+                 (unsigned)vb, sym_ok ? 1 : 0, sig_ok ? 1 : 0);
+        return;
+    }
+
+    s_wb.ctor = (zvp_wb_ctor_t)(vb + ZVP_WB_CTOR_OFF + 1u);
+    s_wb.dtor = (zvp_wb_dtor_t)(vb + ZVP_WB_DTOR_OFF + 1u);
+    s_wb.get  = (zvp_wb_get_t)(vb + ZVP_WB_GET_OFF  + 1u);
+    zvp_logf("[wb] 原厂 WB 读取已就绪 vb=0x%08x", (unsigned)vb);
+}
+
+bool zvp_bridge_wb_read(zvp_wb_state_t *out)
+{
+    if (!out) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    wb_resolve();
+    if (!s_wb.get || !s_wb.ctor || !s_wb.dtor) {
+        return false;
+    }
+
+    /* 原厂对象仅写入 vptr（4 字节），32 字节对齐栈槽足够安全。 */
+    _Alignas(8) uint8_t wrapper[32];
+    memset(wrapper, 0, sizeof(wrapper));
+    int mode = 17;
+    int kelvin = 0;
+    int shift0 = 0;
+    int shift1 = 0;
+
+    s_wb.ctor(wrapper);
+    int rc = s_wb.get(wrapper, NULL, &mode, &kelvin, &shift0, &shift1, 0);
+    s_wb.dtor(wrapper);
+    if (rc < 0) {
+        static uint64_t s_last_err_ms = 0u;
+        uint64_t now = zvp_monotonic_ms();
+        if (s_last_err_ms == 0u || now < s_last_err_ms ||
+            (now - s_last_err_ms) >= 5000u) {
+            s_last_err_ms = now;
+            zvp_logf("[wb] 原厂 WB 读取失败 rc=%d", rc);
+        }
+        return false;
+    }
+
+    out->valid    = true;
+    out->mode     = mode;
+    out->kelvin   = kelvin;
+    out->shift_ab = shift0;  /* 真机标定：第 4 个出参 = A-B 轴 */
+    out->shift_gm = shift1;  /* 真机标定：第 5 个出参 = G-M 轴 */
+    return true;
+}
+#else
+bool zvp_bridge_wb_read(zvp_wb_state_t *out)
+{
+    if (out) {
+        memset(out, 0, sizeof(*out));
+    }
+    return false;
+}
+#endif /* !ZVP_HOST_TEST */
 
 /* ============================================================================
  * 净室色彩引擎平台桥接 (viewUnified2 刷新 + YAP 颗粒 + dcv_psf 黑柔滤镜)
@@ -1905,6 +2050,27 @@ bool zvp_bridge_picture_profile_read(int *out_pp)
     return true;
 }
 
+/* 按功能 ID 读取 PP 子项值（影像元数据 sidecar 用）。
+ * 已标定 fid：347=Gamma、356=饱和度、357=色彩相位、365=色彩模式、
+ * 367..372=色彩浓度 R/G/B/C/M/Y。 */
+bool zvp_bridge_pp_value_read(int func_id, int *out_value)
+{
+    if (!out_value || func_id < 0 || func_id > 745) {
+        return false;
+    }
+    void *manager = mode_dial_pp_manager();
+    if (!manager) {
+        return false;
+    }
+    int value = -1;
+    s_expmode.pp_get(manager, func_id, &value);
+    if (value < 0) {
+        return false;
+    }
+    *out_value = value;
+    return true;
+}
+
 bool zvp_bridge_picture_profile_apply(int pp)
 {
     void *manager = pp >= ZVP_DIAL_PP_OFF && pp <= ZVP_DIAL_PP_MAX
@@ -1941,3 +2107,69 @@ void zvp_bridge_read_shoot_state(zvp_shoot_state_t *out)
     }
 }
 #endif /* ZVP_FEAT_ZOOM_LEVER */
+
+#if ZVP_FEAT_FILTER_LOG
+static void flog_plat_log(const char *msg)
+{
+    if (msg && msg[0]) {
+        zvp_logf("%s", msg);
+    }
+}
+
+static bool flog_plat_read_lut_snapshot(zvp_filter_log_snap_t *out)
+{
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    out->strength_pct = 100u;
+    out->sharpness    = (int8_t)ZVP_LUT_SHARPNESS_NATIVE;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return false;
+    uint32_t sel = rt->lut.active_sel;
+    if (sel >= rt->lut.num_slots || sel >= ZVP_LUT_NUM_SLOTS) {
+        sel = 0u;
+    }
+    out->slot = sel;
+    if (sel == 0u) {
+        snprintf(out->short_name, sizeof(out->short_name), "STOCK");
+        snprintf(out->look_name, sizeof(out->look_name), "Stock");
+        return true;
+    }
+    const char *sname = rt->lut.look_short_names[sel][0]
+                      ? rt->lut.look_short_names[sel]
+                      : zvp_lut_short_display_name(rt->lut.look_ids[sel], rt->lut.look_names[sel]);
+    snprintf(out->short_name, sizeof(out->short_name), "%.15s", sname ? sname : "LOOK");
+    snprintf(out->look_name, sizeof(out->look_name), "%.63s",
+             rt->lut.look_names[sel][0] ? rt->lut.look_names[sel] : out->short_name);
+    uint8_t s10 = rt->lut.adjust[sel].strength10;
+    if (s10 < ZVP_LUT_STRENGTH_MIN || s10 > ZVP_LUT_STRENGTH_MAX) {
+        s10 = ZVP_LUT_STRENGTH_DEFAULT;
+    }
+    out->strength_pct = (uint16_t)s10 * 10u;
+    out->contrast     = rt->lut.adjust[sel].contrast;
+    out->highlights   = rt->lut.adjust[sel].highlights;
+    out->shadows      = rt->lut.adjust[sel].shadows;
+    out->fade         = rt->lut.adjust[sel].fade;
+    out->saturation   = rt->lut.adjust[sel].saturation;
+    out->sharpness    = rt->lut.sharpness[sel];
+    out->grain        = rt->lut.grain[sel];
+    out->soft         = rt->lut.soft[sel];
+    out->wb_ba        = rt->lut.ext_adjust[sel].wb_ba;
+    out->wb_gm        = rt->lut.ext_adjust[sel].wb_gm;
+    return true;
+}
+
+int zvp_bridge_init_filter_log_ops(zvp_filter_log_ops_t *out_ops)
+{
+    if (!out_ops) return -1;
+    memset(out_ops, 0, sizeof(*out_ops));
+#if !defined(ZVP_HOST_TEST)
+    out_ops->read_file          = zvp_hal_read_file;
+    out_ops->atomic_write_file  = zvp_hal_atomic_write_file;
+    out_ops->remove_file        = zvp_hal_remove_file;
+    out_ops->append_sd_file_hdr = zvp_hal_append_sd_file_hdr;
+    out_ops->read_lut_snapshot  = flog_plat_read_lut_snapshot;
+    out_ops->log_line           = flog_plat_log;
+#endif
+    return 0;
+}
+#endif /* ZVP_FEAT_FILTER_LOG */

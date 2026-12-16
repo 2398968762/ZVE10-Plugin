@@ -37,6 +37,12 @@
 #if ZVP_FEAT_PALETTE
 #include "zvp_palette.h"
 #endif
+#if ZVP_FEAT_VIDEO_META
+#include "zvp_video_meta.h"
+#endif
+#if ZVP_FEAT_FILTER_LOG
+#include "zvp_filter_log.h"
+#endif
 #if ZVP_FEAT_NATIVE_TOUCH
 #include "zvp_menu_touch.h"
 #endif
@@ -114,6 +120,9 @@ int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops);
 #if ZVP_FEAT_COLOR_CAL
 int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
 #endif
+#if ZVP_FEAT_FILTER_LOG
+int zvp_bridge_init_filter_log_ops(zvp_filter_log_ops_t *out_ops);
+#endif
 #if ZVP_FEAT_NATIVE_TOUCH
 int zvp_bridge_init_menu_touch_ops(zvp_menu_touch_ops_t *out_ops);
 #endif
@@ -144,6 +153,19 @@ int zvp_bridge_shoot_auto_commit(uint8_t category);
 bool zvp_bridge_shoot_category_read(uint8_t *out_category);
 bool zvp_bridge_picture_profile_read(int *out_pp);
 bool zvp_bridge_picture_profile_apply(int pp);
+/* 按功能 ID 读取 PP 子项（影像元数据 sidecar 用）。 */
+bool zvp_bridge_pp_value_read(int func_id, int *out_value);
+
+/* 原厂 WB 状态。shift_ab/shift_gm 为 1/1000 步，范围 -1000..+1000。 */
+typedef struct zvp_wb_state {
+    bool valid;
+    int  mode;       /* WRAPPER_WHITE_BALANCE，1=自动 .. 15=自定义3，17=unknown */
+    int  kelvin;     /* 实际色温 K 值；AWB 等模式下为 0 */
+    int  shift_ab;   /* A-B 轴：-1000 .. 0 .. +1000（端点字母方向未标定） */
+    int  shift_gm;   /* G-M 轴：-1000 .. 0 .. +1000（端点字母方向未标定） */
+} zvp_wb_state_t;
+
+bool zvp_bridge_wb_read(zvp_wb_state_t *out);
 void zvp_bridge_read_shoot_state(zvp_shoot_state_t *out);
 bool zvp_runtime_should_handle_native_touch(void);
 void zvp_bridge_cleanup_internal_drive_b(void);
@@ -444,6 +466,12 @@ typedef struct zvp_runtime {
 #endif
 #if ZVP_FEAT_DOUBLE_EXP
     zvp_dexp_ctx_t dexp;
+#endif
+#if ZVP_FEAT_VIDEO_META
+    zvp_video_meta_ctx_t video_meta;
+#endif
+#if ZVP_FEAT_FILTER_LOG
+    zvp_filter_log_ctx_t flog;
 #endif
 #if ZVP_FEAT_POSE_GUIDE
     zvp_pose_ctx_t pose;

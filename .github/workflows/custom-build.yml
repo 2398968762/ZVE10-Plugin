@@ -85,6 +85,14 @@ on:
         description: "[系统] 中国区 5GHz Wi-Fi 解锁"
         type: boolean
         default: false
+      feat_video_meta:
+        description: "[影像] 录像元数据 Sidecar JSON 输出 (依赖变焦拨杆/PP状态读取)"
+        type: boolean
+        default: false
+      feat_filter_log:
+        description: "[影像] 拍照滤镜记录 ([cap] 日志与 SD 卡 /ZVP/filter_log.csv)"
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -131,6 +139,8 @@ jobs:
           F_SOUND: ${{ inputs.feat_sound }}
           F_ZOOM_LEVER: ${{ inputs.feat_zoom_lever }}
           F_WIFI5G: ${{ inputs.feat_wifi5g }}
+          F_VIDEO_META: ${{ inputs.feat_video_meta }}
+          F_FILTER_LOG: ${{ inputs.feat_filter_log }}
         run: |
           to_onoff() { [ "$1" = "true" ] && echo "ON" || echo "OFF"; }
 
@@ -160,6 +170,8 @@ jobs:
           -DZVP_FEAT_SOUND=$(to_onoff "$F_SOUND")
           -DZVP_FEAT_ZOOM_LEVER=$(to_onoff "$F_ZOOM_LEVER")
           -DZVP_FEAT_WIFI5G=$(to_onoff "$F_WIFI5G")
+          -DZVP_FEAT_VIDEO_META=$(to_onoff "$F_VIDEO_META")
+          -DZVP_FEAT_FILTER_LOG=$(to_onoff "$F_FILTER_LOG")
           EOF
           )"
             FEAT_ARGS="$(echo "$FEAT_ARGS" | tr '\n' ' ')"

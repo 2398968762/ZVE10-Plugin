@@ -1603,11 +1603,17 @@ static void rollback_state_on_gate_block(zvp_gate_status_t st,
         (void)unlink(ZVP_CAL_CFG_PATH);
         (void)unlink(ZVP_LUT_CFG_PATH);
         (void)unlink(ZVP_LUT_BUNDLE_PATH);
+#if ZVP_FEAT_FILTER_LOG
+        (void)unlink(ZVP_FLOG_CFG_PATH);
+#endif
     } else if (st == ZVP_GATE_DISABLED_UNINSTALL) {
         zvp_runtime_reset_prefs();
         (void)unlink(ZVP_CAL_CFG_PATH);
         (void)unlink(ZVP_LUT_CFG_PATH);
         (void)unlink(ZVP_LUT_BUNDLE_PATH);
+#if ZVP_FEAT_FILTER_LOG
+        (void)unlink(ZVP_FLOG_CFG_PATH);
+#endif
         bool un_ok = zvp_boot_guard_disable_preload(
             &s_bg_ops, ZVP_MODE_DMODE_PATH, ZVP_MODE_PRELOAD_PATH);
         (void)unlink(ZVP_BOOT_GUARD_PATH);

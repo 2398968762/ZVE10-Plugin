@@ -37,6 +37,9 @@
 #if ZVP_FEAT_PB_FOCUS
 #include "zvp_pb_focus.h"
 #endif
+#if ZVP_FEAT_FILTER_LOG
+#include "zvp_filter_log.h"
+#endif
 
 #include <assert.h>
 #include <errno.h>
@@ -9972,6 +9975,167 @@ static void test_pose_sd_bundle_ram_cache_zero_io(void)
 }
 #endif /* ZVP_FEAT_POSE_GUIDE */
 
+#if ZVP_FEAT_FILTER_LOG
+static struct {
+    char     cfg_bytes[64];
+    size_t   cfg_len;
+    bool     has_cfg;
+    char     csv_buf[4096];
+    size_t   csv_len;
+    char     csv_path[128];
+    uint32_t append_calls;
+    char     logs[16][256];
+    uint32_t log_count;
+    zvp_filter_log_snap_t snap;
+} g_flog_mock;
+
+static int mock_flog_read(const char *path, void *buf, size_t cap, size_t *out_len)
+{
+    (void)path;
+    if (!g_flog_mock.has_cfg || g_flog_mock.cfg_len > cap) return -ENOENT;
+    memcpy(buf, g_flog_mock.cfg_bytes, g_flog_mock.cfg_len);
+    if (out_len) *out_len = g_flog_mock.cfg_len;
+    return 0;
+}
+
+static int mock_flog_write(const char *dir, const char *path, const void *buf, size_t len)
+{
+    (void)dir;
+    (void)path;
+    if (len > sizeof(g_flog_mock.cfg_bytes)) return -ENOSPC;
+    memcpy(g_flog_mock.cfg_bytes, buf, len);
+    g_flog_mock.cfg_len = len;
+    g_flog_mock.has_cfg = true;
+    return 0;
+}
+
+static int mock_flog_remove(const char *path)
+{
+    (void)path;
+    g_flog_mock.has_cfg = false;
+    g_flog_mock.cfg_len = 0u;
+    return 0;
+}
+
+static int mock_flog_append_hdr(const char *dir, const char *path,
+                                const void *hdr, size_t hdr_len,
+                                const void *data, size_t data_len)
+{
+    (void)dir;
+    snprintf(g_flog_mock.csv_path, sizeof(g_flog_mock.csv_path), "%s", path);
+    g_flog_mock.append_calls++;
+    if (g_flog_mock.csv_len == 0u && hdr && hdr_len > 0u) {
+        assert(g_flog_mock.csv_len + hdr_len < sizeof(g_flog_mock.csv_buf));
+        memcpy(g_flog_mock.csv_buf + g_flog_mock.csv_len, hdr, hdr_len);
+        g_flog_mock.csv_len += hdr_len;
+    }
+    if (data && data_len > 0u) {
+        assert(g_flog_mock.csv_len + data_len < sizeof(g_flog_mock.csv_buf));
+        memcpy(g_flog_mock.csv_buf + g_flog_mock.csv_len, data, data_len);
+        g_flog_mock.csv_len += data_len;
+    }
+    g_flog_mock.csv_buf[g_flog_mock.csv_len] = '\0';
+    return 0;
+}
+
+static bool mock_flog_read_snap(zvp_filter_log_snap_t *out_snap)
+{
+    *out_snap = g_flog_mock.snap;
+    return true;
+}
+
+static void mock_flog_log(const char *msg)
+{
+    if (g_flog_mock.log_count < 16u && msg) {
+        snprintf(g_flog_mock.logs[g_flog_mock.log_count++], 256u, "%s", msg);
+    }
+}
+
+static void test_filter_log_pipeline(void)
+{
+    /* 1. 路径判定 */
+    assert(zvp_filter_log_is_photo_path("A:\\DCIM\\100MSDCF\\DSC03479.JPG"));
+    assert(zvp_filter_log_is_photo_path("A:/DCIM/100MSDCF/DSC03479.ARW"));
+    assert(zvp_filter_log_is_photo_path("B:\\DCIM\\101MSDCF\\_DSC0001.HIF"));
+    assert(zvp_filter_log_is_photo_path("/mnt/sd/DCIM/100MSDCF/IMG_0001.jpeg"));
+    assert(!zvp_filter_log_is_photo_path("A:/DCIM/100MSDCF/._DSC03479.JPG"));
+    assert(!zvp_filter_log_is_photo_path("A:/PRIVATE/M4ROOT/CLIP/C0043.MP4"));
+    assert(!zvp_filter_log_is_photo_path("A:/ZVP/POSES/pose01.JPG"));
+
+    /* 2. RAW+J 双格式入队 + 仅写模式过滤 */
+    zvp_filter_log_reset_queue();
+    zvp_filter_log_note_photo_write("A:\\DCIM\\100MSDCF\\DSC03479.JPG", 1); /* 只读忽略 */
+    char popped[256];
+    assert(!zvp_filter_log_pop_noted_path(popped, sizeof(popped)));
+
+    zvp_filter_log_note_photo_write("A:\\DCIM\\100MSDCF\\DSC03479.ARW", 6);
+    zvp_filter_log_note_photo_write("A:\\DCIM\\100MSDCF\\DSC03479.JPG", 6);
+    assert(zvp_filter_log_pop_noted_path(popped, sizeof(popped)));
+    assert(strcmp(popped, "A:\\DCIM\\100MSDCF\\DSC03479.ARW") == 0);
+    assert(zvp_filter_log_pop_noted_path(popped, sizeof(popped)));
+    assert(strcmp(popped, "A:\\DCIM\\100MSDCF\\DSC03479.JPG") == 0);
+    assert(!zvp_filter_log_pop_noted_path(popped, sizeof(popped)));
+
+    /* 3. 初始化、RAW+J 消费、CSV 写入与去重 */
+    memset(&g_flog_mock, 0, sizeof(g_flog_mock));
+    g_flog_mock.snap.slot = 55u;
+    snprintf(g_flog_mock.snap.short_name, sizeof(g_flog_mock.snap.short_name), "HNCS_X2D");
+    snprintf(g_flog_mock.snap.look_name, sizeof(g_flog_mock.snap.look_name), "Hasselblad, \"X2D\"");
+    g_flog_mock.snap.strength_pct = 100u;
+    g_flog_mock.snap.contrast     = 1;
+    g_flog_mock.snap.sharpness    = 127;
+
+    zvp_filter_log_ops_t ops = {
+        .read_file          = mock_flog_read,
+        .atomic_write_file  = mock_flog_write,
+        .remove_file        = mock_flog_remove,
+        .append_sd_file_hdr = mock_flog_append_hdr,
+        .read_lut_snapshot  = mock_flog_read_snap,
+        .log_line           = mock_flog_log,
+    };
+    zvp_filter_log_ctx_t ctx;
+    assert(zvp_filter_log_init(&ctx, &ops) == 0);
+    assert(ctx.enabled);
+
+    zvp_filter_log_note_photo_write("A:\\DCIM\\100MSDCF\\DSC03479.ARW", 6);
+    zvp_filter_log_note_photo_write("A:\\DCIM\\100MSDCF\\DSC03479.JPG", 6);
+    /* 重复同一 JPG 应在 3s 窗口内被去重 */
+    zvp_filter_log_note_photo_write("A:\\DCIM\\100MSDCF\\DSC03479.JPG", 6);
+
+    assert(zvp_filter_log_tick(&ctx, 1000u));
+    assert(ctx.recorded_count == 2u);
+    assert(ctx.failed_count == 0u);
+    assert(strcmp(ctx.last_file, "DSC03479.JPG") == 0);
+    assert(strcmp(ctx.last_look, "HNCS_X2D") == 0);
+    assert(strcmp(g_flog_mock.csv_path, "A:/ZVP/filter_log.csv") == 0);
+    assert(g_flog_mock.append_calls == 2u);
+    assert(strstr(g_flog_mock.logs[1], "[cap] DSC03479.ARW <- slot=55 HNCS_X2D con=+1") != NULL);
+    assert(strstr(g_flog_mock.logs[2], "[cap] DSC03479.JPG <- slot=55 HNCS_X2D con=+1") != NULL);
+    /* CSV 转义与单表头校验 */
+    assert(strstr(g_flog_mock.csv_buf, "\"Hasselblad, \"\"X2D\"\"\"") != NULL);
+    const char *first_hdr = strstr(g_flog_mock.csv_buf, "file,path,slot,");
+    assert(first_hdr != NULL);
+    assert(strstr(first_hdr + 10, "file,path,slot,") == NULL);
+
+    /* 4. 开关持久化与复位 */
+    assert(!zvp_filter_log_toggle(&ctx));
+    assert(g_flog_mock.has_cfg);
+    zvp_filter_log_ctx_t ctx2;
+    assert(zvp_filter_log_init(&ctx2, &ops) == 0);
+    assert(!ctx2.enabled);
+    zvp_filter_log_note_photo_write("A:\\DCIM\\100MSDCF\\DSC03480.JPG", 6);
+    assert(!zvp_filter_log_tick(&ctx2, 5000u));
+    assert(ctx2.recorded_count == 0u);
+
+    assert(zvp_filter_log_reset_factory(&ctx2) == 0);
+    assert(ctx2.enabled);
+    assert(!g_flog_mock.has_cfg);
+    zvp_filter_log_shutdown(&ctx2);
+    zvp_filter_log_shutdown(&ctx);
+    printf("  [OK] test_filter_log_pipeline\n");
+}
+#endif /* ZVP_FEAT_FILTER_LOG */
+
 int main(void)
 {
     test_gate_logic();
@@ -10078,6 +10242,9 @@ int main(void)
     test_pose_memory_lifecycle_mutex_and_zoom_lever();
     test_pose_multi_angle_groups();
     test_pose_sd_bundle_ram_cache_zero_io();
+#endif
+#if ZVP_FEAT_FILTER_LOG
+    test_filter_log_pipeline();
 #endif
     printf("[通过] zvp 全部核心逻辑单元测试通过！\n");
     return 0;

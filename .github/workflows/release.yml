@@ -173,7 +173,7 @@ jobs:
           cat > ../release-notes.md <<'EOF'
           ## ZVE10-Plugin Prebuilt Binaries (Full & Lite)
 
-          - **Full (`full`)**: All 16 feature modules enabled (LUT V2/V1, Color Pad + Fn long-press, Color Cal, Aspect Mask, Pose Guide, Playback Focus Box, HiRes/OpenGate, Safety Shutter, Focus/Film Bracketing, Double Exposure, Custom Shutter Sound, Zoom Lever / Virtual Mode Dial, CN 5GHz Wi-Fi, Native Menu/Fn Touch).
+          - **Full (`full`)**: All 18 feature modules enabled (LUT V2/V1, Color Pad + Fn long-press, Color Cal, Aspect Mask, Pose Guide, Playback Focus Box, HiRes/OpenGate, Safety Shutter, Focus/Film Bracketing, Double Exposure, Video Metadata Sidecar, Filter Record, Custom Shutter Sound, Zoom Lever / Virtual Mode Dial, CN 5GHz Wi-Fi, Native Menu/Fn Touch).
           - **Lite (`lite`)**: Core runtime + LUT (V2 & V1 bundles, left-edge swipe drawer, `Fn` key 100% stock passthrough) + Color Calibration / Monitor LUT + Native Menu/Fn Touch.
           - Need a different combination? Use the **Actions -> Custom Plugin Build** workflow to build a custom `.so` directly in GitHub Actions.
 

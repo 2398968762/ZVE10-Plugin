@@ -28,6 +28,9 @@ int      zvp_hal_read_sd_head(const char *path, void *buf, size_t cap, size_t *o
 /* 双重曝光独立目录 I/O（受 zvp_hal_fsys_io_lock 保护，不触碰 DCIM/AVF_INFO） */
 int      zvp_hal_fsys_mkdir(const char *path);
 int      zvp_hal_write_sd_file(const char *dir, const char *path, const void *buf, size_t len);
+int      zvp_hal_append_sd_file_hdr(const char *dir, const char *path,
+                                    const void *hdr, size_t hdr_len,
+                                    const void *data, size_t data_len);
 int      zvp_hal_read_sd_range(const char *path, size_t offset, void *buf, size_t len, size_t *out_len);
 void     zvp_hal_fsys_io_lock(void);
 void     zvp_hal_fsys_io_unlock(void);
@@ -36,6 +39,13 @@ int      zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_item
 #endif
 #if ZVP_FEAT_POSE_GUIDE
 int      zvp_hal_scan_sd_poses(zvp_pose_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
+#endif
+#if ZVP_FEAT_VIDEO_META
+int      zvp_hal_scan_m4root_clips(zvp_clip_baseline_t *io_base,
+                                   char *out_new_stem, size_t stem_cap,
+                                   char *out_dir, size_t dir_cap,
+                                   uint32_t *out_total_clips);
+void     zvp_hal_m4root_baseline_mark(zvp_clip_baseline_t *base, const char *stem);
 #endif
 
 /* Sony Model / Backup / CacheMgr / ViewStatus 统一抽象 (hal_sony_model.c) */

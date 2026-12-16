@@ -460,6 +460,78 @@ static const zvp_module_t k_mod_dexp = {
 };
 #endif
 
+#if ZVP_FEAT_VIDEO_META
+static int mod_video_meta_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    return zvp_video_meta_init(&rt->video_meta);
+}
+
+static bool mod_video_meta_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                                bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+    char toast[96];
+    toast[0] = '\0';
+    bool wrote = zvp_video_meta_tick(&rt->video_meta, now_ms, toast, sizeof(toast));
+    if (wrote && out_need_ui_refresh) {
+        *out_need_ui_refresh = true;
+    }
+    return false;
+}
+
+static void mod_video_meta_shutdown(zvp_runtime_t *rt)
+{
+    zvp_video_meta_shutdown(&rt->video_meta);
+}
+
+static const zvp_module_t k_mod_video_meta = {
+    .name             = "video_meta",
+    .init             = mod_video_meta_init,
+    .tick             = mod_video_meta_tick,
+    .shutdown         = mod_video_meta_shutdown,
+};
+#endif
+
+#if ZVP_FEAT_FILTER_LOG
+static int mod_filter_log_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_filter_log_ops_t fops;
+    zvp_bridge_init_filter_log_ops(&fops);
+    return zvp_filter_log_init(&rt->flog, &fops);
+}
+
+static bool mod_filter_log_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                                bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+    bool hit = zvp_filter_log_tick(&rt->flog, now_ms);
+    if (hit && out_need_ui_refresh) {
+        *out_need_ui_refresh = true;
+    }
+    return false;
+}
+
+static int mod_filter_log_reset_factory(zvp_runtime_t *rt)
+{
+    return zvp_filter_log_reset_factory(&rt->flog);
+}
+
+static void mod_filter_log_shutdown(zvp_runtime_t *rt)
+{
+    zvp_filter_log_shutdown(&rt->flog);
+}
+
+static const zvp_module_t k_mod_filter_log = {
+    .name          = "filter_log",
+    .init          = mod_filter_log_init,
+    .tick          = mod_filter_log_tick,
+    .reset_factory = mod_filter_log_reset_factory,
+    .shutdown      = mod_filter_log_shutdown,
+};
+#endif
+
 #if ZVP_FEAT_POSE_GUIDE
 static int mod_pose_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
@@ -939,6 +1011,12 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_FEAT_DOUBLE_EXP
     &k_mod_dexp,
+#endif
+#if ZVP_FEAT_VIDEO_META
+    &k_mod_video_meta,
+#endif
+#if ZVP_FEAT_FILTER_LOG
+    &k_mod_filter_log,
 #endif
 #if ZVP_FEAT_POSE_GUIDE
     &k_mod_pose,
