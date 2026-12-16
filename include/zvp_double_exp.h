@@ -97,7 +97,8 @@ typedef enum zvp_dexp_err {
     ZVP_DEXP_ERR_WRITE_FAILED,
     ZVP_DEXP_ERR_CANCELED,
     ZVP_DEXP_ERR_PLAYBACK_ENTER,
-    ZVP_DEXP_ERR_BUSY
+    ZVP_DEXP_ERR_BUSY,
+    ZVP_DEXP_ERR_POSE_ACTIVE
 } zvp_dexp_err_t;
 
 typedef struct zvp_dexp_config {
@@ -142,6 +143,7 @@ typedef struct zvp_dexp_platform_ops {
     bool (*is_movie_recording)(void);
     bool (*is_focus_bracket_running)(void);
     bool (*is_film_bracket_active)(void);
+    bool (*is_pose_active)(void);
     void *(*alloc)(size_t size);
     void  (*free)(void *ptr);
     /* 可选：释放鬼影缓冲前立即解绑 LVGL 图像源并隐藏控件，避免 UAF（仅 UI 线程调用） */

@@ -14,6 +14,7 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
     st->native_ui_open = false;
     st->palette_active = false;
     st->edge_swipe_enabled = true;
+    st->pose_edge_swipe_enabled = true;
     st->fn_long_enabled = true;
     st->lut_ruler_active = false;
     st->auto_flip = true;
@@ -159,6 +160,11 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
         "虚拟模式拨盘", "Virtual Mode Dial", "Vòng xoay chế độ ảo"
     },
+    /* 不占用任何原厂自定义键槽：纯插件姿势引导开关/切下一张 */
+    [ZVP_ZOOM_FUNC_POSE_GUIDE] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "姿势引导", "Pose Guide", "Dáng mẫu"
+    },
 };
 
 static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
@@ -271,7 +277,8 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
            func == ZVP_ZOOM_FUNC_DISABLE ||
            func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
            func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
-           func == ZVP_ZOOM_FUNC_MODE_DIAL;
+           func == ZVP_ZOOM_FUNC_MODE_DIAL ||
+           func == ZVP_ZOOM_FUNC_POSE_GUIDE;
 }
 
 zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
@@ -492,6 +499,13 @@ void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable)
     }
 }
 
+void zvp_input_set_pose_edge_swipe_enabled(zvp_input_state_t *st, bool enable)
+{
+    if (st) {
+        st->pose_edge_swipe_enabled = enable;
+    }
+}
+
 void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable)
 {
     if (st) {
@@ -525,6 +539,19 @@ bool zvp_input_can_open_lut_drawer(const zvp_input_state_t *st)
     return st && st->edge_swipe_enabled &&
            !st->menu_visible && !st->lut_drawer_open &&
            !st->playback_active && !st->native_ui_open;
+}
+
+bool zvp_input_can_toggle_pose_edge(const zvp_input_state_t *st)
+{
+#if ZVP_FEAT_POSE_GUIDE
+    return st && st->pose_edge_swipe_enabled &&
+           !st->menu_visible && !st->lut_drawer_open &&
+           !st->playback_active && !st->native_ui_open &&
+           !st->mode_dial_visible && !st->extra_floats[6].visible;
+#else
+    (void)st;
+    return false;
+#endif
 }
 
 /* 通用长按判别状态机：>=500ms 触发 toggle_act 并吞掉事件；<500ms 松手回放暂扣事件 */
@@ -640,6 +667,11 @@ static bool zoom_func_is_enabled(zvp_zoom_func_t func)
         return false;
     }
 #endif
+#if !ZVP_FEAT_POSE_GUIDE
+    if (func == ZVP_ZOOM_FUNC_POSE_GUIDE) {
+        return false;
+    }
+#endif
     return (uint32_t)func < (uint32_t)ZVP_ZOOM_FUNC_COUNT;
 }
 
@@ -694,13 +726,18 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
                 }
                 return ZVP_ACT_CONSUME_SYS;
             }
+            if (func == ZVP_ZOOM_FUNC_POSE_GUIDE) {
+                return ZVP_ACT_CYCLE_POSE_GUIDE | ZVP_ACT_CONSUME_SYS;
+            }
             return remap_act | ZVP_ACT_CONSUME_SYS;
         }
         return ZVP_ACT_CONSUME_SYS;
     }
     if (*io_is_down) {
         *io_is_down = false;
-        if (func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || func == ZVP_ZOOM_FUNC_LUT_DRAWER) {
+        if (func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
+            func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
+            func == ZVP_ZOOM_FUNC_POSE_GUIDE) {
             return ZVP_ACT_CONSUME_SYS;
         }
         return remap_act | ZVP_ACT_CONSUME_SYS;
@@ -1215,7 +1252,7 @@ uint32_t zvp_input_process_touch(zvp_input_state_t *st,
     }
 
     if (!st->menu_visible && !st->lut_drawer_open) {
-        /* 1. 已处于左缘内滑监听状态 */
+        /* 1. 已处于左缘或右缘内滑监听状态 */
         if (st->edge_watch_active) {
             if (!is_down) {
                 st->edge_watch_active = false;
@@ -1225,41 +1262,72 @@ uint32_t zvp_input_process_touch(zvp_input_state_t *st,
             }
             int dx = (int)x - (int)st->edge_start_x;
             int dy = (int)y - (int)st->edge_start_y;
-            if (dx >= 36 && dx > iabs_input(dy)) {
-                st->edge_watch_active = false;
-                st->lut_drawer_open = true;
-                st->palette_active = false;
-                st->edge_swipe_consumed_until_up = true;
-                st->touch_pressed = false;
-                st->touch_x = x;
-                st->touch_y = y;
-                return ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_CONSUME_SYS;
-            }
-            if (dx < -12 || iabs_input(dy) >= 28) {
-                st->edge_watch_active = false;
-                st->edge_swipe_consumed_until_up = true;
-                st->touch_x = x;
-                st->touch_y = y;
-                return ZVP_ACT_CONSUME_SYS;
+            if (st->edge_watch_side == 0u) {
+                if (dx >= 36 && dx > iabs_input(dy)) {
+                    st->edge_watch_active = false;
+                    st->lut_drawer_open = true;
+                    st->palette_active = false;
+                    st->edge_swipe_consumed_until_up = true;
+                    st->touch_pressed = false;
+                    st->touch_x = x;
+                    st->touch_y = y;
+                    return ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_CONSUME_SYS;
+                }
+                if (dx < -12 || iabs_input(dy) >= 28) {
+                    st->edge_watch_active = false;
+                    st->edge_swipe_consumed_until_up = true;
+                    st->touch_x = x;
+                    st->touch_y = y;
+                    return ZVP_ACT_CONSUME_SYS;
+                }
+            } else {
+                if (dx <= -36 && (-dx) > iabs_input(dy)) {
+                    st->edge_watch_active = false;
+                    st->edge_swipe_consumed_until_up = true;
+                    st->touch_pressed = false;
+                    st->touch_x = x;
+                    st->touch_y = y;
+                    return ZVP_ACT_TOGGLE_POSE_GUIDE | ZVP_ACT_CONSUME_SYS;
+                }
+                if (dx > 12 || iabs_input(dy) >= 28) {
+                    st->edge_watch_active = false;
+                    st->edge_swipe_consumed_until_up = true;
+                    st->touch_x = x;
+                    st->touch_y = y;
+                    return ZVP_ACT_CONSUME_SYS;
+                }
             }
             st->touch_x = x;
             st->touch_y = y;
             return ZVP_ACT_CONSUME_SYS;
         }
 
-        /* 2. 主拍摄态下按压落在左侧触发区 (x<=48, 调色盘开启时仅限 y∈[56,155] 上方空隙) 且满足门禁，开始左滑监测 */
+        /* 2. 主拍摄态下按压落在左侧触发区 (x<=48, 调色盘开启时仅限 y∈[56,155] 上方空隙) 或右侧触发区 (x>=591, y∈[56,416]) */
         int16_t edge_max_y = st->palette_active ? 155 : 416;
         if (is_down && !st->touch_pressed && !st->mini_touch_active &&
-            !zvp_input_point_in_any_float(st, x, y) &&
-            zvp_input_can_open_lut_drawer(st) &&
-            x <= 48 && y >= 56 && y <= edge_max_y) {
-            st->edge_watch_active = true;
-            st->edge_start_x = x;
-            st->edge_start_y = y;
-            st->touch_pressed = true;
-            st->touch_x = x;
-            st->touch_y = y;
-            return ZVP_ACT_CONSUME_SYS;
+            !zvp_input_point_in_any_float(st, x, y)) {
+            if (zvp_input_can_open_lut_drawer(st) &&
+                x <= 48 && y >= 56 && y <= edge_max_y) {
+                st->edge_watch_active = true;
+                st->edge_watch_side = 0u;
+                st->edge_start_x = x;
+                st->edge_start_y = y;
+                st->touch_pressed = true;
+                st->touch_x = x;
+                st->touch_y = y;
+                return ZVP_ACT_CONSUME_SYS;
+            }
+            if (zvp_input_can_toggle_pose_edge(st) &&
+                x >= (ZVP_SCREEN_WIDTH - 49) && y >= 56 && y <= 416) {
+                st->edge_watch_active = true;
+                st->edge_watch_side = 1u;
+                st->edge_start_x = x;
+                st->edge_start_y = y;
+                st->touch_pressed = true;
+                st->touch_x = x;
+                st->touch_y = y;
+                return ZVP_ACT_CONSUME_SYS;
+            }
         }
 
         if (!zvp_input_has_active_overlay(st)) {

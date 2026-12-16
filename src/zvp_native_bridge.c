@@ -1412,6 +1412,16 @@ static bool dexp_plat_is_film_bracket_active(void)
 #endif
 }
 
+static bool dexp_plat_is_pose_active(void)
+{
+#if ZVP_FEAT_POSE_GUIDE
+    zvp_runtime_t *rt = zvp_runtime_get();
+    return rt ? zvp_pose_is_active(&rt->pose) : false;
+#else
+    return false;
+#endif
+}
+
 static void *dexp_plat_alloc(size_t size)
 {
     return malloc(size);
@@ -1447,6 +1457,7 @@ int zvp_bridge_init_dexp_ops(zvp_dexp_platform_ops_t *out_ops)
     out_ops->is_movie_recording       = zvp_hal_is_movie_recording;
     out_ops->is_focus_bracket_running = dexp_plat_is_focus_bracket_running;
     out_ops->is_film_bracket_active   = dexp_plat_is_film_bracket_active;
+    out_ops->is_pose_active           = dexp_plat_is_pose_active;
     out_ops->alloc                    = dexp_plat_alloc;
     out_ops->free                     = dexp_plat_free;
     out_ops->before_ghost_free        = zvp_ui_dexp_ghost_detach;
@@ -1455,6 +1466,58 @@ int zvp_bridge_init_dexp_ops(zvp_dexp_platform_ops_t *out_ops)
     return 0;
 }
 #endif /* ZVP_FEAT_DOUBLE_EXP */
+
+#if ZVP_FEAT_POSE_GUIDE
+#if !defined(ZVP_HOST_TEST)
+extern void zvp_ui_pose_overlay_detach(void);
+
+static bool pose_plat_is_dexp_active(void)
+{
+#if ZVP_FEAT_DOUBLE_EXP
+    zvp_runtime_t *rt = zvp_runtime_get();
+    return rt ? zvp_dexp_is_active(&rt->dexp) : false;
+#else
+    return false;
+#endif
+}
+
+static void *pose_plat_alloc(size_t size)
+{
+    return malloc(size);
+}
+
+static void pose_plat_free(void *ptr)
+{
+    free(ptr);
+}
+
+static void pose_plat_log(const char *msg)
+{
+    if (msg) {
+        zvp_logf("%s", msg);
+    }
+}
+#endif /* !ZVP_HOST_TEST */
+
+int zvp_bridge_init_pose_ops(zvp_pose_platform_ops_t *out_ops)
+{
+    if (!out_ops) {
+        return -1;
+    }
+    memset(out_ops, 0, sizeof(*out_ops));
+#if !defined(ZVP_HOST_TEST)
+    out_ops->scan_sd_poses      = zvp_hal_scan_sd_poses;
+    out_ops->read_sd_range      = zvp_hal_read_sd_range;
+    out_ops->is_dexp_active     = pose_plat_is_dexp_active;
+    out_ops->is_movie_recording = zvp_hal_is_movie_recording;
+    out_ops->alloc              = pose_plat_alloc;
+    out_ops->free            = pose_plat_free;
+    out_ops->before_buf_free = zvp_ui_pose_overlay_detach;
+    out_ops->log_msg         = pose_plat_log;
+#endif
+    return 0;
+}
+#endif /* ZVP_FEAT_POSE_GUIDE */
 
 /* ============================================================================
  * 虚拟模式拨盘：直接复用原厂曝光模式读写（不驱动原厂选择器界面、不写 Backup）

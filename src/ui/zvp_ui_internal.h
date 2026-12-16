@@ -282,6 +282,19 @@ void      zvp_ui_dexp_toggle_arm(zvp_runtime_t *rt, const char *src);
 void      zvp_ui_dexp_reset_state(void);
 #endif
 
+#if ZVP_FEAT_POSE_GUIDE
+void      zvp_ui_pose_overlay_build(zvp_ui_t *ui, lv_obj_t *scr);
+void      zvp_ui_pose_bars_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
+void      zvp_ui_pose_toggle(zvp_ui_t *ui, zvp_runtime_t *rt, const char *src);
+bool      zvp_ui_pose_overlay_should_show(const zvp_ui_t *ui, const zvp_runtime_t *rt);
+bool      zvp_ui_pose_picker_is_open(bool show_pose);
+void      zvp_ui_pose_overlay_detach(void);
+void      zvp_ui_pose_sync_overlay(zvp_ui_t *ui, const zvp_runtime_t *rt);
+void      zvp_ui_pose_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap,
+                                     bool *out_active);
+void      zvp_ui_pose_reset_state(void);
+#endif
+
 /* ============================================================================
  * 独立全屏/常驻浮窗接口
  * ========================================================================== */

@@ -17,6 +17,9 @@
 #include "zvp_double_exp.h"
 #include <unistd.h>
 #endif
+#if ZVP_FEAT_POSE_GUIDE
+#include "zvp_pose.h"
+#endif
 #include "zvp_lut.h"
 #include "zvp_color_blob.h"
 #include "zvp_zplook_builtins.h"
@@ -3318,8 +3321,8 @@ static void test_zoom_lever_remap(void)
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_T_AUX));
     assert(!zvp_input_is_zoom_keycode(ZVP_KEY_ISO));
 
-    /* 验证全部 26 个配置项的标签与目标键码表有效性（虚拟模式拨盘不占原厂键槽） */
-    assert(ZVP_ZOOM_FUNC_COUNT == 26);
+    /* 验证全部 27 个配置项的标签与目标键码表有效性（虚拟模式拨盘与姿势引导不占原厂键槽） */
+    assert(ZVP_ZOOM_FUNC_COUNT == 27);
     for (uint32_t f = 0u; f < ZVP_ZOOM_FUNC_COUNT; f++) {
         const char *zh = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_ZH);
         const char *en = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_EN);
@@ -3330,7 +3333,7 @@ static void test_zoom_lever_remap(void)
         if (!zvp_zoom_func_selectable((zvp_zoom_func_t)f) ||
             f == ZVP_ZOOM_FUNC_STOCK || f == ZVP_ZOOM_FUNC_DISABLE ||
             f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER ||
-            f == ZVP_ZOOM_FUNC_MODE_DIAL) {
+            f == ZVP_ZOOM_FUNC_MODE_DIAL || f == ZVP_ZOOM_FUNC_POSE_GUIDE) {
             assert(kc == 0u);
         } else {
             assert((kc & 0xFFFF0000u) == 0x15010000u);
@@ -6753,6 +6756,60 @@ static void test_lut_drawer_swipe_gates_and_keys(void)
     assert(st.lut_drawer_open && !st.menu_visible);
     assert(zvp_input_process_key(&st, ZVP_KEY_POWER, true, 1600u) == ZVP_ACT_CLOSE_LUT_DRAWER);
     assert(!st.lut_drawer_open);
+
+#if ZVP_FEAT_POSE_GUIDE
+    /* 9. 右缘内滑开关姿势引导：门禁、防误触取消、触发与 180° 翻转对称校验 */
+    assert(st.pose_edge_swipe_enabled && zvp_input_can_toggle_pose_edge(&st));
+
+    /* 关闭开关时完全透传，不进入监听 */
+    zvp_input_set_pose_edge_swipe_enabled(&st, false);
+    assert(!zvp_input_can_toggle_pose_edge(&st));
+    assert(zvp_input_process_touch(&st, 620, 200, true) == ZVP_ACT_NONE);
+    assert(!st.edge_watch_active);
+    assert(zvp_input_process_touch(&st, 560, 200, true) == ZVP_ACT_NONE);
+    assert(zvp_input_process_touch(&st, 560, 200, false) == ZVP_ACT_NONE);
+    zvp_input_set_pose_edge_swipe_enabled(&st, true);
+
+    /* 2x3 选姿弹窗打开 (extra_floats[6]) 或拨盘可见时禁止右缘误触发 */
+    zvp_input_set_extra_float(&st, 6u, true, 20, 50, 600, 328);
+    assert(!zvp_input_can_toggle_pose_edge(&st));
+    assert(zvp_input_process_touch(&st, 630, 200, true) == ZVP_ACT_NONE);
+    assert(zvp_input_process_touch(&st, 630, 200, false) == ZVP_ACT_NONE);
+    zvp_input_set_extra_float(&st, 6u, false, 20, 50, 600, 328);
+    assert(zvp_input_can_toggle_pose_edge(&st));
+
+    /* 纵向偏移过大 (|dy|>=28) 或反向右滑 (dx>12) 取消监听 */
+    assert(zvp_input_process_touch(&st, 610, 200, true) == ZVP_ACT_CONSUME_SYS);
+    assert(st.edge_watch_active && st.edge_watch_side == 1u);
+    assert(zvp_input_process_touch(&st, 600, 232, true) == ZVP_ACT_CONSUME_SYS);
+    assert(!st.edge_watch_active && st.edge_swipe_consumed_until_up);
+    assert(zvp_input_process_touch(&st, 550, 232, true) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_touch(&st, 550, 232, false) == ZVP_ACT_CONSUME_SYS);
+    st.mini_suppress_release = false;
+
+    assert(zvp_input_process_touch(&st, 600, 200, true) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_touch(&st, 616, 200, true) == ZVP_ACT_CONSUME_SYS);
+    assert(!st.edge_watch_active && st.edge_swipe_consumed_until_up);
+    assert(zvp_input_process_touch(&st, 616, 200, false) == ZVP_ACT_CONSUME_SYS);
+    st.mini_suppress_release = false;
+
+    /* 正常右缘起手 (x=615) 向内左滑 (dx=-40, dy=10 -> dx<=-36 && |dx|>|dy|) 触发开关姿势引导 */
+    assert(zvp_input_process_touch(&st, 615, 200, true) == ZVP_ACT_CONSUME_SYS);
+    assert(st.edge_watch_active && st.edge_watch_side == 1u);
+    assert(zvp_input_process_touch(&st, 575, 210, true) == (ZVP_ACT_TOGGLE_POSE_GUIDE | ZVP_ACT_CONSUME_SYS));
+    assert(!st.edge_watch_active && st.edge_swipe_consumed_until_up);
+    assert(zvp_input_process_touch(&st, 540, 210, true) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_touch(&st, 540, 210, false) == ZVP_ACT_CONSUME_SYS);
+    st.mini_suppress_release = false;
+
+    /* 180° 翻转态：物理左缘 x=10 -> x=54 映射为逻辑右缘 x=629 -> x=585，向内滑触发姿势引导 */
+    zvp_input_set_auto_flip(&st, true);
+    zvp_input_update_flip(&st, true);
+    assert(zvp_input_process_touch(&st, 10, 260, true) == ZVP_ACT_CONSUME_SYS);
+    assert(st.edge_watch_active && st.edge_watch_side == 1u);
+    assert(zvp_input_process_touch(&st, 54, 265, true) == (ZVP_ACT_TOGGLE_POSE_GUIDE | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_touch(&st, 54, 265, false) == ZVP_ACT_CONSUME_SYS);
+#endif
 }
 
 static void pbf_put16(uint8_t *p, uint16_t v)
@@ -8832,6 +8889,990 @@ static void test_dexp_state_machine_and_fallback(void)
 }
 #endif /* ZVP_FEAT_DOUBLE_EXP */
 
+#if ZVP_FEAT_POSE_GUIDE
+static bool g_pose_dexp_active_mock = false;
+static bool g_pose_movie_rec_mock = false;
+static int  g_pose_detach_calls = 0;
+static const zvp_pose_ctx_t *g_pose_watch_ctx = NULL;
+static int  g_pose_alloc_cnt = 0;
+static int  g_pose_free_cnt = 0;
+static int  g_pose_read_range_calls = 0;
+
+static void pose_test_before_free(void)
+{
+    g_pose_detach_calls++;
+    /* 验证在释放 argb_buf 之前已回调解绑 LVGL 图像源 */
+    if (g_pose_watch_ctx) {
+        assert(g_pose_watch_ctx->argb_buf != NULL);
+    }
+}
+
+static void *pose_test_alloc(size_t sz)
+{
+    g_pose_alloc_cnt++;
+    return malloc(sz);
+}
+
+static void pose_test_free(void *p)
+{
+    if (p) g_pose_free_cnt++;
+    free(p);
+}
+
+static bool pose_test_is_dexp_active(void) { return g_pose_dexp_active_mock; }
+static bool pose_test_is_movie_rec(void)   { return g_pose_movie_rec_mock; }
+
+static const uint8_t *g_pose_mock_bundle = NULL;
+static size_t g_pose_mock_bundle_len = 0u;
+static const uint8_t *g_pose_mock_jpg = NULL;
+static size_t g_pose_mock_jpg_len = 0u;
+static const uint8_t *g_pose_mock_png = NULL;
+static size_t g_pose_mock_png_len = 0u;
+
+static int pose_test_scan_sd(zvp_pose_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count)
+{
+    uint32_t n = 0u;
+    if (g_pose_mock_bundle && n < max_items) {
+        memset(&out_items[n], 0, sizeof(out_items[n]));
+        snprintf(out_items[n].name, sizeof(out_items[n].name), "custom.zppose");
+        snprintf(out_items[n].path, sizeof(out_items[n].path), "A:/ZVP/POSES/custom.zppose");
+        out_items[n].img_fmt = (uint8_t)ZVP_POSE_FMT_RLE;
+        n++;
+    }
+    if (g_pose_mock_png && n < max_items) {
+        memset(&out_items[n], 0, sizeof(out_items[n]));
+        snprintf(out_items[n].name, sizeof(out_items[n].name), "full_single_P002.png");
+        snprintf(out_items[n].path, sizeof(out_items[n].path), "A:/ZVP/POSES/full_single_P002.png");
+        out_items[n].img_fmt = (uint8_t)ZVP_POSE_FMT_PNG;
+        n++;
+    }
+    if (g_pose_mock_jpg && n < max_items) {
+        memset(&out_items[n], 0, sizeof(out_items[n]));
+        snprintf(out_items[n].name, sizeof(out_items[n].name), "sketch.jpg");
+        snprintf(out_items[n].path, sizeof(out_items[n].path), "A:/ZVP/POSES/sketch.jpg");
+        out_items[n].img_fmt = (uint8_t)ZVP_POSE_FMT_JPG;
+        n++;
+    }
+    if (out_count) *out_count = n;
+    return 0;
+}
+
+static int pose_test_read_range(const char *path, size_t offset, void *buf, size_t len, size_t *out_len)
+{
+    g_pose_read_range_calls++;
+    if (out_len) *out_len = 0u;
+    const uint8_t *src = NULL;
+    size_t slen = 0u;
+    if (path && strstr(path, "custom.zppose")) {
+        src = g_pose_mock_bundle;
+        slen = g_pose_mock_bundle_len;
+    } else if (path && strstr(path, "full_single_P002.png")) {
+        src = g_pose_mock_png;
+        slen = g_pose_mock_png_len;
+    } else if (path && strstr(path, "sketch.jpg")) {
+        src = g_pose_mock_jpg;
+        slen = g_pose_mock_jpg_len;
+    }
+    if (!src || offset >= slen) return -ENOENT;
+    size_t take = slen - offset;
+    if (take > len) take = len;
+    memcpy(buf, src + offset, take);
+    if (out_len) *out_len = take;
+    return 0;
+}
+
+static void pose_mask_set_px(uint8_t *mask, int x, int y, uint8_t val)
+{
+    uint32_t idx = (uint32_t)y * ZVP_POSE_W + (uint32_t)x;
+    mask[idx >> 2] &= (uint8_t)~(0x03u << ((idx & 3u) * 2u));
+    mask[idx >> 2] |= (uint8_t)((val & 0x03u) << ((idx & 3u) * 2u));
+}
+
+static uint8_t pose_mask_get_px_test(const uint8_t *mask, int x, int y)
+{
+    uint32_t idx = (uint32_t)y * ZVP_POSE_W + (uint32_t)x;
+    return (uint8_t)((mask[idx >> 2] >> ((idx & 3u) * 2u)) & 0x03u);
+}
+
+static void pose_put_le16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static void pose_put_le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static void pose_put_be32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)((v >> 24) & 0xFFu);
+    p[1] = (uint8_t)((v >> 16) & 0xFFu);
+    p[2] = (uint8_t)((v >> 8) & 0xFFu);
+    p[3] = (uint8_t)(v & 0xFFu);
+}
+
+/* 在内存中拼装一份合法的 2 条目 ZPPOS01 姿势包供测试（不依赖内置简笔画头文件） */
+static uint8_t *pose_build_test_bundle(size_t *out_len)
+{
+    uint8_t *m0 = (uint8_t *)calloc(1u, ZVP_POSE_MASK_BYTES);
+    uint8_t *m1 = (uint8_t *)calloc(1u, ZVP_POSE_MASK_BYTES);
+    uint8_t *r0 = (uint8_t *)malloc(ZVP_POSE_MASK_BYTES + 1024u);
+    uint8_t *r1 = (uint8_t *)malloc(ZVP_POSE_MASK_BYTES + 1024u);
+    assert(m0 && m1 && r0 && r1);
+
+    for (int y = 80; y < 400; ++y) {
+        pose_mask_set_px(m0, 320, y, 2u);
+        pose_mask_set_px(m0, 319, y, 1u);
+        pose_mask_set_px(m0, 321, y, 1u);
+        if (y >= 160 && y < 320) pose_mask_set_px(m0, 360, y, 3u);
+    }
+    for (int x = 120; x < 520; ++x) {
+        pose_mask_set_px(m1, x, 240, 2u);
+        pose_mask_set_px(m1, x, 239, 1u);
+        pose_mask_set_px(m1, x, 241, 1u);
+    }
+
+    size_t l0 = 0u, l1 = 0u;
+    assert(zvp_pose_rle_encode(m0, r0, ZVP_POSE_MASK_BYTES + 1024u, &l0) == 0);
+    assert(zvp_pose_rle_encode(m1, r1, ZVP_POSE_MASK_BYTES + 1024u, &l1) == 0);
+
+    size_t tbl_end = sizeof(zvp_pose_bundle_header_t) + 2u * sizeof(zvp_pose_bundle_entry_t);
+    size_t total = tbl_end + l0 + l1;
+    uint8_t *buf = (uint8_t *)calloc(1u, total);
+    assert(buf);
+
+    memcpy(buf, ZVP_POSE_MAGIC, 8u);
+    pose_put_le32(buf + 8u, ZVP_POSE_VERSION);
+    pose_put_le16(buf + 12u, 2u);
+    pose_put_le16(buf + 14u, (uint16_t)ZVP_POSE_W);
+    pose_put_le16(buf + 16u, (uint16_t)ZVP_POSE_H);
+    pose_put_le32(buf + 28u, zvp_pose_crc32(buf, 28u));
+
+    uint8_t *e0 = buf + sizeof(zvp_pose_bundle_header_t);
+    snprintf((char *)e0, 32u, "full_stand");
+    e0[32] = (uint8_t)ZVP_POSE_CAT_FULL;
+    e0[33] = 0u;
+    pose_put_le32(e0 + 36u, (uint32_t)tbl_end);
+    pose_put_le32(e0 + 40u, (uint32_t)l0);
+    pose_put_le32(e0 + 44u, zvp_pose_crc32(r0, l0));
+
+    uint8_t *e1 = e0 + sizeof(zvp_pose_bundle_entry_t);
+    snprintf((char *)e1, 32u, "half_portrait");
+    e1[32] = (uint8_t)ZVP_POSE_CAT_HALF;
+    e1[33] = (uint8_t)ZVP_POSE_FLAG_PORTRAIT_SRC;
+    pose_put_le32(e1 + 36u, (uint32_t)(tbl_end + l0));
+    pose_put_le32(e1 + 40u, (uint32_t)l1);
+    pose_put_le32(e1 + 44u, zvp_pose_crc32(r1, l1));
+
+    memcpy(buf + tbl_end, r0, l0);
+    memcpy(buf + tbl_end + l0, r1, l1);
+
+    free(m0); free(m1); free(r0); free(r1);
+    if (out_len) *out_len = total;
+    return buf;
+}
+
+/* 构造真实合法的无压缩 PNG（RGBA8），验证 LodePNG 解码与双层黑/灰线稿提取 */
+static uint8_t *pose_build_test_png_rgba(const uint8_t *rgba, uint32_t w, uint32_t h, size_t *out_len)
+{
+    size_t row_raw = 1u + (size_t)w * 4u;
+    size_t raw_len = row_raw * (size_t)h;
+    uint8_t *raw = (uint8_t *)malloc(raw_len);
+    assert(raw);
+    for (uint32_t y = 0u; y < h; ++y) {
+        raw[y * row_raw] = 0u; /* filter type 0 */
+        memcpy(raw + y * row_raw + 1u, rgba + (size_t)y * (size_t)w * 4u, (size_t)w * 4u);
+    }
+
+    /* Adler-32 */
+    uint32_t s1 = 1u, s2 = 0u;
+    for (size_t i = 0u; i < raw_len; ++i) {
+        s1 = (s1 + raw[i]) % 65521u;
+        s2 = (s2 + s1) % 65521u;
+    }
+    uint32_t adler = (s2 << 16) | s1;
+
+    /* Zlib stored blocks (<= 65535B per block) */
+    size_t n_blk = (raw_len + 65534u) / 65535u;
+    size_t zlen = 2u + raw_len + n_blk * 5u + 4u;
+    uint8_t *zbuf = (uint8_t *)malloc(zlen);
+    assert(zbuf);
+    size_t zp = 0u;
+    zbuf[zp++] = 0x78u;
+    zbuf[zp++] = 0x01u;
+    size_t rem = raw_len, off = 0u;
+    while (rem > 0u) {
+        size_t chunk = (rem > 65535u) ? 65535u : rem;
+        zbuf[zp++] = (rem <= 65535u) ? 0x01u : 0x00u;
+        pose_put_le16(zbuf + zp, (uint16_t)chunk); zp += 2u;
+        pose_put_le16(zbuf + zp, (uint16_t)(~chunk & 0xFFFFu)); zp += 2u;
+        memcpy(zbuf + zp, raw + off, chunk);
+        zp += chunk;
+        off += chunk;
+        rem -= chunk;
+    }
+    pose_put_be32(zbuf + zp, adler); zp += 4u;
+    assert(zp == zlen);
+    free(raw);
+
+    size_t png_len = 8u + (12u + 13u) + (12u + zlen) + 12u;
+    uint8_t *png = (uint8_t *)malloc(png_len);
+    assert(png);
+    static const uint8_t sig[8] = { 0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au };
+    size_t pp = 0u;
+    memcpy(png + pp, sig, 8u); pp += 8u;
+
+    /* IHDR */
+    pose_put_be32(png + pp, 13u); pp += 4u;
+    memcpy(png + pp, "IHDR", 4u);
+    pose_put_be32(png + pp + 4u, w);
+    pose_put_be32(png + pp + 8u, h);
+    png[pp + 12u] = 8u; /* 8-bit */
+    png[pp + 13u] = 6u; /* RGBA */
+    png[pp + 14u] = 0u;
+    png[pp + 15u] = 0u;
+    png[pp + 16u] = 0u;
+    pose_put_be32(png + pp + 17u, zvp_pose_crc32(png + pp, 17u));
+    pp += 21u;
+
+    /* IDAT */
+    pose_put_be32(png + pp, (uint32_t)zlen); pp += 4u;
+    memcpy(png + pp, "IDAT", 4u);
+    memcpy(png + pp + 4u, zbuf, zlen);
+    pose_put_be32(png + pp + 4u + zlen, zvp_pose_crc32(png + pp, 4u + zlen));
+    pp += 8u + zlen;
+    free(zbuf);
+
+    /* IEND */
+    pose_put_be32(png + pp, 0u); pp += 4u;
+    memcpy(png + pp, "IEND", 4u);
+    pose_put_be32(png + pp + 4u, zvp_pose_crc32(png + pp, 4u));
+    pp += 8u;
+    assert(pp == png_len);
+    if (out_len) *out_len = png_len;
+    return png;
+}
+
+static void test_pose_rle_roundtrip_and_crc(void)
+{
+    size_t blen = 0u;
+    uint8_t *bundle = pose_build_test_bundle(&blen);
+    uint32_t cnt = 0u;
+    assert(zvp_pose_parse_bundle_header(bundle, blen, &cnt) == 0);
+    assert(cnt == 2u);
+
+    uint8_t *mask = (uint8_t *)malloc(ZVP_POSE_MASK_BYTES);
+    uint8_t *mask2 = (uint8_t *)malloc(ZVP_POSE_MASK_BYTES);
+    uint8_t *rle = (uint8_t *)malloc(ZVP_POSE_MASK_BYTES + 4096u);
+    assert(mask && mask2 && rle);
+
+    for (uint32_t i = 0u; i < cnt; ++i) {
+        const uint8_t *ep = bundle + sizeof(zvp_pose_bundle_header_t) +
+                            i * sizeof(zvp_pose_bundle_entry_t);
+        uint32_t d_off = (uint32_t)ep[36] | ((uint32_t)ep[37] << 8) |
+                         ((uint32_t)ep[38] << 16) | ((uint32_t)ep[39] << 24);
+        uint32_t d_len = (uint32_t)ep[40] | ((uint32_t)ep[41] << 8) |
+                         ((uint32_t)ep[42] << 16) | ((uint32_t)ep[43] << 24);
+        uint32_t d_crc = (uint32_t)ep[44] | ((uint32_t)ep[45] << 8) |
+                         ((uint32_t)ep[46] << 16) | ((uint32_t)ep[47] << 24);
+        assert(d_off + d_len <= blen);
+        assert(zvp_pose_crc32(bundle + d_off, d_len) == d_crc);
+        assert(zvp_pose_rle_decode(bundle + d_off, d_len, mask, ZVP_POSE_MASK_BYTES) == 0);
+    }
+
+    /* 构造复杂混合模式（超长零、短零、非零重复、混合字面量）测 RLE 往返 */
+    memset(mask, 0, ZVP_POSE_MASK_BYTES);
+    memset(mask + 17000u, 0xAAu, 80u); /* val=2 重复 */
+    for (int x = 0; x < 150; ++x) {
+        pose_mask_set_px(mask, x, 100, (uint8_t)(x % 4));
+        pose_mask_set_px(mask, 639 - x, 479, (uint8_t)((x + 1) % 4));
+    }
+    size_t rle_len = 0u;
+    assert(zvp_pose_rle_encode(mask, rle, ZVP_POSE_MASK_BYTES + 4096u, &rle_len) == 0);
+    assert(rle_len > 0u && rle_len < 1024u);
+    assert(zvp_pose_rle_decode(rle, rle_len, mask2, ZVP_POSE_MASK_BYTES) == 0);
+    assert(memcmp(mask, mask2, ZVP_POSE_MASK_BYTES) == 0);
+
+    /* CRC 篡改与非法版本号拒绝 */
+    uint8_t bad_hdr[64];
+    memcpy(bad_hdr, bundle, sizeof(bad_hdr));
+    bad_hdr[28] ^= 0x01u;
+    assert(zvp_pose_parse_bundle_header(bad_hdr, sizeof(bad_hdr), &cnt) == -EILSEQ);
+    memcpy(bad_hdr, bundle, sizeof(bad_hdr));
+    bad_hdr[10] ^= 0x01u;
+    assert(zvp_pose_parse_bundle_header(bad_hdr, sizeof(bad_hdr), &cnt) == -EINVAL);
+
+    uint8_t *bad_b = (uint8_t *)malloc(blen);
+    assert(bad_b);
+    memcpy(bad_b, bundle, blen);
+    bad_b[blen - 1u] ^= 0x55u;
+    zvp_pose_ctx_t ctx;
+    assert(zvp_pose_init(&ctx, NULL) == 0);
+    assert(zvp_pose_load_bundle_bytes(&ctx, "Bad", bad_b, blen) == 0);
+    assert(zvp_pose_select_index(&ctx, 1u) == 0);
+    assert(zvp_pose_set_enabled(&ctx, true) == -EILSEQ);
+    assert(ctx.last_err == ZVP_POSE_ERR_BAD_FORMAT);
+    assert(!ctx.enabled && ctx.argb_buf == NULL && ctx.mask_buf == NULL);
+    zvp_pose_shutdown(&ctx);
+    free(bad_b);
+    free(bundle);
+    free(mask);
+    free(mask2);
+    free(rle);
+    printf("  [PASS] pose_rle_roundtrip_and_crc\n");
+}
+
+static void test_pose_render_colors_alphas_mirror_portrait_outline(void)
+{
+    uint8_t *mask = (uint8_t *)calloc(1u, ZVP_POSE_MASK_BYTES);
+    uint32_t *argb = (uint32_t *)malloc(ZVP_POSE_ARGB_BYTES);
+    assert(mask && argb);
+
+    /* 在 4:3 掩码中布置互不重叠的主线(2)/描边(1)/细结构(3)，并测试 16:9 居中映射 (x=80..559, y=34..393) */
+    pose_mask_set_px(mask, 160, 100, 2u); /* 3/4 映射 -> dx=200, dy=109 */
+    pose_mask_set_px(mask, 156, 100, 1u); /* 3/4 映射 -> dx=197, dy=109 */
+    pose_mask_set_px(mask, 164, 100, 3u); /* 3/4 映射 -> dx=203, dy=109 */
+    pose_mask_set_px(mask, 320, 476, 2u); /* 底部边缘像素也必须收敛到 y<394，绝不压 y=428..479 参数栏 */
+
+    zvp_pose_config_t cfg;
+    zvp_pose_default_config(&cfg);
+    zvp_pose_render_argb(mask, &cfg, argb);
+    /* 默认琥珀 #FFAA00 @ 60%(0x99), 柔和暗描边 @ 0x66, 细结构/AA @ 0x44 */
+    assert(argb[109u * ZVP_POSE_W + 200u] == 0x99FFAA00u);
+    assert(argb[109u * ZVP_POSE_W + 197u] == 0x66000000u);
+    assert((argb[109u * ZVP_POSE_W + 203u] & 0x00FFFFFFu) == 0x00FFAA00u);
+    assert((argb[109u * ZVP_POSE_W + 203u] >> 24) == 0x44u);
+    assert(argb[0] == 0x00000000u);
+    /* 16:9 区域外：顶部 y=0..33、底部参数栏 y=428..479 以及左右边栏 x<80 / x>=560 恒全透明 */
+    for (uint32_t y = 0u; y < ZVP_POSE_VIEW_Y; ++y) {
+        assert(argb[y * ZVP_POSE_W + 320u] == 0x00000000u);
+    }
+    for (uint32_t y = 428u; y < ZVP_POSE_H; ++y) {
+        assert(argb[y * ZVP_POSE_W + 320u] == 0x00000000u);
+    }
+
+    /* 4 配色 + 4 透明度 + 关描边 */
+    const uint32_t exp_rgb[4] = { 0x00FFAA00u, 0x00FFFFFFu, 0x0044DD88u, 0x0044CCFFu };
+    const uint8_t exp_a[4]    = { 0x44u, 0x66u, 0x99u, 0xDDu };
+    for (int ci = 0; ci < 4; ++ci) {
+        for (int ai = 0; ai < 4; ++ai) {
+            cfg.color = (uint8_t)ci;
+            cfg.alpha = (uint8_t)ai;
+            cfg.outline = 0u;
+            zvp_pose_render_argb(mask, &cfg, argb);
+            assert(argb[109u * ZVP_POSE_W + 200u] == (((uint32_t)exp_a[ai] << 24) | exp_rgb[ci]));
+            assert(argb[109u * ZVP_POSE_W + 197u] == 0x00000000u);
+        }
+    }
+
+    /* 水平镜像：dx=200 (kx=120) 镜像至 dx=439 (kx=359) */
+    zvp_pose_default_config(&cfg);
+    cfg.mirror = 1u;
+    zvp_pose_render_argb(mask, &cfg, argb);
+    bool mir_hit = false;
+    for (uint32_t dx = 438u; dx <= 440u; ++dx) {
+        if (argb[109u * ZVP_POSE_W + dx] == 0x99FFAA00u) mir_hit = true;
+    }
+    assert(mir_hit);
+    assert(argb[109u * ZVP_POSE_W + 200u] == 0x00000000u);
+
+    /* 横版 90° 竖拍旋转适配至 16:9 画面：左右边栏 (x<185, x>=455) 与底部参数栏恒透明 */
+    cfg.mirror = 0u;
+    cfg.portrait = 1u;
+    zvp_pose_render_argb(mask, &cfg, argb);
+    for (int y = 0; y < (int)ZVP_POSE_H; ++y) {
+        assert(argb[(size_t)y * ZVP_POSE_W + 100u] == 0x00000000u);
+        assert(argb[(size_t)y * ZVP_POSE_W + 520u] == 0x00000000u);
+    }
+    for (uint32_t y = 428u; y < ZVP_POSE_H; ++y) {
+        assert(argb[y * ZVP_POSE_W + 320u] == 0x00000000u);
+    }
+    bool hit = false;
+    for (int dy = 120; dy <= 128; ++dy) {
+        for (int dx = 394; dx <= 402; ++dx) {
+            if (argb[(size_t)dy * ZVP_POSE_W + (size_t)dx] == 0x99FFAA00u) hit = true;
+        }
+    }
+    assert(hit);
+
+    /* 预旋转竖拍原图 (ZVP_POSE_FLAG_PORTRAIT_SRC):
+     * - rot=0(默认): 拟合 16:9 (x=80..559, y=34..393)，镜像对应 Y 轴翻转
+     * - rot=1(90°):  逆时针转正为横屏竖立 (x=185..454, y=34..393)
+     * - rot=2(180°): 180° 倒转 (x=80..559, y=34..393) */
+    zvp_pose_default_config(&cfg);
+    cfg.portrait = 0u;
+    cfg.mirror = 0u;
+    zvp_pose_render_argb_ex(mask, &cfg, ZVP_POSE_FLAG_PORTRAIT_SRC, argb);
+    assert(argb[109u * ZVP_POSE_W + 200u] == 0x99FFAA00u);
+    for (uint32_t y = 428u; y < ZVP_POSE_H; ++y) {
+        assert(argb[y * ZVP_POSE_W + 320u] == 0x00000000u);
+    }
+    cfg.mirror = 1u;
+    zvp_pose_render_argb_ex(mask, &cfg, ZVP_POSE_FLAG_PORTRAIT_SRC, argb);
+    bool pmir_hit = false;
+    for (uint32_t dy = 317u; dy <= 319u; ++dy) {
+        if (argb[dy * ZVP_POSE_W + 200u] == 0x99FFAA00u) pmir_hit = true;
+    }
+    assert(pmir_hit);
+    assert(argb[109u * ZVP_POSE_W + 200u] == 0x00000000u);
+
+    cfg.mirror = 0u;
+    cfg.portrait = 1u;
+    zvp_pose_render_argb_ex(mask, &cfg, ZVP_POSE_FLAG_PORTRAIT_SRC, argb);
+    assert(argb[109u * ZVP_POSE_W + 200u] == 0x00000000u);
+    bool prot1_hit = false;
+    for (uint32_t dy = 300u; dy <= 306u; ++dy) {
+        for (uint32_t dx = 238u; dx <= 244u; ++dx) {
+            if (argb[dy * ZVP_POSE_W + dx] == 0x99FFAA00u) prot1_hit = true;
+        }
+    }
+    assert(prot1_hit);
+
+    cfg.portrait = 2u;
+    zvp_pose_render_argb_ex(mask, &cfg, ZVP_POSE_FLAG_PORTRAIT_SRC, argb);
+    bool prot2_hit = false;
+    for (uint32_t dy = 316u; dy <= 320u; ++dy) {
+        for (uint32_t dx = 437u; dx <= 441u; ++dx) {
+            if (argb[dy * ZVP_POSE_W + dx] == 0x99FFAA00u) prot2_hit = true;
+        }
+    }
+    assert(prot2_hit);
+
+    free(mask);
+    free(argb);
+    printf("  [PASS] pose_render_colors_alphas_mirror_portrait_outline\n");
+}
+
+static void test_pose_jpg_auto_extract_and_sd_loading(void)
+{
+    uint8_t *mask = (uint8_t *)malloc(ZVP_POSE_MASK_BYTES);
+    uint8_t *rgb = (uint8_t *)malloc(320u * 240u * 3u);
+    assert(mask && rgb);
+
+    /* 1. 白底黑线提取 */
+    memset(rgb, 248, 320u * 240u * 3u);
+    for (int y = 40; y < 200; ++y) {
+        for (int x = 156; x <= 162; ++x) {
+            uint8_t *p = rgb + ((size_t)y * 320u + (size_t)x) * 3u;
+            p[0] = p[1] = p[2] = 16u;
+        }
+    }
+    assert(zvp_pose_extract_from_rgb(rgb, 320, 240, mask) == 0);
+    assert(pose_mask_get_px_test(mask, 320, 240) == 2u);
+    assert(pose_mask_get_px_test(mask, 20, 20) == 0u);
+    bool has_outline_w = false;
+    for (int x = 300; x <= 336; ++x) {
+        if (pose_mask_get_px_test(mask, x, 240) == 1u) has_outline_w = true;
+    }
+    assert(has_outline_w);
+
+    /* 2. 黑底白线提取 */
+    memset(rgb, 12, 320u * 240u * 3u);
+    for (int x = 60; x < 260; ++x) {
+        for (int y = 117; y <= 122; ++y) {
+            uint8_t *p = rgb + ((size_t)y * 320u + (size_t)x) * 3u;
+            p[0] = p[1] = p[2] = 240u;
+        }
+    }
+    assert(zvp_pose_extract_from_rgb(rgb, 320, 240, mask) == 0);
+    assert(pose_mask_get_px_test(mask, 320, 240) == 2u);
+    assert(pose_mask_get_px_test(mask, 20, 20) == 0u);
+
+    /* 3. 竖版双层 3D 人偶风格 PNG（粗黑外轮廓 + 浅灰内部结构线 + 自动竖拍满屏） */
+    const uint32_t pw = 240u, ph = 320u;
+    uint8_t *rgba = (uint8_t *)malloc((size_t)pw * (size_t)ph * 4u);
+    assert(rgba);
+    for (size_t i = 0u; i < (size_t)pw * (size_t)ph; ++i) {
+        rgba[i * 4u + 0u] = 252u;
+        rgba[i * 4u + 1u] = 252u;
+        rgba[i * 4u + 2u] = 252u;
+        rgba[i * 4u + 3u] = 255u;
+    }
+    /* 粗黑外轮廓 (lum=16) */
+    for (uint32_t y = 40u; y < 280u; ++y) {
+        for (uint32_t x = 70u; x <= 74u; ++x) {
+            uint8_t *p = rgba + ((size_t)y * pw + x) * 4u;
+            p[0] = p[1] = p[2] = 16u;
+        }
+    }
+    /* 浅灰内部 3D 关节/十字结构线 (lum=150, diff≈102 -> 落在 18%..60% -> val=3 无黑边) */
+    for (uint32_t x = 100u; x < 180u; ++x) {
+        for (uint32_t y = 158u; y <= 161u; ++y) {
+            uint8_t *p = rgba + ((size_t)y * pw + x) * 4u;
+            p[0] = p[1] = p[2] = 150u;
+        }
+    }
+    size_t png_len = 0u;
+    uint8_t *png_buf = pose_build_test_png_rgba(rgba, pw, ph, &png_len);
+    free(rgba);
+
+    uint8_t *dec_rgba = NULL;
+    int dw = 0, dh = 0;
+    assert(zvp_pose_decode_png_rgba(png_buf, png_len, &dec_rgba, &dw, &dh) == 0);
+    assert(dw == (int)pw && dh == (int)ph && dec_rgba != NULL);
+    uint8_t det_flags = 0u;
+    assert(zvp_pose_extract_from_rgba_oriented(dec_rgba, dw, dh, 1, true, mask, &det_flags) == 0);
+    free(dec_rgba);
+    assert(det_flags == ZVP_POSE_FLAG_PORTRAIT_SRC);
+    size_t cnt1 = 0u, cnt2 = 0u, cnt3 = 0u;
+    for (size_t i = 0u; i < ZVP_POSE_MASK_PIXELS; ++i) {
+        uint8_t v = (uint8_t)((mask[i >> 2] >> ((i & 3u) * 2u)) & 0x03u);
+        if (v == 1u) cnt1++;
+        else if (v == 2u) cnt2++;
+        else if (v == 3u) cnt3++;
+    }
+    assert(cnt2 > 200u && cnt1 > 200u && cnt3 > 100u);
+
+    size_t blen = 0u;
+    uint8_t *bundle = pose_build_test_bundle(&blen);
+    g_pose_mock_bundle = bundle;
+    g_pose_mock_bundle_len = blen;
+    g_pose_mock_png = png_buf;
+    g_pose_mock_png_len = png_len;
+    uint8_t *jbuf = NULL;
+    size_t jlen = 0u;
+    (void)jbuf;
+    (void)jlen;
+#if ZVP_FEAT_DOUBLE_EXP
+    /* 编码真实 JPG 测试通过 ZVP_POSE_SRC_IMG_DIR 直读抠线 */
+    assert(zvp_dexp_encode_jpeg(rgb, 320, 240, 90, 420, NULL, 0u, &jbuf, &jlen) == 0);
+    g_pose_mock_jpg = jbuf;
+    g_pose_mock_jpg_len = jlen;
+#else
+    g_pose_mock_jpg = NULL;
+    g_pose_mock_jpg_len = 0u;
+#endif
+
+    zvp_pose_platform_ops_t pops;
+    memset(&pops, 0, sizeof(pops));
+    pops.scan_sd_poses = pose_test_scan_sd;
+    pops.read_sd_range = pose_test_read_range;
+
+    zvp_pose_ctx_t ctx;
+    assert(zvp_pose_init(&ctx, &pops) == 0);
+    /* 纯 SD 模式：初始化时不内置任何姿势 */
+    assert(ctx.source_count == 0u && ctx.item_count == 0u);
+    assert(zvp_pose_scan_sd(&ctx) == 0);
+    assert(ctx.source_count == 2u); /* custom.zppose + SD Images */
+    assert(zvp_pose_set_enabled(&ctx, true) == 0);
+    assert(ctx.item_count == 2u);
+
+    /* 切到 SD Images 目录：验证 PNG(LodePNG + 自动竖拍) 与 JPG(TJpgDec) 双格式直读 */
+    assert(zvp_pose_select_source(&ctx, 1u) == 0);
+    assert(ctx.sources[1].kind == ZVP_POSE_SRC_IMG_DIR);
+    assert(ctx.items[0].img_fmt == ZVP_POSE_FMT_PNG);
+    assert(ctx.items[0].category == ZVP_POSE_CAT_FULL);
+    assert((ctx.items[0].flags & ZVP_POSE_FLAG_PORTRAIT_SRC) != 0u);
+    assert(ctx.argb_buf != NULL && ctx.mask_valid);
+
+#if ZVP_FEAT_DOUBLE_EXP
+    assert(ctx.item_count == 2u && ctx.items[1].img_fmt == ZVP_POSE_FMT_JPG);
+    assert(zvp_pose_select_index(&ctx, 1u) == 0);
+    /* 16:9 居中映射下，原 (320, 240) 落于 (320, 34 + 180 = 214) */
+    assert((ctx.argb_buf[214u * ZVP_POSE_W + 320u] & 0x00FFFFFFu) == 0x00FFAA00u);
+    free(jbuf);
+#endif
+    (void)jlen;
+
+    zvp_pose_shutdown(&ctx);
+    free(bundle);
+    free(png_buf);
+    g_pose_mock_bundle = NULL;
+    g_pose_mock_png = NULL;
+    g_pose_mock_jpg = NULL;
+    free(rgb);
+    free(mask);
+    printf("  [PASS] pose_jpg_auto_extract_and_sd_loading\n");
+}
+
+static void test_pose_memory_lifecycle_mutex_and_zoom_lever(void)
+{
+    g_pose_dexp_active_mock = false;
+    g_pose_movie_rec_mock = false;
+    g_pose_detach_calls = 0;
+    g_pose_alloc_cnt = 0;
+    g_pose_free_cnt = 0;
+
+    zvp_pose_platform_ops_t pops;
+    memset(&pops, 0, sizeof(pops));
+    pops.is_dexp_active = pose_test_is_dexp_active;
+    pops.is_movie_recording = pose_test_is_movie_rec;
+    pops.before_buf_free = pose_test_before_free;
+    pops.alloc = pose_test_alloc;
+    pops.free = pose_test_free;
+
+    zvp_pose_ctx_t ctx;
+    g_pose_watch_ctx = &ctx;
+    assert(zvp_pose_init(&ctx, &pops) == 0);
+    /* 冷启动绝不分配全屏缓冲；无 SD 素材时报错 EMPTY 且不分配 */
+    assert(!ctx.enabled && !zvp_pose_is_active(&ctx));
+    assert(ctx.argb_buf == NULL && ctx.mask_buf == NULL);
+    assert(zvp_pose_set_enabled(&ctx, true) == -ENOENT);
+    assert(ctx.last_err == ZVP_POSE_ERR_EMPTY);
+    assert(g_pose_alloc_cnt == 0);
+
+    size_t blen = 0u;
+    uint8_t *bundle = pose_build_test_bundle(&blen);
+    assert(zvp_pose_load_bundle_bytes(&ctx, "TestPack", bundle, blen) == 0);
+
+    /* 双重曝光开启中时拒绝分配 */
+    g_pose_dexp_active_mock = true;
+    assert(zvp_pose_set_enabled(&ctx, true) == -EBUSY);
+    assert(ctx.last_err == ZVP_POSE_ERR_DEXP_ACTIVE);
+    assert(!zvp_pose_is_active(&ctx) && ctx.argb_buf == NULL && ctx.mask_buf == NULL);
+    g_pose_dexp_active_mock = false;
+
+    /* 正常开启按需分配 + 生成渲染 */
+    assert(zvp_pose_set_enabled(&ctx, true) == 0);
+    assert(zvp_pose_is_active(&ctx));
+    assert(ctx.argb_buf != NULL && ctx.mask_buf != NULL);
+    uint32_t gen1 = ctx.render_generation;
+    assert(gen1 >= 1u);
+
+    /* 分类与姿势切换 */
+    zvp_pose_cycle_category(&ctx, 1); /* 切到全身 */
+    assert(ctx.filter_cat == ZVP_POSE_CAT_FULL);
+    assert(zvp_pose_lever_trigger(&ctx) == 0); /* 已开启时拨杆切下一张 */
+    assert(ctx.render_generation > gen1);
+
+    /* 录像轮询检测状态跃迁 */
+    assert(!zvp_pose_poll_movie_recording(&ctx, 100u));
+    g_pose_movie_rec_mock = true;
+    assert(zvp_pose_poll_movie_recording(&ctx, 400u));
+    assert(ctx.movie_recording_cached);
+
+    /* 关闭即释放且先解绑 UI 防 UAF */
+    assert(zvp_pose_set_enabled(&ctx, false) == 0);
+    assert(g_pose_detach_calls == 1);
+    assert(ctx.argb_buf == NULL && ctx.mask_buf == NULL);
+    assert(g_pose_alloc_cnt == g_pose_free_cnt);
+
+    /* 掉电休眠释放验证 */
+    assert(zvp_pose_set_enabled(&ctx, true) == 0);
+    assert(ctx.argb_buf != NULL);
+    zvp_pose_on_power_quiesce(&ctx);
+    assert(g_pose_detach_calls == 2);
+    assert(ctx.argb_buf == NULL && ctx.mask_buf == NULL);
+    assert(g_pose_alloc_cnt == g_pose_free_cnt);
+    zvp_pose_shutdown(&ctx);
+    free(bundle);
+    g_pose_watch_ctx = NULL;
+
+#if ZVP_FEAT_DOUBLE_EXP
+    /* 反向互斥：姿势引导开启时，双重曝光武装必须拒绝 */
+    g_pose_dexp_active_mock = true;
+    zvp_dexp_ctx_t dctx;
+    zvp_dexp_platform_ops_t dops;
+    memset(&dops, 0, sizeof(dops));
+    dops.is_pose_active = pose_test_is_dexp_active;
+    assert(zvp_dexp_init(&dctx, &dops) == 0);
+    assert(zvp_dexp_arm(&dctx, 100u) == -EBUSY);
+    assert(dctx.last_err == ZVP_DEXP_ERR_POSE_ACTIVE);
+    zvp_dexp_shutdown(&dctx);
+    g_pose_dexp_active_mock = false;
+#endif
+
+    /* 变焦拨杆 ZVP_ZOOM_FUNC_POSE_GUIDE 不占 Sony Backup 虚拟槽 */
+    assert(zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_POSE_GUIDE));
+    zvp_zoom_slot_plan_t plan;
+    zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_POSE_GUIDE, ZVP_ZOOM_FUNC_STOCK, &plan);
+    assert(plan.vslot_used == 0u);
+    assert(plan.w_keycode == 0u && plan.t_keycode == 0u);
+
+    zvp_input_state_t ist;
+    zvp_input_init(&ist, ZVP_KEY_C1_DEFAULT);
+    zvp_input_set_zoom_map(&ist, ZVP_ZOOM_FUNC_POSE_GUIDE, ZVP_ZOOM_FUNC_STOCK);
+    uint32_t act = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, true, 1000u);
+    assert(act == (ZVP_ACT_CYCLE_POSE_GUIDE | ZVP_ACT_CONSUME_SYS));
+    uint32_t rel = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 1050u);
+    assert(rel == ZVP_ACT_CONSUME_SYS);
+
+    printf("  [PASS] pose_memory_lifecycle_mutex_and_zoom_lever\n");
+}
+
+static uint8_t *pose_build_multi_angle_bundle(size_t *out_len)
+{
+    /* 3 组共 8 条乱序输入：
+     *   full_P002: side, front (2 视角)
+     *   solo_pose: 无视角后缀 (1 视角)
+     *   upper80v2_P014: low, side, high, front, diag (5 视角)
+     */
+    static const struct {
+        const char *name;
+        uint8_t     cat;
+        uint8_t     angle_hdr; /* 故意留 0 测试名称解析，或填显式枚举 */
+    } k_specs[8] = {
+        { "upper80v2_P014_low",   ZVP_POSE_CAT_HALF,   0u },
+        { "full_P002_side",       ZVP_POSE_CAT_FULL,   0u },
+        { "upper80v2_P014_high",  ZVP_POSE_CAT_HALF,   0u },
+        { "solo_pose",            ZVP_POSE_CAT_CUSTOM, 0u },
+        { "upper80v2_P014_diag",  ZVP_POSE_CAT_HALF,   0u },
+        { "full_P002_front",      ZVP_POSE_CAT_FULL,   ZVP_POSE_ANGLE_FRONT },
+        { "upper80v2_P014_side",  ZVP_POSE_CAT_HALF,   0u },
+        { "upper80v2_P014_front", ZVP_POSE_CAT_HALF,   0u },
+    };
+
+    uint8_t *m = (uint8_t *)calloc(1u, ZVP_POSE_MASK_BYTES);
+    uint8_t *rle = (uint8_t *)malloc(ZVP_POSE_MASK_BYTES + 1024u);
+    assert(m && rle);
+    for (int x = 200; x < 440; ++x) {
+        pose_mask_set_px(m, x, 240, 2u);
+        pose_mask_set_px(m, x, 239, 1u);
+    }
+    size_t rlen = 0u;
+    assert(zvp_pose_rle_encode(m, rle, ZVP_POSE_MASK_BYTES + 1024u, &rlen) == 0);
+    uint32_t rcrc = zvp_pose_crc32(rle, rlen);
+
+    size_t tbl_end = sizeof(zvp_pose_bundle_header_t) + 8u * sizeof(zvp_pose_bundle_entry_t);
+    size_t total = tbl_end + 8u * rlen;
+    uint8_t *buf = (uint8_t *)calloc(1u, total);
+    assert(buf);
+
+    memcpy(buf, ZVP_POSE_MAGIC, 8u);
+    pose_put_le32(buf + 8u, ZVP_POSE_VERSION);
+    pose_put_le16(buf + 12u, 8u);
+    pose_put_le16(buf + 14u, (uint16_t)ZVP_POSE_W);
+    pose_put_le16(buf + 16u, (uint16_t)ZVP_POSE_H);
+    pose_put_le32(buf + 28u, zvp_pose_crc32(buf, 28u));
+
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        uint8_t *ep = buf + sizeof(zvp_pose_bundle_header_t) + i * sizeof(zvp_pose_bundle_entry_t);
+        snprintf((char *)ep, 32u, "%s", k_specs[i].name);
+        ep[32] = k_specs[i].cat;
+        ep[33] = (uint8_t)ZVP_POSE_FLAG_PORTRAIT_SRC;
+        ep[34] = k_specs[i].angle_hdr;
+        uint32_t off = (uint32_t)(tbl_end + i * rlen);
+        pose_put_le32(ep + 36u, off);
+        pose_put_le32(ep + 40u, (uint32_t)rlen);
+        pose_put_le32(ep + 44u, rcrc);
+        memcpy(buf + off, rle, rlen);
+    }
+
+    free(m);
+    free(rle);
+    if (out_len) *out_len = total;
+    return buf;
+}
+
+static void test_pose_multi_angle_groups(void)
+{
+    char gbuf[ZVP_POSE_NAME_LEN];
+    assert(zvp_pose_parse_name_angle("upper80v2_P014_front.png", gbuf, sizeof(gbuf)) == ZVP_POSE_ANGLE_FRONT);
+    assert(strcmp(gbuf, "upper80v2_P014") == 0);
+    assert(zvp_pose_parse_name_angle("upper80v2_P014_diag.png", gbuf, sizeof(gbuf)) == ZVP_POSE_ANGLE_DIAG);
+    assert(zvp_pose_parse_name_angle("upper80v2_P014_side.PNG", gbuf, sizeof(gbuf)) == ZVP_POSE_ANGLE_SIDE);
+    assert(zvp_pose_parse_name_angle("upper80v2_P014_high.jpg", gbuf, sizeof(gbuf)) == ZVP_POSE_ANGLE_HIGH);
+    assert(zvp_pose_parse_name_angle("upper80v2_P014_low.jpeg", gbuf, sizeof(gbuf)) == ZVP_POSE_ANGLE_LOW);
+    assert(zvp_pose_parse_name_angle("upper80v2_P014-back.png", gbuf, sizeof(gbuf)) == ZVP_POSE_ANGLE_BACK);
+    assert(zvp_pose_parse_name_angle("solo_pose.png", gbuf, sizeof(gbuf)) == ZVP_POSE_ANGLE_NONE);
+    assert(strcmp(gbuf, "solo_pose") == 0);
+
+    size_t blen = 0u;
+    uint8_t *bundle = pose_build_multi_angle_bundle(&blen);
+    zvp_pose_ctx_t ctx;
+    assert(zvp_pose_init(&ctx, NULL) == 0);
+    assert(zvp_pose_load_bundle_bytes(&ctx, "MultiAngle", bundle, blen) == 0);
+    assert(ctx.item_count == 8u);
+    assert(ctx.group_count == 3u);
+
+    /* 分组顺序应为字典序：full_P002 (2) -> solo_pose (1) -> upper80v2_P014 (5) */
+    assert(strcmp(ctx.items[0].group_name, "full_P002") == 0 && ctx.items[0].angle == ZVP_POSE_ANGLE_FRONT);
+    assert(strcmp(ctx.items[1].group_name, "full_P002") == 0 && ctx.items[1].angle == ZVP_POSE_ANGLE_SIDE);
+    assert(strcmp(ctx.items[2].group_name, "solo_pose") == 0 && ctx.items[2].angle == ZVP_POSE_ANGLE_NONE);
+
+    /* upper80v2_P014 组内严格按 正面 -> 斜侧 -> 侧面 -> 俯视 -> 仰视 排序 */
+    const uint8_t k_exp_order[5] = {
+        ZVP_POSE_ANGLE_FRONT,
+        ZVP_POSE_ANGLE_DIAG,
+        ZVP_POSE_ANGLE_SIDE,
+        ZVP_POSE_ANGLE_HIGH,
+        ZVP_POSE_ANGLE_LOW
+    };
+    for (uint8_t k = 0u; k < 5u; ++k) {
+        const zvp_pose_item_t *it = &ctx.items[3u + k];
+        assert(strcmp(it->group_name, "upper80v2_P014") == 0);
+        assert(it->angle == k_exp_order[k]);
+        assert(it->angle_pos == k && it->angle_total == 5u);
+    }
+
+    assert(zvp_pose_set_enabled(&ctx, true) == 0);
+
+    /* 跳到 upper80v2_P014 正面并逐一循环 5 个视角 */
+    assert(zvp_pose_select_index(&ctx, 3u) == 0);
+    for (uint8_t k = 0u; k < 5u; ++k) {
+        uint16_t gp = 0u, gt = 0u;
+        uint8_t ap = 0u, at = 0u;
+        zvp_pose_get_group_progress(&ctx, &gp, &gt, &ap, &at);
+        assert(gp == 3u && gt == 3u && ap == (uint8_t)(k + 1u) && at == 5u);
+        assert(ctx.items[ctx.cfg.sel_idx].angle == k_exp_order[k]);
+        assert(zvp_pose_cycle_angle(&ctx, 1) == 0);
+    }
+    /* 循环 5 次后回到正面且仍在本套组内 */
+    assert(ctx.cfg.sel_idx == 3u && ctx.items[ctx.cfg.sel_idx].angle == ZVP_POSE_ANGLE_FRONT);
+
+    /* 切到 upper80v2_P014 侧面，再按姿势套组切下一个(full_P002)：应保持侧面视角 */
+    assert(zvp_pose_select_index(&ctx, 5u) == 0);
+    assert(ctx.items[ctx.cfg.sel_idx].angle == ZVP_POSE_ANGLE_SIDE);
+    assert(zvp_pose_cycle_pose(&ctx, 1) == 0);
+    assert(strcmp(ctx.items[ctx.cfg.sel_idx].group_name, "full_P002") == 0);
+    assert(ctx.items[ctx.cfg.sel_idx].angle == ZVP_POSE_ANGLE_SIDE);
+
+    /* 切到 upper80v2_P014 俯视，再切到 full_P002（无俯视）：自动回退到首视角(正面) */
+    assert(zvp_pose_select_index(&ctx, 6u) == 0);
+    assert(ctx.items[ctx.cfg.sel_idx].angle == ZVP_POSE_ANGLE_HIGH);
+    assert(zvp_pose_cycle_pose(&ctx, 1) == 0);
+    assert(strcmp(ctx.items[ctx.cfg.sel_idx].group_name, "full_P002") == 0);
+    assert(ctx.items[ctx.cfg.sel_idx].angle == ZVP_POSE_ANGLE_FRONT);
+
+    /* 单视角 solo_pose 调 cycle_angle 应安全保持不动 */
+    assert(zvp_pose_cycle_pose(&ctx, 1) == 0);
+    assert(strcmp(ctx.items[ctx.cfg.sel_idx].group_name, "solo_pose") == 0);
+    assert(zvp_pose_cycle_angle(&ctx, 1) == 0);
+    assert(strcmp(ctx.items[ctx.cfg.sel_idx].group_name, "solo_pose") == 0);
+
+    /* 2x3 多预览图套组首项与本套视角收集 + 120x90 缩略图生成断言 */
+    uint16_t heads[8];
+    assert(zvp_pose_collect_group_heads(&ctx, heads, 8u) == 3u);
+    assert(heads[0] == 0u && heads[1] == 2u && heads[2] == 3u);
+    assert(zvp_pose_select_index(&ctx, 3u) == 0);
+    uint16_t angs[8];
+    assert(zvp_pose_collect_cur_angles(&ctx, angs, 8u) == 5u);
+    assert(angs[0] == 3u && angs[4] == 7u);
+
+    uint32_t *thumb = (uint32_t *)malloc(ZVP_POSE_THUMB_BYTES);
+    assert(thumb != NULL);
+    assert(zvp_pose_render_item_thumb(&ctx, 3u, thumb) == 0);
+    size_t lit_px = 0u;
+    for (size_t i = 0u; i < (size_t)ZVP_POSE_THUMB_W * (size_t)ZVP_POSE_THUMB_H; ++i) {
+        if (thumb[i] == 0xFFFFAA00u) lit_px++;
+    }
+    assert(lit_px > 20u);
+    free(thumb);
+
+    zvp_pose_shutdown(&ctx);
+    free(bundle);
+    printf("  [PASS] pose_multi_angle_groups\n");
+}
+
+static void test_pose_sd_bundle_ram_cache_zero_io(void)
+{
+    g_pose_dexp_active_mock = false;
+    g_pose_movie_rec_mock = false;
+    g_pose_detach_calls = 0;
+    g_pose_alloc_cnt = 0;
+    g_pose_free_cnt = 0;
+    g_pose_read_range_calls = 0;
+
+    size_t blen = 0u;
+    uint8_t *bundle = pose_build_multi_angle_bundle(&blen);
+    assert(bundle != NULL && blen > 0u && blen <= ZVP_POSE_MAX_BUNDLE_CACHE_BYTES);
+
+    uint8_t rgba[16u * 16u * 4u];
+    memset(rgba, 250, sizeof(rgba));
+    for (int y = 2; y < 14; ++y) {
+        rgba[(y * 16 + 8) * 4 + 0] = 20u;
+        rgba[(y * 16 + 8) * 4 + 1] = 20u;
+        rgba[(y * 16 + 8) * 4 + 2] = 20u;
+    }
+    size_t png_len = 0u;
+    uint8_t *png_buf = pose_build_test_png_rgba(rgba, 16u, 16u, &png_len);
+    assert(png_buf != NULL && png_len > 0u);
+
+    g_pose_mock_bundle = bundle;
+    g_pose_mock_bundle_len = blen;
+    g_pose_mock_png = png_buf;
+    g_pose_mock_png_len = png_len;
+    g_pose_mock_jpg = NULL;
+    g_pose_mock_jpg_len = 0u;
+
+    zvp_pose_platform_ops_t pops;
+    memset(&pops, 0, sizeof(pops));
+    pops.scan_sd_poses = pose_test_scan_sd;
+    pops.read_sd_range = pose_test_read_range;
+    pops.is_dexp_active = pose_test_is_dexp_active;
+    pops.before_buf_free = pose_test_before_free;
+    pops.alloc = pose_test_alloc;
+    pops.free = pose_test_free;
+
+    zvp_pose_ctx_t ctx;
+    g_pose_watch_ctx = &ctx;
+    assert(zvp_pose_init(&ctx, &pops) == 0);
+    assert(zvp_pose_scan_sd(&ctx) == 0);
+    assert(ctx.source_count == 2u);
+    assert(ctx.sources[0].kind == ZVP_POSE_SRC_BUNDLE);
+    assert(ctx.sources[1].kind == ZVP_POSE_SRC_IMG_DIR);
+    assert(ctx.bundle_cache == NULL && ctx.bundle_cache_source_idx == -1);
+
+    /* 开启姿势引导：首次加载 <=512 KiB 的 .zppose 并整包常驻 RAM */
+    assert(zvp_pose_set_enabled(&ctx, true) == 0);
+    assert(ctx.bundle_cache != NULL);
+    assert(ctx.bundle_cache_len == blen);
+    assert(ctx.bundle_cache_source_idx == 0);
+
+    int reads_after_enable = g_pose_read_range_calls;
+    assert(reads_after_enable >= 2); /* scan_sd 读包头 + 启用时整包读入 */
+
+    /* 连续切换多条姿势与多角度：零额外 read_sd_range I/O */
+    assert(zvp_pose_select_index(&ctx, 3u) == 0);
+    assert(zvp_pose_cycle_angle(&ctx, 1) == 0);
+    assert(zvp_pose_cycle_angle(&ctx, 1) == 0);
+    assert(zvp_pose_cycle_pose(&ctx, 1) == 0);
+    assert(zvp_pose_lever_trigger(&ctx) == 0);
+    assert(g_pose_read_range_calls == reads_after_enable);
+    assert(ctx.bundle_cache != NULL);
+
+    /* 切换至散图目录来源时立即释放 bundle_cache */
+    assert(zvp_pose_select_source(&ctx, 1u) == 0);
+    assert(ctx.bundle_cache == NULL);
+    assert(ctx.bundle_cache_len == 0u);
+    assert(ctx.bundle_cache_source_idx == -1);
+
+    /* 切回 .zppose 来源时重建整包缓存且后续切换仍零额外 I/O */
+    assert(zvp_pose_select_source(&ctx, 0u) == 0);
+    assert(ctx.bundle_cache != NULL);
+    assert(ctx.bundle_cache_len == blen);
+    assert(ctx.bundle_cache_source_idx == 0);
+    int reads_after_reselect = g_pose_read_range_calls;
+    assert(zvp_pose_cycle_pose(&ctx, 1) == 0);
+    assert(zvp_pose_cycle_angle(&ctx, 1) == 0);
+    assert(g_pose_read_range_calls == reads_after_reselect);
+
+    /* 关闭姿势引导释放整包缓存且 alloc/free 完全配平 */
+    assert(zvp_pose_set_enabled(&ctx, false) == 0);
+    assert(ctx.bundle_cache == NULL && ctx.bundle_cache_len == 0u);
+    assert(ctx.bundle_cache_source_idx == -1);
+    assert(ctx.argb_buf == NULL && ctx.mask_buf == NULL);
+    assert(g_pose_alloc_cnt == g_pose_free_cnt);
+
+    /* 重启并触发掉电休眠 (on_power_quiesce)：同步释放整包缓存且 alloc/free 完全配平 */
+    assert(zvp_pose_set_enabled(&ctx, true) == 0);
+    assert(ctx.bundle_cache != NULL);
+    zvp_pose_on_power_quiesce(&ctx);
+    assert(ctx.bundle_cache == NULL && ctx.bundle_cache_len == 0u);
+    assert(ctx.bundle_cache_source_idx == -1);
+    assert(ctx.argb_buf == NULL && ctx.mask_buf == NULL);
+    assert(g_pose_alloc_cnt == g_pose_free_cnt);
+
+    zvp_pose_shutdown(&ctx);
+    assert(ctx.bundle_cache == NULL);
+    assert(g_pose_alloc_cnt == g_pose_free_cnt);
+
+    free(bundle);
+    free(png_buf);
+    g_pose_mock_bundle = NULL;
+    g_pose_mock_bundle_len = 0u;
+    g_pose_mock_png = NULL;
+    g_pose_mock_png_len = 0u;
+    g_pose_watch_ctx = NULL;
+    printf("  [PASS] pose_sd_bundle_ram_cache_zero_io\n");
+}
+#endif /* ZVP_FEAT_POSE_GUIDE */
+
 int main(void)
 {
     test_gate_logic();
@@ -8907,6 +9948,14 @@ int main(void)
     test_pb_focus_path_filters_and_companion_raw();
     test_pb_focus_reopen_skip_and_remove_quiet();
     test_zoom_bk_dirty_mask_and_movie_key_protection();
+#if ZVP_FEAT_POSE_GUIDE
+    test_pose_rle_roundtrip_and_crc();
+    test_pose_render_colors_alphas_mirror_portrait_outline();
+    test_pose_jpg_auto_extract_and_sd_loading();
+    test_pose_memory_lifecycle_mutex_and_zoom_lever();
+    test_pose_multi_angle_groups();
+    test_pose_sd_bundle_ram_cache_zero_io();
+#endif
     printf("[通过] zvp 全部核心逻辑单元测试通过！\n");
     return 0;
 }

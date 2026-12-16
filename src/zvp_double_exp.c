@@ -181,6 +181,7 @@ const char *zvp_dexp_err_name(zvp_dexp_err_t err)
     case ZVP_DEXP_ERR_CANCELED:        return "CANCELED";
     case ZVP_DEXP_ERR_PLAYBACK_ENTER:  return "PLAYBACK_ENTER";
     case ZVP_DEXP_ERR_BUSY:            return "BUSY";
+    case ZVP_DEXP_ERR_POSE_ACTIVE:     return "POSE_ACTIVE";
     default:                           return "UNKNOWN";
     }
 }
@@ -2537,6 +2538,11 @@ int zvp_dexp_arm(zvp_dexp_ctx_t *ctx, uint64_t now_ms)
     if (ctx->ops.is_film_bracket_active && ctx->ops.is_film_bracket_active()) {
         ctx->last_err = ZVP_DEXP_ERR_FBRK_ACTIVE;
         dexp_log(ctx, "[dexp] arm refused: film bracket active");
+        return -EBUSY;
+    }
+    if (ctx->ops.is_pose_active && ctx->ops.is_pose_active()) {
+        ctx->last_err = ZVP_DEXP_ERR_POSE_ACTIVE;
+        dexp_log(ctx, "[dexp] arm refused: pose guide active");
         return -EBUSY;
     }
     if (ctx->ops.is_playback_open && ctx->ops.is_playback_open()) {

@@ -32,6 +32,9 @@ int      zvp_hal_read_sd_range(const char *path, size_t offset, void *buf, size_
 void     zvp_hal_fsys_io_lock(void);
 void     zvp_hal_fsys_io_unlock(void);
 int      zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
+#if ZVP_FEAT_POSE_GUIDE
+int      zvp_hal_scan_sd_poses(zvp_pose_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
+#endif
 
 /* Sony Model / Backup / CacheMgr / ViewStatus 统一抽象 (hal_sony_model.c) */
 #define ZVP_SONY_MODEL_DISPLAY        6

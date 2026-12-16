@@ -14,6 +14,9 @@
 #ifndef ZVP_FEAT_DOUBLE_EXP
 #define ZVP_FEAT_DOUBLE_EXP 1
 #endif
+#ifndef ZVP_FEAT_POSE_GUIDE
+#define ZVP_FEAT_POSE_GUIDE 1
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -197,8 +200,11 @@ typedef enum {
     ZVP_ACT_MODE_DIAL_W       = 1 << 26, /* 虚拟模式拨盘：W 端按下/松开边沿（逆时针） */
     ZVP_ACT_MODE_DIAL_T       = 1 << 27, /* 虚拟模式拨盘：T 端按下/松开边沿（顺时针） */
     ZVP_ACT_MODE_DIAL_CONFIRM = 1 << 28, /* 拨盘可见时中心键：立即确认 */
-    ZVP_ACT_MODE_DIAL_CANCEL  = 1 << 29  /* 拨盘可见时 MENU / 半按快门：取消 */
+    ZVP_ACT_MODE_DIAL_CANCEL  = 1 << 29, /* 拨盘可见时 MENU / 半按快门：取消 */
+    ZVP_ACT_CYCLE_POSE_GUIDE  = 1 << 30  /* 变焦拨杆快捷开关/循环人像姿势线稿引导 */
 } zvp_input_action_t;
+/* 第 31 位独立宏定义，避免 C11 enum 有符号 int 溢出告警：右缘内滑开关姿势引导 */
+#define ZVP_ACT_TOGGLE_POSE_GUIDE (1u << 31)
 
 /* 变焦拨杆 (W / T) 可配置功能映射列表（已移除 ISO / 驱动模式 / 曝光补偿 / DISP）
  *
@@ -233,7 +239,8 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_PORTRAIT_FRAME = 23, /* 肖像构图 */
     ZVP_ZOOM_FUNC_LOCK_ON_AF     = 24, /* 对象跟踪 (Lock-on AF) */
     ZVP_ZOOM_FUNC_MODE_DIAL      = 25, /* 虚拟模式拨盘（可单独绑定 W / T 或两端同时占用，不占原厂键槽） */
-    ZVP_ZOOM_FUNC_COUNT          = 26
+    ZVP_ZOOM_FUNC_POSE_GUIDE     = 26, /* 姿势线稿引导开关/切下一张（纯插件动作，不占原厂键槽） */
+    ZVP_ZOOM_FUNC_COUNT          = 27
 } zvp_zoom_func_t;
 
 /* 存活虚拟槽位数量：槽 0 = C4 (0x150103A0，机身无物理键)，
@@ -295,6 +302,7 @@ typedef struct zvp_input_state {
     bool native_ui_open;
     bool palette_active;
     bool edge_swipe_enabled;
+    bool pose_edge_swipe_enabled;
     bool fn_long_enabled;
     bool lut_ruler_active;
     bool auto_flip;
@@ -326,8 +334,9 @@ typedef struct zvp_input_state {
     bool mode_dial_enter_owned;
     bool mode_dial_menu_owned;
 
-    /* 左缘右滑呼出 / 抽屉内左滑关闭手势跟踪（逻辑坐标系，已随 rot180 换算） */
+    /* 左缘右滑呼出滤镜抽屉 / 右缘左滑开关姿势引导 / 抽屉内左滑关闭手势跟踪（逻辑坐标系，已随 rot180 换算） */
     bool    edge_watch_active;
+    uint8_t edge_watch_side; /* 0=左缘(滤镜抽屉), 1=右缘(姿势引导) */
     bool    edge_swipe_consumed_until_up;
     bool    drawer_swipe_watch_active;
     int16_t edge_start_x;
@@ -365,8 +374,8 @@ typedef struct zvp_input_state {
     bool mini_touch_active;
     bool mini_suppress_release;
 
-    /* 额外的取景悬浮热区（[0]=左下角调色盘浮窗，[1]=快捷滤镜弹出列表） */
-#define ZVP_INPUT_MAX_EXTRA_FLOATS 4u /* 0=调色盘 1=调色盘选择 2=对焦包围操作条 3=胶片包围状态胶囊 */
+    /* 额外的取景悬浮热区（0=调色盘 1=调色盘选择 2=对焦/双曝/胶片HUD 3=预留 4=姿势顶栏 5=姿势底栏 6=姿势多预览图库窗） */
+#define ZVP_INPUT_MAX_EXTRA_FLOATS 7u
     struct {
         bool visible;
         int16_t x;
@@ -418,10 +427,12 @@ void zvp_input_set_auto_flip(zvp_input_state_t *st, bool enable);
 void zvp_input_update_flip(zvp_input_state_t *st, bool is_flipped);
 bool zvp_input_is_ui_rotated_180(const zvp_input_state_t *st);
 void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
+void zvp_input_set_pose_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_lut_drawer_open(zvp_input_state_t *st, bool open);
 void zvp_input_set_lut_ruler_active(zvp_input_state_t *st, bool active);
 bool zvp_input_can_open_lut_drawer(const zvp_input_state_t *st);
+bool zvp_input_can_toggle_pose_edge(const zvp_input_state_t *st);
 void zvp_input_set_mini_widget(zvp_input_state_t *st,
                                bool visible,
                                int16_t x,

@@ -19,6 +19,9 @@
 #if ZVP_FEAT_DOUBLE_EXP
 #include "zvp_double_exp.h"
 #endif
+#if ZVP_FEAT_POSE_GUIDE
+#include "zvp_pose.h"
+#endif
 #include "zvp_lut.h"
 #include "zvp_color_cal.h"
 #include "zvp_palette.h"
@@ -83,6 +86,9 @@ int zvp_bridge_init_fbracket_ops(zvp_fbrk_platform_ops_t *out_ops);
 #endif
 #if ZVP_FEAT_DOUBLE_EXP
 int zvp_bridge_init_dexp_ops(zvp_dexp_platform_ops_t *out_ops);
+#endif
+#if ZVP_FEAT_POSE_GUIDE
+int zvp_bridge_init_pose_ops(zvp_pose_platform_ops_t *out_ops);
 #endif
 int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops);
 int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
@@ -195,6 +201,21 @@ void zvp_lvgl_port_push_key(zvp_lvgl_port_t *port, uint32_t lv_key);
 #define ZVP_DEXP_HUD_Y     14
 #define ZVP_DEXP_HUD_W     400
 #define ZVP_DEXP_HUD_H     42
+
+/* 姿势引导主拍摄界面上下双浮窗栏（避让 y=428..479 原厂底栏，中间 y=46..381 透传取景触控） */
+#define ZVP_POSE_TOP_BAR_X 0
+#define ZVP_POSE_TOP_BAR_Y 0
+#define ZVP_POSE_TOP_BAR_W 640
+#define ZVP_POSE_TOP_BAR_H 46
+#define ZVP_POSE_BOT_BAR_X 0
+#define ZVP_POSE_BOT_BAR_Y 382
+#define ZVP_POSE_BOT_BAR_W 640
+#define ZVP_POSE_BOT_BAR_H 46
+/* 姿势引导 2x3 多预览悬浮选姿窗（浮于上下两栏之间，关闭即释放缩略图缓冲） */
+#define ZVP_POSE_PICKER_X  20
+#define ZVP_POSE_PICKER_Y  50
+#define ZVP_POSE_PICKER_W  600
+#define ZVP_POSE_PICKER_H  328
 
 typedef enum {
     ZVP_PAGE_DISPLAY = 0,
@@ -381,6 +402,9 @@ typedef struct zvp_runtime {
 #if ZVP_FEAT_DOUBLE_EXP
     zvp_dexp_ctx_t dexp;
 #endif
+#if ZVP_FEAT_POSE_GUIDE
+    zvp_pose_ctx_t pose;
+#endif
     int32_t movie_sync_rc;
     zvp_lut_ctx_t lut;
     zvp_color_cal_ctx_t color_cal;
@@ -438,6 +462,9 @@ void zvp_ui_overlay_lut_drawer_on_open(zvp_ui_t *ui, zvp_runtime_t *rt);
 void zvp_ui_overlay_lut_drawer_tick(zvp_runtime_t *rt, uint64_t now_ms);
 #if ZVP_FEAT_SAFETY_SHUTTER
 void zvp_ui_show_safety_toast(zvp_ui_t *ui, const zvp_runtime_t *rt);
+#endif
+#if ZVP_FEAT_POSE_GUIDE
+void zvp_ui_pose_toggle(zvp_ui_t *ui, zvp_runtime_t *rt, const char *src);
 #endif
 zvp_runtime_t *zvp_runtime_get(void);
 bool zvp_runtime_is_bypassed(void);

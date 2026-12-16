@@ -258,11 +258,15 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     bool active = zvp_dexp_is_active(dx);
     bool fb_running = false;
     bool fbrk_active = false;
+    bool pose_active = false;
 #if ZVP_FEAT_FOCUS_BRACKET
     fb_running = zvp_fb_is_running(&rt->fb);
 #endif
 #if ZVP_FEAT_FILM_BRACKET
     fbrk_active = zvp_fbrk_is_active(&rt->fbrk);
+#endif
+#if ZVP_FEAT_POSE_GUIDE
+    pose_active = zvp_pose_is_active(&rt->pose);
 #endif
 
     if (s_dexp_sub.lbl_head_info) {
@@ -292,6 +296,12 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                      ZVP_TR("对焦/胶片包围运行中，双重曝光已锁定（互斥）",
                             "Focus/Film bracket active; Double Exposure locked",
                             "Focus/Bao phim đang chạy, phơi kép bị khóa"));
+            col = ZVP_COLOR_FOCUS_AMBER;
+        } else if (pose_active) {
+            snprintf(sb, sizeof(sb), "%s",
+                     ZVP_TR("姿势引导开启中，双重曝光已锁定（互斥）",
+                            "Pose Guide active; Double Exposure locked",
+                            "Dáng mẫu đang bật, phơi kép bị khóa"));
             col = ZVP_COLOR_FOCUS_AMBER;
         } else if (dx->last_err == ZVP_DEXP_ERR_IN_PLAYBACK ||
                    dx->last_err == ZVP_DEXP_ERR_RECORDING) {
@@ -330,8 +340,9 @@ void zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         zvp_ui_set_label_if_changed(s_dexp_sub.rows[3].lbl_val,
                                     ZVP_TR("开启武装 >", "Arm >", "Bật >"));
         lv_obj_set_style_text_color(s_dexp_sub.rows[3].lbl_val,
-                                    (fb_running || fbrk_active) ? ZVP_COLOR_TEXT_DIS
-                                                                : ZVP_COLOR_EDIT_GREEN, 0);
+                                    (fb_running || fbrk_active || pose_active)
+                                        ? ZVP_COLOR_TEXT_DIS
+                                        : ZVP_COLOR_EDIT_GREEN, 0);
     }
 
     if (dx->state == ZVP_DEXP_ARMED_2 || dx->state == ZVP_DEXP_DECODE_GHOST) {

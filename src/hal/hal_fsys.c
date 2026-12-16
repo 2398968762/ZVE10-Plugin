@@ -832,3 +832,157 @@ int zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, ui
     zvp_logf("[lut] SD扫盘完成: found=%u", (unsigned)count);
     return 0;
 }
+
+#if ZVP_FEAT_POSE_GUIDE
+static bool ends_with_ci(const char *s, const char *suffix)
+{
+    if (!s || !suffix) return false;
+    size_t sl = strlen(s);
+    size_t xl = strlen(suffix);
+    if (sl < xl) return false;
+    const char *p = s + sl - xl;
+    for (size_t i = 0u; i < xl; ++i) {
+        char a = p[i];
+        char b = suffix[i];
+        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return true;
+}
+
+static bool classify_pose_filename(const char *name, uint8_t *out_fmt)
+{
+    if (!name || !name[0] || name[0] == '.') return false;
+    if (ends_with_ci(name, ".zppose")) {
+        if (out_fmt) *out_fmt = (uint8_t)ZVP_POSE_FMT_RLE;
+        return true;
+    }
+    if (ends_with_ci(name, ".png")) {
+        if (out_fmt) *out_fmt = (uint8_t)ZVP_POSE_FMT_PNG;
+        return true;
+    }
+    if (ends_with_ci(name, ".jpg") || ends_with_ci(name, ".jpeg")) {
+        if (out_fmt) *out_fmt = (uint8_t)ZVP_POSE_FMT_JPG;
+        return true;
+    }
+    return false;
+}
+
+static void add_pose_sd_entry(zvp_pose_sd_item_t *items, uint32_t max_items,
+                              uint32_t *io_count, uint32_t *io_bundles, uint32_t *io_imgs,
+                              const char *name, const char *full_path, uint8_t img_fmt)
+{
+    if (!items || !io_count || *io_count >= max_items || !name || !full_path) return;
+    bool is_bundle = (img_fmt == (uint8_t)ZVP_POSE_FMT_RLE);
+    if (is_bundle && io_bundles && *io_bundles >= ZVP_POSE_MAX_SD_BUNDLES) return;
+    if (!is_bundle && io_imgs && *io_imgs >= ZVP_POSE_MAX_SD_IMAGES) return;
+
+    for (uint32_t i = 0u; i < *io_count; ++i) {
+        if (strcmp(items[i].path, full_path) == 0) return;
+    }
+    zvp_pose_sd_item_t *dst = &items[(*io_count)++];
+    memset(dst, 0, sizeof(*dst));
+    snprintf(dst->name, sizeof(dst->name), "%s", name);
+    snprintf(dst->path, sizeof(dst->path), "%s", full_path);
+    dst->img_fmt = img_fmt;
+    if (is_bundle) {
+        if (io_bundles) (*io_bundles)++;
+    } else {
+        if (io_imgs) (*io_imgs)++;
+    }
+}
+
+static void scan_pose_fsys_dir(const char *dir_path,
+                               zvp_pose_sd_item_t *items, uint32_t max_items,
+                               uint32_t *io_count, uint32_t *io_bundles, uint32_t *io_imgs)
+{
+    if (!is_fsys_drive_path(dir_path) || !s_fsys_find_first || !s_fsys_find_next ||
+        *io_count >= max_items) {
+        return;
+    }
+    uint8_t *find_info = (uint8_t *)calloc(1u, 2088u);
+    if (!find_info) return;
+
+    char pat[ZVP_POSE_PATH_LEN];
+    int pn = snprintf(pat, sizeof(pat), "%s/*.*", dir_path);
+    if (pn > 0 && (size_t)pn < sizeof(pat)) {
+        zvp_hal_fsys_io_lock();
+        int rc = s_fsys_find_first(pat, 0x80u, find_info);
+        if (rc == 0) {
+            do {
+                const char *fname = NULL;
+                memcpy(&fname, find_info + 0u, sizeof(fname));
+                uint8_t attr = find_info[38u];
+                uint8_t fmt = 0u;
+                if (fname && (attr & 0x10u) == 0u && classify_pose_filename(fname, &fmt)) {
+                    char full[ZVP_POSE_PATH_LEN];
+                    int fn = snprintf(full, sizeof(full), "%s/%s", dir_path, fname);
+                    if (fn > 0 && (size_t)fn < sizeof(full)) {
+                        add_pose_sd_entry(items, max_items, io_count, io_bundles, io_imgs,
+                                          fname, full, fmt);
+                    }
+                }
+            } while (*io_count < max_items && s_fsys_find_next(find_info) == 0);
+        }
+        zvp_hal_fsys_io_unlock();
+    }
+    free(find_info);
+}
+
+static void scan_pose_posix_dir(const char *dir_path,
+                                zvp_pose_sd_item_t *items, uint32_t max_items,
+                                uint32_t *io_count, uint32_t *io_bundles, uint32_t *io_imgs)
+{
+    if (!dir_path || *io_count >= max_items) return;
+    DIR *d = opendir(dir_path);
+    if (!d) return;
+    struct dirent *ent;
+    while (*io_count < max_items && (ent = readdir(d)) != NULL) {
+        uint8_t fmt = 0u;
+        if (classify_pose_filename(ent->d_name, &fmt)) {
+            char full[ZVP_POSE_PATH_LEN];
+            int n = snprintf(full, sizeof(full), "%s/%s", dir_path, ent->d_name);
+            if (n > 0 && (size_t)n < sizeof(full)) {
+                add_pose_sd_entry(items, max_items, io_count, io_bundles, io_imgs,
+                                  ent->d_name, full, fmt);
+            }
+        }
+    }
+    closedir(d);
+}
+
+int zvp_hal_scan_sd_poses(zvp_pose_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count)
+{
+    if (out_count) *out_count = 0u;
+    if (!out_items || max_items == 0u) return -EINVAL;
+
+    resolve_fsys_syms();
+    uint32_t count = 0u;
+    uint32_t n_bundles = 0u;
+    uint32_t n_imgs = 0u;
+
+    if (s_fsys_mounts && s_fsys_find_first && s_fsys_find_next) {
+        uint32_t drives = s_fsys_mounts();
+        /* 优先扫描 A:/ZVP/POSES/，再回退 B:..Z:/ZVP/POSES/ */
+        for (uint32_t d = 0u; d < 26u && count < max_items; ++d) {
+            if ((drives & (1u << d)) == 0u) continue;
+            char dir_buf[ZVP_POSE_PATH_LEN];
+            snprintf(dir_buf, sizeof(dir_buf), "%c:/ZVP/POSES", (char)('A' + d));
+            scan_pose_fsys_dir(dir_buf, out_items, max_items, &count, &n_bundles, &n_imgs);
+        }
+    }
+
+    static const char *const k_posix_pose_dirs[] = {
+        "/setting/zvp/poses", "/mnt/sd/ZVP/POSES"
+    };
+    for (size_t i = 0u; i < sizeof(k_posix_pose_dirs) / sizeof(k_posix_pose_dirs[0]) && count < max_items; ++i) {
+        scan_pose_posix_dir(k_posix_pose_dirs[i], out_items, max_items, &count, &n_bundles, &n_imgs);
+    }
+
+    if (out_count) *out_count = count;
+    zvp_logf("[pose] SD 扫描完成: total=%u (zppose=%u, img=%u)",
+             (unsigned)count, (unsigned)n_bundles, (unsigned)n_imgs);
+    return 0;
+}
+#endif /* ZVP_FEAT_POSE_GUIDE */

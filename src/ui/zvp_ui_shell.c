@@ -339,6 +339,11 @@ void zvp_ui_refresh(zvp_ui_t *ui)
             k_page_ops[ZVP_PAGE_TOOLS]->refresh(ui, rt);
         }
 #endif
+#if ZVP_FEAT_POSE_GUIDE
+        if (zvp_pose_is_active(&rt->pose)) {
+            zvp_ui_pose_bars_refresh(ui, rt);
+        }
+#endif
     }
     zvp_ui_sync_overlay(ui);
 }
@@ -432,6 +437,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
     bool show_fbrk_hud = false;
     bool show_dexp_hud = false;
     bool show_dexp_ghost = false;
+    bool show_pose = false;
 
 #if ZVP_FEAT_SAFETY_SHUTTER
     show_toast = (!show_menu && !show_drawer && rt->safety_toast_until_ms != 0u);
@@ -446,13 +452,16 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
     show_dexp_hud = (!show_menu && !show_drawer && !pb_open && zvp_dexp_is_active(&rt->dexp));
     show_dexp_ghost = (!show_menu && !show_drawer && !pb_open && zvp_dexp_ghost_visible(&rt->dexp));
 #endif
+#if ZVP_FEAT_POSE_GUIDE
+    show_pose = zvp_ui_pose_overlay_should_show(ui, rt);
+#endif
 
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,
                                                  (show_menu && !ui->workbench_mode) || show_drawer);
 
     bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_pal_picker ||
                         show_aspect || show_toast || show_pb_focus || show_fb_hud || show_fbrk_hud ||
-                        show_dexp_hud || show_dexp_ghost;
+                        show_dexp_hud || show_dexp_ghost || show_pose;
     /* 虚拟模式拨盘浮层：菜单关闭时单独显示（不需要构建整套菜单页） */
     bool show_dial = (!show_menu) && rt->input.mode_dial_visible;
     static bool s_was_overlay = false;
@@ -465,7 +474,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             if (rt->lvgl.initialized && !ui->built) {
                 if (show_menu || show_drawer || show_mini || show_pal ||
                     show_aspect || show_toast || show_fb_hud || show_fbrk_hud ||
-                    show_dexp_hud || show_dexp_ghost) {
+                    show_dexp_hud || show_dexp_ghost || show_pose) {
                     zvp_ui_build(ui);
                 } else if (need_overlay) {
                     zvp_ui_overlay_pb_focus_build(ui, lv_screen_active());
@@ -515,6 +524,18 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
         zvp_input_set_extra_float(&rt->input, 3u, false,
                                   ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
                                   ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
+#if ZVP_FEAT_POSE_GUIDE
+        bool show_pose_picker = zvp_ui_pose_picker_is_open(show_pose);
+        zvp_input_set_extra_float(&rt->input, 4u, show_pose,
+                                  ZVP_POSE_TOP_BAR_X, ZVP_POSE_TOP_BAR_Y,
+                                  ZVP_POSE_TOP_BAR_W, ZVP_POSE_TOP_BAR_H);
+        zvp_input_set_extra_float(&rt->input, 5u, show_pose,
+                                  ZVP_POSE_BOT_BAR_X, ZVP_POSE_BOT_BAR_Y,
+                                  ZVP_POSE_BOT_BAR_W, ZVP_POSE_BOT_BAR_H);
+        zvp_input_set_extra_float(&rt->input, 6u, show_pose_picker,
+                                  ZVP_POSE_PICKER_X, ZVP_POSE_PICKER_Y,
+                                  ZVP_POSE_PICKER_W, ZVP_POSE_PICKER_H);
+#endif
         zvp_bridge_set_overlay_visible(&rt->bridge, true);
         s_was_overlay = true;
     } else {
@@ -533,6 +554,18 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
         zvp_input_set_extra_float(&rt->input, 3u, false,
                                   ZVP_FBRK_HUD_X, ZVP_FBRK_HUD_Y,
                                   ZVP_FBRK_HUD_W, ZVP_FBRK_HUD_H);
+#if ZVP_FEAT_POSE_GUIDE
+        (void)zvp_ui_pose_picker_is_open(false);
+        zvp_input_set_extra_float(&rt->input, 4u, false,
+                                  ZVP_POSE_TOP_BAR_X, ZVP_POSE_TOP_BAR_Y,
+                                  ZVP_POSE_TOP_BAR_W, ZVP_POSE_TOP_BAR_H);
+        zvp_input_set_extra_float(&rt->input, 5u, false,
+                                  ZVP_POSE_BOT_BAR_X, ZVP_POSE_BOT_BAR_Y,
+                                  ZVP_POSE_BOT_BAR_W, ZVP_POSE_BOT_BAR_H);
+        zvp_input_set_extra_float(&rt->input, 6u, false,
+                                  ZVP_POSE_PICKER_X, ZVP_POSE_PICKER_Y,
+                                  ZVP_POSE_PICKER_W, ZVP_POSE_PICKER_H);
+#endif
         if (ui->built) {
             if (ui->m1_shell) {
                 lv_obj_add_flag(ui->m1_shell, LV_OBJ_FLAG_HIDDEN);

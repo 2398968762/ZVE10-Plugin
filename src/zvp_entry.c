@@ -144,7 +144,8 @@ static const zvp_boot_guard_ops_t s_bg_ops = {
 #define ZVP_PREFS_VERSION_V13 13u
 #define ZVP_PREFS_VERSION_V14 14u
 #define ZVP_PREFS_VERSION_V15 15u
-#define ZVP_PREFS_VERSION     15u
+#define ZVP_PREFS_VERSION_V16 16u
+#define ZVP_PREFS_VERSION     16u
 
 typedef struct zvp_prefs_disk_v1 {
     uint32_t magic;
@@ -600,11 +601,19 @@ typedef struct zvp_prefs_disk {
     uint8_t  dexp_ghost_alpha;   /* zvp_dexp_alpha_t */
     uint8_t  dexp_quality;       /* zvp_dexp_quality_t */
     uint8_t  dexp_reserved[1];   /* 对齐到 4 字节，保持后续追加空间 */
+    /* --- v16 追加区：姿势引导外观与选中索引（enabled 开关绝不跨开机持久化） --- */
+    uint8_t  pose_color;
+    uint8_t  pose_alpha;
+    uint8_t  pose_mirror;
+    uint8_t  pose_portrait;
+    uint8_t  pose_outline;
+    uint8_t  pose_sel_idx;
+    uint8_t  pose_reserved[2];
 } zvp_prefs_disk_t;
 
-/* v14 只允许在 v13 末尾追加 8 字节；v15 再追加 4 字节 */
-_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 12u,
-               "v15 prefs must only append 4 bytes after the v14 layout");
+/* v14=v13+8B, v15=v14+4B, v16=v15+8B */
+_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 20u,
+               "v16 prefs must only append 8 bytes after the v15 layout");
 
 static size_t prefs_expected_size_for_version(uint32_t version)
 {
@@ -622,7 +631,8 @@ static size_t prefs_expected_size_for_version(uint32_t version)
         case ZVP_PREFS_VERSION_V11: return sizeof(zvp_prefs_disk_v11_t);
         case ZVP_PREFS_VERSION_V12: return sizeof(zvp_prefs_disk_v12_t);
         case ZVP_PREFS_VERSION_V13: return sizeof(zvp_prefs_disk_v13_t);
-        case ZVP_PREFS_VERSION_V14: return sizeof(zvp_prefs_disk_t) - 4u;
+        case ZVP_PREFS_VERSION_V14: return sizeof(zvp_prefs_disk_t) - 12u;
+        case ZVP_PREFS_VERSION_V15: return sizeof(zvp_prefs_disk_t) - 8u;
         case ZVP_PREFS_VERSION:     return sizeof(zvp_prefs_disk_t);
         default:                   return 0u;
     }
@@ -740,6 +750,17 @@ void zvp_runtime_save_prefs(void)
     cfg.dexp_ghost_alpha = g_rt.dexp.cfg.ghost_alpha;
     cfg.dexp_quality = g_rt.dexp.cfg.quality;
     cfg.dexp_reserved[0] = 0u;
+#endif
+#if ZVP_FEAT_POSE_GUIDE
+    /* 仅持久化外观参数与选中索引；开启开关绝不跨开机持久化 */
+    cfg.pose_color = g_rt.pose.cfg.color;
+    cfg.pose_alpha = g_rt.pose.cfg.alpha;
+    cfg.pose_mirror = g_rt.pose.cfg.mirror;
+    cfg.pose_portrait = g_rt.pose.cfg.portrait;
+    cfg.pose_outline = g_rt.pose.cfg.outline;
+    cfg.pose_sel_idx = g_rt.pose.cfg.sel_idx;
+    cfg.pose_reserved[0] = g_rt.input.pose_edge_swipe_enabled ? 0u : 1u;
+    cfg.pose_reserved[1] = 0u;
 #endif
 
     int fd = open(ZVP_PREFS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -1353,6 +1374,23 @@ static void load_prefs_and_apply(void)
         zvp_dexp_set_config(&g_rt.dexp, &dcfg);
     }
 #endif
+#if ZVP_FEAT_POSE_GUIDE
+    /* 姿势引导：v16 才有外观配置；开关始终冷启动保持关闭，严禁开机分配全屏缓冲 */
+    if (cfg.version >= ZVP_PREFS_VERSION_V16) {
+        zvp_pose_config_t pcfg;
+        zvp_pose_default_config(&pcfg);
+        pcfg.color = cfg.pose_color;
+        pcfg.alpha = cfg.pose_alpha;
+        pcfg.mirror = cfg.pose_mirror;
+        pcfg.portrait = cfg.pose_portrait;
+        pcfg.outline = cfg.pose_outline;
+        pcfg.sel_idx = cfg.pose_sel_idx;
+        zvp_pose_set_config(&g_rt.pose, &pcfg);
+        zvp_input_set_pose_edge_swipe_enabled(&g_rt.input, cfg.pose_reserved[0] == 0u);
+    } else {
+        zvp_input_set_pose_edge_swipe_enabled(&g_rt.input, true);
+    }
+#endif
     if ((g_rt.shutter_sound_enabled || g_rt.mini_widget_enabled) && !g_rt.sound.prepared) {
         (void)zvp_sound_prepare_current(&g_rt.sound);
     }
@@ -1810,6 +1848,30 @@ void zvp_runtime_handle_action_mask(uint32_t act_mask)
         }
     }
 #endif
+#if ZVP_FEAT_POSE_GUIDE
+    if (act_mask & ZVP_ACT_TOGGLE_POSE_GUIDE) {
+        g_rt.lvgl.cur_touch_pressed = false;
+        g_rt.tp_head = g_rt.tp_tail;
+        if (g_rt.lvgl.initialized && g_rt.lvgl.indev_touch) {
+            lv_indev_reset(g_rt.lvgl.indev_touch, NULL);
+        }
+        zvp_ui_pose_toggle(&g_rt.ui, &g_rt, "right_edge");
+    }
+    if (act_mask & ZVP_ACT_CYCLE_POSE_GUIDE) {
+        int p_rc = zvp_pose_lever_trigger(&g_rt.pose);
+        if (p_rc == 0) {
+            zvp_runtime_save_prefs();
+        }
+        zvp_logf("[pose] lever trigger -> active=%d idx=%u rc=%d err=%s",
+                 zvp_pose_is_active(&g_rt.pose) ? 1 : 0,
+                 (unsigned)g_rt.pose.cfg.sel_idx, p_rc,
+                 zvp_pose_err_name(g_rt.pose.last_err));
+        if (g_rt.ui.built) {
+            zvp_ui_refresh(&g_rt.ui);
+        }
+        zvp_ui_sync_overlay(&g_rt.ui);
+    }
+#endif
 
     if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_NAV_DOWN |
                     ZVP_ACT_NAV_LEFT | ZVP_ACT_NAV_RIGHT | ZVP_ACT_NAV_ENTER |
@@ -2077,7 +2139,8 @@ static void runtime_on_animate_at(uint64_t now)
                    ZVP_ACT_DIAL_NEXT | ZVP_ACT_DIAL_PREV |
                    ZVP_ACT_TOGGLE_MENU | ZVP_ACT_CLOSE_MENU |
                    ZVP_ACT_TOGGLE_LUT_DRAWER | ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_CLOSE_LUT_DRAWER |
-                   ZVP_ACT_TOGGLE_PALETTE | ZVP_ACT_CYCLE_SAFETY_SHUTTER)) {
+                   ZVP_ACT_TOGGLE_PALETTE | ZVP_ACT_CYCLE_SAFETY_SHUTTER |
+                   ZVP_ACT_CYCLE_POSE_GUIDE | ZVP_ACT_TOGGLE_POSE_GUIDE)) {
             had_key_nav = true;
         }
         zvp_runtime_handle_action_mask(act);
@@ -2854,7 +2917,7 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
         uint32_t tact = zvp_input_process_touch(&g_rt.input, raw_x, raw_y, is_down);
         if (g_rt.ed_total_cnt < 30u &&
             (((raw_x <= 120 || raw_x >= 520) && is_down && !was_down) ||
-             ((tact & ZVP_ACT_OPEN_LUT_DRAWER) != 0u))) {
+             ((tact & (ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_TOGGLE_POSE_GUIDE)) != 0u))) {
             bool rot180 = zvp_input_is_ui_rotated_180(&g_rt.input);
             int16_t ui_x = raw_x < 0 ? 0 : (raw_x >= ZVP_SCREEN_WIDTH ? ZVP_SCREEN_WIDTH - 1 : raw_x);
             int16_t ui_y = raw_y < 0 ? 0 : (raw_y >= ZVP_SCREEN_HEIGHT ? ZVP_SCREEN_HEIGHT - 1 : raw_y);
@@ -2878,7 +2941,8 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
             ed.watch = g_rt.input.edge_watch_active ? 1u : 0u;
             enqueue_edge_diag(&ed);
         }
-        uint32_t drawer_ev = tact & (ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_CLOSE_LUT_DRAWER | ZVP_ACT_TOGGLE_LUT_DRAWER);
+        uint32_t drawer_ev = tact & (ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_CLOSE_LUT_DRAWER |
+                                     ZVP_ACT_TOGGLE_LUT_DRAWER | ZVP_ACT_TOGGLE_POSE_GUIDE);
         if (drawer_ev != 0u) {
             enqueue_action_mask(drawer_ev);
         }

@@ -14,6 +14,7 @@ option(ZVP_FEAT_FOCUS_BRACKET "启用对焦包围模块" ON)
 option(ZVP_FEAT_FILM_BRACKET "启用胶片模拟包围模块" ON)
 option(ZVP_FEAT_SAFETY_SHUTTER "启用自定义安全快门模块" ON)
 option(ZVP_FEAT_DOUBLE_EXP "启用双重曝光模块" ON)
+option(ZVP_FEAT_POSE_GUIDE "启用人像姿势线稿引导模块" ON)
 if(ZVP_LANG_EN AND ZVP_LANG_VI)
     message(FATAL_ERROR "Select only one UI language")
 endif()
@@ -42,13 +43,18 @@ if(ZVP_FEAT_DOUBLE_EXP)
 else()
     list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_DOUBLE_EXP=0)
 endif()
+if(ZVP_FEAT_POSE_GUIDE)
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_POSE_GUIDE=1)
+else()
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_POSE_GUIDE=0)
+endif()
 
 # 复用 third_party/lvgl/src/libs/tjpgd（ChaN TJpgDec）：
 # 源码不修改子模块，在构建目录生成一份启用 1/1..1/8 原生缩放的配置副本。
 set(ZVP_TJPGD_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lvgl/src/libs/tjpgd")
 set(ZVP_TJPGD_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/zvp_tjpgd")
 set(ZVP_TJPGD_SOURCES "")
-if(ZVP_FEAT_DOUBLE_EXP)
+if(ZVP_FEAT_DOUBLE_EXP OR ZVP_FEAT_POSE_GUIDE)
     file(MAKE_DIRECTORY "${ZVP_TJPGD_GEN_DIR}")
     configure_file("${ZVP_TJPGD_SRC_DIR}/tjpgd.c" "${ZVP_TJPGD_GEN_DIR}/tjpgd.c" COPYONLY)
     file(READ "${ZVP_TJPGD_SRC_DIR}/tjpgd.h" ZVP_TJPGD_H_RAW)
@@ -58,6 +64,79 @@ if(ZVP_FEAT_DOUBLE_EXP)
     string(REPLACE "#define JD_USE_SCALE    0" "#define JD_USE_SCALE    1" ZVP_TJPGD_CNF_OUT "${ZVP_TJPGD_CNF_RAW}")
     file(WRITE "${ZVP_TJPGD_GEN_DIR}/tjpgdcnf.h" "${ZVP_TJPGD_CNF_OUT}")
     set(ZVP_TJPGD_SOURCES "${ZVP_TJPGD_GEN_DIR}/tjpgd.c")
+endif()
+
+# 复用 third_party/lvgl/src/libs/lodepng（LodePNG, zlib 许可）：
+# 源码不修改子模块，在构建目录生成仅含解码器、无 LVGL 依赖的配置副本供姿势引导直读 SD 散放 PNG。
+set(ZVP_LODEPNG_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lvgl/src/libs/lodepng")
+set(ZVP_LODEPNG_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/zvp_lodepng")
+set(ZVP_LODEPNG_SOURCES "")
+if(ZVP_FEAT_POSE_GUIDE)
+    file(MAKE_DIRECTORY "${ZVP_LODEPNG_GEN_DIR}")
+    file(WRITE "${ZVP_LODEPNG_GEN_DIR}/zvp_lodepng_shim.h"
+"#ifndef ZVP_LODEPNG_SHIM_H
+#define ZVP_LODEPNG_SHIM_H
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef LV_USE_LODEPNG
+#define LV_USE_LODEPNG 1
+#endif
+#define LV_ATTRIBUTE_EXTERN_DATA
+#define LV_STDDEF_INCLUDE <stddef.h>
+#define LODEPNG_NO_COMPILE_DISK
+#define LODEPNG_NO_COMPILE_ENCODER
+#define LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS
+#define LODEPNG_NO_COMPILE_ERROR_TEXT
+#define LODEPNG_NO_COMPILE_CPP
+#define LODEPNG_MAX_ALLOC (16u * 1024u * 1024u)
+#define lv_malloc(sz)       malloc(sz)
+#define lv_realloc(p, sz)   realloc((p), (sz))
+#define lv_free(p)          free(p)
+#define lv_memcpy(d, s, n)  memcpy((d), (s), (n))
+#define lv_memset(d, v, n)  memset((d), (v), (n))
+typedef struct zvp_lp_buf {
+    unsigned char *data;
+    size_t data_size;
+} zvp_lp_buf_t;
+#define lv_draw_buf_t zvp_lp_buf_t
+#define LV_COLOR_FORMAT_ARGB8888 0
+static inline zvp_lp_buf_t *zvp_lp_buf_create(void *h, unsigned w, unsigned hp, int cf, unsigned stride)
+{
+    (void)h; (void)cf;
+    if (w == 0u || hp == 0u || w > 4096u || hp > 4096u) return NULL;
+    if ((uint64_t)w * (uint64_t)hp > 4000000ULL) return NULL;
+    size_t bytes = (size_t)stride * (size_t)hp;
+    if (bytes == 0u || bytes > LODEPNG_MAX_ALLOC) return NULL;
+    zvp_lp_buf_t *b = (zvp_lp_buf_t *)malloc(sizeof(*b));
+    if (!b) return NULL;
+    b->data = (unsigned char *)malloc(bytes);
+    if (!b->data) { free(b); return NULL; }
+    b->data_size = bytes;
+    return b;
+}
+static inline void zvp_lp_buf_destroy(zvp_lp_buf_t *b)
+{
+    if (!b) return;
+    free(b->data);
+    free(b);
+}
+#define lv_draw_buf_create_ex(h, w, hp, cf, st)   zvp_lp_buf_create((h), (w), (hp), (cf), (st))
+#define lv_draw_buf_create_user(h, w, hp, cf, st) zvp_lp_buf_create((h), (w), (hp), (cf), (st))
+#define lv_draw_buf_destroy(b)                    zvp_lp_buf_destroy(b)
+#endif
+")
+    file(READ "${ZVP_LODEPNG_SRC_DIR}/lodepng.h" ZVP_LODEPNG_H_RAW)
+    string(REPLACE "#include \"../../../lvgl.h\"" "#include \"zvp_lodepng_shim.h\"" ZVP_LODEPNG_H_OUT "${ZVP_LODEPNG_H_RAW}")
+    file(WRITE "${ZVP_LODEPNG_GEN_DIR}/lodepng.h" "${ZVP_LODEPNG_H_OUT}")
+    file(READ "${ZVP_LODEPNG_SRC_DIR}/lodepng.c" ZVP_LODEPNG_C_RAW)
+    string(REPLACE "#include \"../../core/lv_global.h\"" "/* standalone build */" ZVP_LODEPNG_C_OUT "${ZVP_LODEPNG_C_RAW}")
+    string(REPLACE "#define image_cache_draw_buf_handlers &(LV_GLOBAL_DEFAULT()->image_cache_draw_buf_handlers)" "#define image_cache_draw_buf_handlers NULL" ZVP_LODEPNG_C_OUT "${ZVP_LODEPNG_C_OUT}")
+    file(WRITE "${ZVP_LODEPNG_GEN_DIR}/lodepng.c" "${ZVP_LODEPNG_C_OUT}")
+    set(ZVP_LODEPNG_SOURCES "${ZVP_LODEPNG_GEN_DIR}/lodepng.c")
+    set_source_files_properties("${ZVP_LODEPNG_GEN_DIR}/lodepng.c" PROPERTIES
+        COMPILE_OPTIONS "-Wno-unused-function;-Wno-sign-compare;-Wno-type-limits;-Wno-unused-parameter;-Wno-implicit-fallthrough")
 endif()
 
 # 与宿主单元测试共享的纯 C 逻辑源文件（无相机平台强耦合）
@@ -86,7 +165,16 @@ if(ZVP_FEAT_FILM_BRACKET)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_film_bracket.c)
 endif()
 if(ZVP_FEAT_DOUBLE_EXP)
-    list(APPEND ZVP_LOGIC_SOURCES src/zvp_double_exp.c ${ZVP_TJPGD_SOURCES})
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_double_exp.c)
+endif()
+if(ZVP_FEAT_POSE_GUIDE)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_pose.c)
+endif()
+if(ZVP_TJPGD_SOURCES)
+    list(APPEND ZVP_LOGIC_SOURCES ${ZVP_TJPGD_SOURCES})
+endif()
+if(ZVP_LODEPNG_SOURCES)
+    list(APPEND ZVP_LOGIC_SOURCES ${ZVP_LODEPNG_SOURCES})
 endif()
 
 # Virtual mode dial: pure state machine, layout and stock-model driver (host-testable)
@@ -182,6 +270,9 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_FEAT_DOUBLE_EXP)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_double_exp.c)
     endif()
+    if(ZVP_FEAT_POSE_GUIDE)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_pose.c)
+    endif()
 
     add_library(zve10plugin SHARED
         ${ZVP_LOGIC_SOURCES}
@@ -232,6 +323,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${ZVP_TJPGD_GEN_DIR}
+        ${ZVP_LODEPNG_GEN_DIR}
     )
 
     # libm: tiny_ttf reads the camera's own icon font (floor/ceil/sqrt, GLIBC_2.4).
@@ -326,6 +418,7 @@ if(ZVP_BUILD_HOST_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${ZVP_TJPGD_GEN_DIR}
+        ${ZVP_LODEPNG_GEN_DIR}
     )
     target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
@@ -342,6 +435,7 @@ if(ZVP_BUILD_HOST_TESTS)
             ${CMAKE_CURRENT_SOURCE_DIR}/include
             ${CMAKE_CURRENT_SOURCE_DIR}
             ${ZVP_TJPGD_GEN_DIR}
+            ${ZVP_LODEPNG_GEN_DIR}
         )
         target_compile_definitions(test_zvp_${lang}_smoke PRIVATE ZVP_HOST_TEST=1 ZVP_LANG_${lang_upper}=1 ${ZVP_FEAT_DEFS})
         target_compile_options(test_zvp_${lang}_smoke PRIVATE -Wall -Wextra -Werror)

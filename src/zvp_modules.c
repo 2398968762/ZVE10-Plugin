@@ -445,6 +445,52 @@ static const zvp_module_t k_mod_dexp = {
 };
 #endif
 
+#if ZVP_FEAT_POSE_GUIDE
+static int mod_pose_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_pose_platform_ops_t pops;
+    zvp_bridge_init_pose_ops(&pops);
+    (void)zvp_pose_init(&rt->pose, &pops);
+    return 0;
+}
+
+static bool mod_pose_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_ui_refresh;
+    if (!rt->pose.initialized) return false;
+    if (zvp_pose_poll_movie_recording(&rt->pose, now_ms)) {
+        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    }
+    return false;
+}
+
+static void mod_pose_power_quiesce(zvp_runtime_t *rt)
+{
+    zvp_pose_on_power_quiesce(&rt->pose);
+}
+
+static int mod_pose_reset_factory(zvp_runtime_t *rt)
+{
+    return zvp_pose_reset_factory(&rt->pose);
+}
+
+static void mod_pose_shutdown(zvp_runtime_t *rt)
+{
+    zvp_pose_shutdown(&rt->pose);
+}
+
+static const zvp_module_t k_mod_pose = {
+    .name             = "pose_guide",
+    .init             = mod_pose_init,
+    .tick             = mod_pose_tick,
+    .on_power_quiesce = mod_pose_power_quiesce,
+    .reset_factory    = mod_pose_reset_factory,
+    .shutdown         = mod_pose_shutdown,
+};
+#endif
+
 static int mod_wifi_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -800,6 +846,7 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     int zoom_rc = zvp_runtime_sync_zoom_backup();
     zvp_input_set_auto_flip(&rt->input, true);
     zvp_input_set_edge_swipe_enabled(&rt->input, true);
+    zvp_input_set_pose_edge_swipe_enabled(&rt->input, true);
     zvp_input_set_fn_long_enabled(&rt->input, true);
     /* 虚拟模式拨盘：恢复默认（W 逆时针 / T 顺时针、中央键长按交还原厂） */
     rt->input.dial_reverse = false;
@@ -834,6 +881,9 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_FEAT_DOUBLE_EXP
     &k_mod_dexp,
+#endif
+#if ZVP_FEAT_POSE_GUIDE
+    &k_mod_pose,
 #endif
     &k_mod_wifi,
     &k_mod_recovery,
