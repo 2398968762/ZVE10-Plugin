@@ -34,6 +34,8 @@ description: >-
    - **内置调试与推机工具 `third_party/camtool` 与认证层 `third_party/pmca`**：分别作为 Git Submodule 挂载了 [`Sony-ZVE-10-Camtool`](https://github.com/nolan2628/Sony-ZVE-10-Camtool) 与 [`ma1co/Sony-PMCA-RE`](https://github.com/ma1co/Sony-PMCA-RE)。若对应目录为空，先在仓库根目录执行 `git submodule update --init --recursive` 拉取。`tools/probe_zve10_runtime.py` 会自动注入这两个子模块路径（也可用 `--cam-py` / `ZVP_CAM_PY` / `PMCA_ROOT` 覆盖）。
    - **Windows 宿主环境常见坑（实机验证）**：
      - `uv` 拉取依赖报 `invalid peer certificate: UnknownIssuer` 时，先在当前会话执行 `$env:UV_SYSTEM_CERTS="1"`；
+     - `uv` 报 `os error 448`（`无法遍历该路径，因为它包含不受信任的装入点`，多见于 `uv\python\cpython-3.12-windows-x86_64-none` 软链接/Junction）时，先将 `$env:UV_PYTHON` 指向实际小版本目录，例如：
+       `$env:UV_PYTHON="C:\Users\$env:USERNAME\AppData\Roaming\uv\python\cpython-3.12.16-windows-x86_64-none\python.exe"`；
      - PowerShell 输出中文/UTF-8 乱码时，先执行 `[Console]::OutputEncoding=[Text.Encoding]::UTF8`；
      - 直调 `cam.py` 时须设置 `$env:PMCA_ROOT=<仓库>/third_party/pmca`，并用 `uv run --with pyusb --with libusb-package --with pycryptodomex python third_party/camtool/cam.py ...` 运行；`cam.py sh "<脚本>; echo __CAM_DONE__"` 的脚本末尾必须带 `__CAM_DONE__` 哨兵，否则 25s 超时。
 
@@ -76,7 +78,7 @@ description: >-
    > 若通过校验且未修改 C 源码，可直接跳至 **Step 2**（`tools/probe_zve10_runtime.py --lang zh|en --stage-tmp` 会按语言自动优先选用本地 `build-arm*` 产物，不存在时自动回退对应的 `prebuilt/libzve10plugin*.so`）。
 
 3. **如用户修改了源码或需从零编译**：
-   先确认已拉取 LVGL 子模块，再在 Linux / WSL2 中运行主机单测与 ARM 交叉编译：
+   先确认已拉取 LVGL 子模块；**若改动了 UI 文案须先执行 `uv run --with pillow python tools/gen_zh_font.py` 重生成字库**，再在 Linux / WSL2 中运行主机单测与 ARM 交叉编译：
    ```bash
    git submodule update --init --recursive
 
@@ -91,12 +93,17 @@ description: >-
    # 英文版 (-DZVP_LANG_EN=ON):
    cmake -S . -B build-arm-en -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_EN=ON
    cmake --build build-arm-en -j
+
+   # 越南语版 (-DZVP_LANG_VI=ON，可选):
+   cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
+   cmake --build build-arm-vi -j
    ```
    然后对对应构建产物执行校验：
    ```powershell
    uv run --with pyelftools python tools/verify_elf_abi.py build-arm/libzve10plugin.so
-   # 或英文版：
+   # 或英文 / 越南语版：
    uv run --with pyelftools python tools/verify_elf_abi.py build-arm-en/libzve10plugin.so
+   uv run --with pyelftools python tools/verify_elf_abi.py build-arm-vi/libzve10plugin.so
    ```
 
 > 仅在看到 `[通过] libzve10plugin.so ELF/ABI/GLIBC 约束全部校验通过！` 后方可继续下一步。
@@ -164,10 +171,22 @@ uv run python tools/probe_zve10_runtime.py --reboot; if ($LASTEXITCODE -eq 0) { 
 
 随后即可提醒用户在相机上按 **C1 键** 打开插件菜单。
 
-### Step 6（可选）：导入示例快门音效与自定义滤镜包到 SD 卡
+### Step 6（可选）：导入快门音效、自定义滤镜包与人像姿势包到 SD 卡
 
 - **自定义快门音**：将 `assets/sounds/` 中的 `.WAV` 文件复制到 SD 卡 `/PRIVATE/M4ROOT/GENERAL/SOUNDS/` 目录下。
-- **自定义滤镜包**：将 `ZPLOOK01` 格式的 `.zplook` 滤镜包复制到 SD 卡 `/ZVP/` 或 `/PRIVATE/SONY/PRO/LUT/` 目录下，在插件「滤镜」页点击顶栏 `SD导入` 图标即可热加载。
+- **自定义滤镜包**：将 `ZPLOOK01` 格式的 `.zplook` 滤镜包复制到 SD 卡 `/ZVP/` 或 `/PRIVATE/SONY/PRO/LUT/` 目录下，在主拍摄画面 **左缘向右滑** 呼出滤镜抽屉，点击顶栏 `SD导入` 图标即可热加载。如需自行从 `.cube/.xmp/.dcp`/参考图训练与打包，参见 [`.agents/skills/zve10-look-train/SKILL.md`](../zve10-look-train/SKILL.md)。
+- **人像姿势线稿包（`.zppose`）**：
+  - 线稿支持 **AI 文生图从零生成**、**AI 图生图根据真实照片重绘并扩展 5 视角**、**本地算法 `--from-photo` 抽线** 及 **现成线稿转化**；完整视觉规格、现成提示词模板与分包验收流请参见 [`.agents/skills/zve10-pose-pack/SKILL.md`](../zve10-pose-pack/SKILL.md)。
+  - 将线稿目录打包为紧凑 2-bit RLE `.zppose` 包（整包 `<= 512 KiB` 时开启期间常驻 RAM，切姿势/切角度 `< 5ms` 零卡顿，且支持 `2×3` 多预览图库缩略图）：
+    ```powershell
+    # 线稿目录打包并校验（同前缀按 _front / _diag / _side / _high / _low / _back 自动归为一套多视角）
+    uv run --with pillow --with numpy python tools/pack_pose_bundle.py pack <pose_dir> -o poses.zppose
+    uv run --with pillow python tools/pack_pose_bundle.py verify poses.zppose
+    # 实拍人像照片直接抽引导线打包（复杂背景可加 --with rembg --with onnxruntime）
+    uv run --with pillow --with numpy python tools/pack_pose_bundle.py pack <photo_dir> -o photo_poses.zppose --from-photo
+    ```
+  - 将生成的一个或多个 `.zppose` 文件复制到 SD 卡 **`/ZVP/POSES/`** 目录（也可放散图 PNG/JPG，但不推荐大量散图直接放卡）。
+  - 机内使用：在主拍摄画面 **右缘向内左滑**（或进 **`显示 -> 姿势引导`**）即可开启主屏上下双浮窗；底栏第 1 键显示当前 `.zppose` 包名，点按可在不同包之间循环切换；顶栏 **`图库`** 可打开 `2×3` 多预览悬浮选姿窗（含「姿势库」与「本套视角」双页签）；右滑手势开关位于 **`操控 -> 右滑姿势引导`**。
 
 ---
 
@@ -175,7 +194,7 @@ uv run python tools/probe_zve10_runtime.py --reboot; if ($LASTEXITCODE -eq 0) { 
 
 - **用户想要恢复原厂引导 / 彻底卸载插件**：
   - **仅机内恢复默认配置（保留插件注入与 `.so` 本体，不会卸载插件）**：
-    - 在相机菜单 `设置与安全` 连续点击两次 `安全复位`：会立即还原全部运行时开关、5GHz Wi-Fi / 拨杆重映射等 NVRAM Backup 键值并清除偏好配置；**刻意保留 `dmode=3p`、`preload`、`/tmp/zvp_boot_guard` 与 `/log/libzve10plugin.so`**，便于重置异常设置后继续使用插件（若准备改用 USB `--uninstall` 彻底卸载，也可先执行一次机内 `安全复位` 以确保 NVRAM Backup 键值回滚）。
+    - 在相机菜单 **`系统 -> 安全复位`** 连续点击两次 `安全复位`：会立即还原全部运行时开关、5GHz Wi-Fi / 拨杆重映射等 NVRAM Backup 键值并清除偏好配置；**刻意保留 `dmode=3p`、`preload`、`/tmp/zvp_boot_guard` 与 `/log/libzve10plugin.so`**，便于重置异常设置后继续使用插件（若准备改用 USB `--uninstall` 彻底卸载，也可先执行一次机内 `安全复位` 以确保 NVRAM Backup 键值回滚）。
   - **SD 卡零电脑一键彻底卸载（连同 NVRAM Backup 回滚与 `.so` 删除）**：
     - 在 SD 卡根目录新建空文件 `ZVP_UNINSTALL`（无后缀名；Windows 若误带 `.txt` 后缀也兼容）并插卡正常开机一次：插件门禁会自动回滚 NVRAM Backup 键值、删除 `/tmp/zvp_prefs.bin`、`/setting/zvc/cal.cfg`、`/setting/zvp/` 配置、`/tmp/zvp_boot_guard`、`/log/libzve10plugin.so` 与运行调试日志，并恢复 `dmode=3`、清空 `preload`；生效后删掉 SD 卡上的 `ZVP_UNINSTALL` 即可（如曾启用过 `--enable-coldboot` 且希望改回出厂暖启动，可再通过 USB 运行一次 `--restore-warmboot`）。
   - **USB 一键彻底卸载（恢复原厂引导并清除私有配置、看门狗与日志）**：
@@ -218,5 +237,11 @@ uv run python tools/probe_zve10_runtime.py --reboot; if ($LASTEXITCODE -eq 0) { 
   - `DISABLED_NO_CARD`：请插入 SD 卡后再开机；
   - `DISABLED_KILL_FILE`：SD 卡根目录或 `/tmp/` 存在 `ZVP_OFF` 文件，删除后重启即可恢复。
 - **菜单按键无反应或触控错位**：
-  - 检查是否在 `设置与安全` 中把 C1 改为了 `长按 >=500ms`（需长按 C1 半秒）；
-  - 可在 `设置与安全` 中连续两次点击 `安全复位 (全量恢复默认)` 一键重置。
+  - 检查是否在 **`操控 -> C1 按键唤醒`** 中把 C1 改为了 `长按 1s`（需长按 C1 >= 500ms）；
+  - 可在 **`系统 -> 安全复位`** 中连续两次点击 `安全复位` 一键重置。
+- **人像姿势引导常见问题**：
+  - **提示 `/ZVP/POSES` 为空**：确认 SD 卡已创建 `/ZVP/POSES/` 目录并放入 `.zppose` / `.PNG` / `.JPG` 文件（或机内 `/setting/zvp/poses/`）。
+  - **目录里放了多个 `.zppose` 包但只看到第一个**：每个 `.zppose` 包独立作为一个分类来源，点击主屏姿势引导 **底部浮窗栏第 1 键（包名按钮）** 即可循环切换到下一个 `.zppose` 包或 `SD图库`。
+  - **切姿势慢（2–3 秒）或图库只显示文字卡**：说明当前读的是高分辨率散放 PNG/JPG；用 `tools/pack_pose_bundle.py pack` 打包为 `.zppose`（建议单包 `<= 512 KiB`）即可启用整包 RAM 缓存秒切与 `2×3` 缩略图预览。
+  - **无法开启并提示与双重曝光互斥**：姿势引导与双重曝光鬼影共享单份 1.23 MB 全屏 ARGB 内存预算，先在 `工具 -> 双重曝光` 退出武装即可开启。
+  - **右边缘内滑无法呼出姿势引导**：确认 **`操控 -> 右滑姿势引导`** 处于开启状态，且当前未打开插件菜单、滤镜抽屉、原厂菜单、回放或虚拟模式拨盘（180° 翻转屏下起手边会自动镜像到当前视觉右侧）。

@@ -6,16 +6,21 @@ Plugin bổ sung bảng chỉnh màu, điều khiển cảm ứng, khung bố c�
 
 ## Dùng giao diện
 
-- Nhấn **C1** để mở hoặc đóng menu chính Bento gồm **5 thẻ trên cùng (`Màn / Ảnh / Công / Phím / Hệ`)**. Vuốt từ cạnh trái màn hình sang phải ở chế độ ngắm chụp để mở nhanh **ngăn kéo Bộ lọc** (hỗ trợ chụp trực tiếp không gián đoạn nút chụp S1/S2). Trong thẻ **Phím**, có thể đổi C1 sang chế độ nhấn giữ, bật/tắt vuốt trái mở bộ lọc, cảm ứng Menu/Fn gốc và gán chức năng riêng cho **Cần zoom** W/T.
+- Nhấn **C1** để mở hoặc đóng menu chính Bento gồm **5 thẻ trên cùng (`Màn / Ảnh / Công / Phím / Hệ`)**. Ở màn hình ngắm chụp, **vuốt từ cạnh trái sang phải** để mở nhanh **ngăn kéo Bộ lọc**, và **vuốt từ cạnh phải sang trái** để bật/tắt **Dáng mẫu (Pose Guide)** (cả hai không làm gián đoạn nút chụp S1/S2). Trong thẻ **Phím**, có thể đổi C1 sang chế độ nhấn giữ, bật/tắt **Vuốt trái LUT**, **Vuốt phải Dáng**, cảm ứng Menu/Fn gốc, **Vòng chế độ ảo** (cần zoom / giữ nút giữa) và gán 24 chức năng cho **Cần zoom** W/T.
 - Trong **ngăn kéo Bộ lọc**, tích hợp sẵn cả **Gói V2 (mặc định, 56 mẫu hiệu chuẩn mới)** lẫn **Gói V1 (cổ điển 56 mẫu)** ngay trong plugin (chuyển đổi không cần thẻ nhớ trong mục **SD** và tự lưu qua lần khởi động lại), hỗ trợ 9 thanh tinh chỉnh (`Drag-to-Peek`, chạm giữ/đặt lại) hoặc mở thẻ **SD** để nhập tệp `.zplook` từ `/ZVP/` trên thẻ SD hay `/setting/zvp/bundles/` trên máy (tải thêm tại [Chợ Bộ Lọc Trực Tuyến / ZVE10-Looks](https://nolan2628.github.io/ZVE10-Looks/)).
-- Trong thẻ **Màn** (`Hiển thị`): cân chỉnh màn hình LCD qua **bàn chỉnh màu trong suốt** (**BH** và **TP** là bão hòa và tương phản, chỉ tác động màn hình), mở **bàn chọn Khung tỷ lệ** (12 khung & lưới 1/3), chuyển **LUT Xem** (Log/HLG), mở **Bảng màu** (giữ **Fn** ngoài màn hình chụp) và bật/tắt **Khung AF** khi xem lại ảnh đơn (`0x2027`/`0x2037`, bảo vệ xóa ảnh và RAW+JPEG).
+- Trong thẻ **Màn** (`Hiển thị`): cân chỉnh màn hình LCD qua **bàn chỉnh màu trong suốt** (**BH** và **TP** là bão hòa và tương phản, chỉ tác động màn hình), mở **bàn chọn Khung tỷ lệ** (12 khung & lưới 1/3), bật **Dáng mẫu** (lớp phủ nét vẽ căn giữa khung 16:9 tránh thanh thông số dưới, 2 thanh nổi trên/dưới đổi gói `.zppose` trong `/ZVP/POSES/`, đổi 5 góc chụp, lưới xem trước `2×3`, lật gương, xoay 4 chiều, 4 màu/độ mờ; đóng gói bằng `tools/pack_pose_bundle.py`), chuyển **LUT Xem** (Log/HLG), mở **Bảng màu** (giữ **Fn** ngoài màn hình chụp) và bật/tắt **Khung AF** khi xem lại ảnh đơn (`0x2027`/`0x2037`, bảo vệ xóa ảnh và RAW+JPEG).
 - Trong thẻ **Ảnh**: chỉnh **Lấy mẫu video** (**4.9K -> HD/4K** hoặc **Gộp HD 3×3** giữ góc nhìn 1.00× giảm méo rolling shutter; phát lại trên máy hỗ trợ `8bit 420`, `422` xem trên PC) và **Tốc độ an toàn**.
-- Trong thẻ **Công**: điều khiển **Chụp chồng nét** (Focus Bracket) và chọn/nghe thử **Âm thanh màn trập**.
+- Trong thẻ **Công**: điều khiển **Chụp chồng nét** (Focus Bracket), **Chụp dải màu** (Film Bracket), **Phơi sáng kép** (Double Exposure) và chọn/nghe thử **Âm thanh màn trập**.
 - Trong thẻ **Hệ**: bật/tắt tự xoay 180°, **Wi-Fi 5GHz (CN)**, kiểm tra trạng thái thẻ nhớ và **Khôi phục gốc** an toàn.
+
+## Tự tạo bộ lọc `.zplook` & gói dáng `.zppose`
+
+- **Huấn luyện bộ lọc màu (`.zplook`)**: dùng `tools/train_zve10_look.py` (hỗ trợ `--cube` / `--xmp` / `--dcp` / `--pairs-dir`, tùy chọn `--warm-cube` + `--wb-telemetry` cho Stage 3 đa nhiệt độ màu) và đóng gói bằng `tools/pack_zplook.py bundle` (tối đa 64 mẫu/gói), chép vào `/ZVP/` trên thẻ SD. Chi tiết quy chuẩn thẻ màu 96 ô (sRGB/6500K) và ngưỡng kiểm định ΔE xem tại [`.agents/skills/zve10-look-train/SKILL.md`](.agents/skills/zve10-look-train/SKILL.md).
+- **Tạo & đóng gói dáng mẫu (`.zppose`)**: có thể **tạo nét vẽ 3D từ văn bản bằng AI**, **dùng AI vẽ lại dáng từ ảnh chân dung thật** (lọc sạch nền/bóng và mở rộng đủ 5 góc), tách nét cục bộ từ ảnh thật (`--from-photo`), hoặc dùng nét vẽ có sẵn (`#FFFFFF`, viền ngoài đen đậm + nét cấu trúc 3D xám nhạt); đóng gói bằng `tools/pack_pose_bundle.py pack` với hậu tố `_front / _diag / _side / _high / _low / _back`, kiểm tra `verify --upright` và giữ mỗi gói `<= 512 KiB` trong `/ZVP/POSES/`. Chi tiết mẫu prompt AI xem [`.agents/skills/zve10-pose-pack/SKILL.md`](.agents/skills/zve10-pose-pack/SKILL.md).
 
 ## Biên dịch bản tiếng Việt
 
-Bản tiếng Việt hiện được cung cấp dưới dạng mã nguồn. Trên Linux hoặc WSL2, chuẩn bị môi trường biên dịch ARM của dự án theo [hướng dẫn dành cho nhà phát triển](README.en.md#%EF%B8%8F-installation--developer-guide), rồi chạy các lệnh sau từ thư mục gốc của repo.
+Bản tiếng Việt hiện được cung cấp dưới dạng mã nguồn. Trên Linux hoặc WSL2, chuẩn bị môi trường biên dịch ARM của dự án theo [hướng dẫn dành cho nhà phát triển](docs/developer-guide.en.md) (xem thêm [hướng dẫn sử dụng chi tiết](docs/user-guide.en.md)), rồi chạy các lệnh sau từ thư mục gốc của repo.
 
 ```sh
 cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
