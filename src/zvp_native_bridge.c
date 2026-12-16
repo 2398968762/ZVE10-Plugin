@@ -1388,6 +1388,74 @@ int zvp_bridge_init_fbracket_ops(zvp_fbrk_platform_ops_t *out_ops)
 }
 #endif /* ZVP_FEAT_FILM_BRACKET */
 
+#if ZVP_FEAT_DOUBLE_EXP
+#if !defined(ZVP_HOST_TEST)
+extern void zvp_ui_dexp_ghost_detach(void);
+
+static bool dexp_plat_is_focus_bracket_running(void)
+{
+#if ZVP_FEAT_FOCUS_BRACKET
+    zvp_runtime_t *rt = zvp_runtime_get();
+    return rt ? zvp_fb_is_running(&rt->fb) : false;
+#else
+    return false;
+#endif
+}
+
+static bool dexp_plat_is_film_bracket_active(void)
+{
+#if ZVP_FEAT_FILM_BRACKET
+    zvp_runtime_t *rt = zvp_runtime_get();
+    return rt ? zvp_fbrk_is_active(&rt->fbrk) : false;
+#else
+    return false;
+#endif
+}
+
+static void *dexp_plat_alloc(size_t size)
+{
+    return malloc(size);
+}
+
+static void dexp_plat_free(void *ptr)
+{
+    free(ptr);
+}
+
+static void dexp_plat_log(const char *msg)
+{
+    if (msg) {
+        zvp_logf("%s", msg);
+    }
+}
+#endif /* !ZVP_HOST_TEST */
+
+int zvp_bridge_init_dexp_ops(zvp_dexp_platform_ops_t *out_ops)
+{
+    if (!out_ops) {
+        return -1;
+    }
+    memset(out_ops, 0, sizeof(*out_ops));
+#if !defined(ZVP_HOST_TEST)
+    out_ops->read_sd_range            = zvp_hal_read_sd_range;
+    out_ops->write_sd_file            = zvp_hal_write_sd_file;
+    out_ops->mkdir                    = zvp_hal_fsys_mkdir;
+    out_ops->file_exists              = zvp_hal_file_exists;
+    out_ops->get_write_still_seq      = zvp_runtime_get_write_still_seq;
+    out_ops->take_noted_jpg           = zvp_dexp_take_noted_jpg;
+    out_ops->is_playback_open         = zvp_hal_is_playback_open;
+    out_ops->is_movie_recording       = zvp_hal_is_movie_recording;
+    out_ops->is_focus_bracket_running = dexp_plat_is_focus_bracket_running;
+    out_ops->is_film_bracket_active   = dexp_plat_is_film_bracket_active;
+    out_ops->alloc                    = dexp_plat_alloc;
+    out_ops->free                     = dexp_plat_free;
+    out_ops->before_ghost_free        = zvp_ui_dexp_ghost_detach;
+    out_ops->log_msg                  = dexp_plat_log;
+#endif
+    return 0;
+}
+#endif /* ZVP_FEAT_DOUBLE_EXP */
+
 /* ============================================================================
  * 虚拟模式拨盘：直接复用原厂曝光模式读写（不驱动原厂选择器界面、不写 Backup）
  * viewUnified2.so (FW 2.03):

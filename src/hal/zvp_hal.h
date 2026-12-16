@@ -25,6 +25,10 @@ int      zvp_hal_atomic_write_file(const char *dir, const char *path, const void
 int      zvp_hal_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_len);
 /* 只读文件头部 cap 字节（不因文件更大而报 -EFBIG），用于解析 JPEG EXIF */
 int      zvp_hal_read_sd_head(const char *path, void *buf, size_t cap, size_t *out_len);
+/* 双重曝光独立目录 I/O（受 zvp_hal_fsys_io_lock 保护，不触碰 DCIM/AVF_INFO） */
+int      zvp_hal_fsys_mkdir(const char *path);
+int      zvp_hal_write_sd_file(const char *dir, const char *path, const void *buf, size_t len);
+int      zvp_hal_read_sd_range(const char *path, size_t offset, void *buf, size_t len, size_t *out_len);
 void     zvp_hal_fsys_io_lock(void);
 void     zvp_hal_fsys_io_unlock(void);
 int      zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);

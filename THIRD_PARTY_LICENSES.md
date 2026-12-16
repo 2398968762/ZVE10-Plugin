@@ -76,3 +76,25 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## ChaN TJpgDec (LVGL submodule: `third_party/lvgl/src/libs/tjpgd/`)
+
+Used by the Double Exposure module for integer-only Baseline JPEG decoding. The build
+copies `tjpgd.c` unchanged into the build directory and generates a `tjpgdcnf.h` with
+`JD_USE_SCALE 1` so that native 1/1, 1/2, 1/4 and 1/8 output scaling is available;
+the LVGL submodule source tree itself is never modified.
+
+```text
+TJpgDec - Tiny JPEG Decompressor R0.03                      (C)ChaN, 2021
+
+Copyright (C) 2021, ChaN, all right reserved.
+
+The TJpgDec is a free software and there is NO WARRANTY.
+No restriction on use. You can use, modify and redistribute it for
+personal, non-profit or commercial products UNDER YOUR RESPONSIBILITY.
+Redistributions of source code must retain the above copyright notice.
+```
+
+---

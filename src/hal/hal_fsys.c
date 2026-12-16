@@ -22,18 +22,24 @@ typedef int      (*zvp_fn_fsys_find_first_t)(const char *pattern, uint32_t attr_
 typedef int      (*zvp_fn_fsys_find_next_t)(void *find_info);
 typedef int      (*zvp_fn_fsys_open_t)(const char *path, int *out_handle, int mode);
 typedef int      (*zvp_fn_fsys_read_t)(int handle, void *buf, uint32_t size);
+typedef int      (*zvp_fn_fsys_write_t)(int handle, const void *buf, uint32_t size);
+typedef int      (*zvp_fn_fsys_seek_t)(int handle, int64_t offset, int whence, int64_t *out_pos);
 typedef int      (*zvp_fn_fsys_close_t)(int handle);
 typedef int      (*zvp_fn_fsys_get_free_t)(int drv_char, uint32_t *out_info);
 typedef int      (*zvp_fn_fsys_remove_t)(const char *path);
+typedef int      (*zvp_fn_fsys_mkdir_t)(const char *path);
 
 static zvp_fn_fsys_mounts_t     s_fsys_mounts     = NULL;
 static zvp_fn_fsys_find_first_t s_fsys_find_first = NULL;
 static zvp_fn_fsys_find_next_t  s_fsys_find_next  = NULL;
 static zvp_fn_fsys_open_t       s_fsys_open       = NULL;
 static zvp_fn_fsys_read_t       s_fsys_read       = NULL;
+static zvp_fn_fsys_write_t      s_fsys_write      = NULL;
+static zvp_fn_fsys_seek_t       s_fsys_seek       = NULL;
 static zvp_fn_fsys_close_t      s_fsys_close      = NULL;
 static zvp_fn_fsys_get_free_t   s_fsys_free       = NULL;
 static zvp_fn_fsys_remove_t     s_fsys_remove     = NULL;
+static zvp_fn_fsys_mkdir_t      s_fsys_mkdir      = NULL;
 
 /* Fsys_Open / Fsys_Remove 必须解析到 libInfraFsys 的原始实现，不能用
  * zvp_hal_find_sym(RTLD_DEFAULT)：插件自身导出了同名钩子（zvp_fopen_hook.c），
@@ -100,9 +106,12 @@ static void resolve_fsys_syms(void)
     if (!s_fsys_find_next)  s_fsys_find_next  = (zvp_fn_fsys_find_next_t)zvp_hal_find_sym("Fsys_FindNext", NULL);
     if (!s_fsys_open)       s_fsys_open       = resolve_fsys_open_raw();
     if (!s_fsys_read)       s_fsys_read       = (zvp_fn_fsys_read_t)zvp_hal_find_sym("Fsys_Read", NULL);
+    if (!s_fsys_write)      s_fsys_write      = (zvp_fn_fsys_write_t)resolve_libinfrafsys_sym("Fsys_Write");
+    if (!s_fsys_seek)       s_fsys_seek       = (zvp_fn_fsys_seek_t)resolve_libinfrafsys_sym("Fsys_Seek");
     if (!s_fsys_close)      s_fsys_close      = (zvp_fn_fsys_close_t)zvp_hal_find_sym("Fsys_Close", NULL);
     if (!s_fsys_free)       s_fsys_free       = (zvp_fn_fsys_get_free_t)zvp_hal_find_sym("Fsys_GetFreeSpace", NULL);
     if (!s_fsys_remove)     s_fsys_remove     = resolve_fsys_remove_raw();
+    if (!s_fsys_mkdir)      s_fsys_mkdir      = (zvp_fn_fsys_mkdir_t)resolve_libinfrafsys_sym("Fsys_Mkdir");
 }
 
 static bool is_fsys_drive_path(const char *p)
@@ -464,6 +473,208 @@ int zvp_hal_read_sd_head(const char *path, void *buf, size_t cap, size_t *out_le
     if (out_len) {
         *out_len = total;
     }
+    return 0;
+}
+
+int zvp_hal_fsys_mkdir(const char *path)
+{
+    if (!path || !path[0]) {
+        return -EINVAL;
+    }
+    if (is_fsys_drive_path(path)) {
+        resolve_fsys_syms();
+        if (!s_fsys_mkdir) {
+            return -ENOSYS;
+        }
+        zvp_hal_fsys_io_lock();
+        int rc = s_fsys_mkdir(path);
+        zvp_hal_fsys_io_unlock();
+        if (rc == 0) {
+            return 0;
+        }
+        /* 已存在目录按成功处理，避免重复建目录中断写盘流程 */
+        if (zvp_hal_file_exists(path)) {
+            return 0;
+        }
+        return rc;
+    }
+    if (mkdir(path, 0755) != 0 && errno != EEXIST) {
+        return -(errno > 0 ? errno : EIO);
+    }
+    return 0;
+}
+
+int zvp_hal_write_sd_file(const char *dir, const char *path, const void *buf, size_t len)
+{
+    if (!path || !path[0] || (!buf && len > 0u)) {
+        return -EINVAL;
+    }
+    if (zvp_runtime_is_power_quiescing()) {
+        return -ESHUTDOWN;
+    }
+    if (is_fsys_drive_path(path)) {
+        resolve_fsys_syms();
+        if (!s_fsys_open || !s_fsys_write || !s_fsys_close) {
+            return -ENOSYS;
+        }
+        zvp_hal_fsys_io_lock();
+        if (dir && dir[0] && s_fsys_mkdir) {
+            (void)s_fsys_mkdir(dir);
+        }
+        int fh = -1;
+        /* libObj.so 实机调用序列证实：mode=1 只读，mode=6 (0x02|0x04) 写入并创建 */
+        int rc = s_fsys_open(path, &fh, 6);
+        if (rc != 0 || fh < 0) {
+            zvp_hal_fsys_io_unlock();
+            return rc ? rc : -EIO;
+        }
+        size_t done = 0u;
+        int err = 0;
+        while (done < len) {
+            size_t chunk = len - done;
+            if (chunk > 65536u) chunk = 65536u;
+            int wr = s_fsys_write(fh, (const uint8_t *)buf + done, (uint32_t)chunk);
+            if (wr <= 0) {
+                err = (wr < 0) ? wr : -EIO;
+                break;
+            }
+            done += (size_t)wr;
+        }
+        int crc = s_fsys_close(fh);
+        if (err == 0 && crc != 0) {
+            err = crc;
+        }
+        if (err != 0 && s_fsys_remove) {
+            (void)s_fsys_remove(path);
+        }
+        zvp_hal_fsys_io_unlock();
+        return err;
+    }
+    if (dir && dir[0]) {
+        if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+            return -(errno > 0 ? errno : EIO);
+        }
+    }
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        return -(errno > 0 ? errno : EIO);
+    }
+    size_t done = 0u;
+    int err = 0;
+    while (done < len) {
+        ssize_t n = write(fd, (const uint8_t *)buf + done, len - done);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            err = -(errno > 0 ? errno : EIO);
+            break;
+        }
+        if (n == 0) {
+            err = -EIO;
+            break;
+        }
+        done += (size_t)n;
+    }
+    if (err == 0 && fsync(fd) != 0) {
+        err = -(errno > 0 ? errno : EIO);
+    }
+    if (close(fd) != 0 && err == 0) {
+        err = -(errno > 0 ? errno : EIO);
+    }
+    if (err != 0) {
+        (void)unlink(path);
+    }
+    return err;
+}
+
+int zvp_hal_read_sd_range(const char *path, size_t offset, void *buf, size_t len, size_t *out_len)
+{
+    if (out_len) *out_len = 0u;
+    if (!path || !path[0] || !buf || len == 0u) {
+        return -EINVAL;
+    }
+    if (is_fsys_drive_path(path)) {
+        resolve_fsys_syms();
+        if (!s_fsys_open || !s_fsys_read || !s_fsys_close) {
+            return -ENOSYS;
+        }
+        zvp_hal_fsys_io_lock();
+        int fh = -1;
+        int rc = s_fsys_open(path, &fh, 0);
+        if (rc != 0 || fh < 0) {
+            zvp_hal_fsys_io_unlock();
+            return rc ? rc : -ENOENT;
+        }
+        if (offset > 0u) {
+            bool seek_ok = false;
+            if (s_fsys_seek) {
+                int64_t pos = 0;
+                int src = s_fsys_seek(fh, (int64_t)offset, 0, &pos);
+                if (src == 0) seek_ok = true;
+            }
+            if (!seek_ok) {
+                /* 兜底顺序丢弃；避免整读 10MB JPG */
+                uint8_t skip[4096];
+                size_t left = offset;
+                while (left > 0u) {
+                    size_t want = left > sizeof(skip) ? sizeof(skip) : left;
+                    int rd = s_fsys_read(fh, skip, (uint32_t)want);
+                    if (rd <= 0) {
+                        (void)s_fsys_close(fh);
+                        zvp_hal_fsys_io_unlock();
+                        if (out_len) *out_len = 0u;
+                        return 0;
+                    }
+                    left -= (size_t)rd;
+                }
+            }
+        }
+        size_t total = 0u;
+        int err = 0;
+        while (total < len) {
+            size_t want = len - total;
+            if (want > 16384u) want = 16384u;
+            int rd = s_fsys_read(fh, (uint8_t *)buf + total, (uint32_t)want);
+            if (rd < 0) {
+                err = rd;
+                break;
+            }
+            if (rd == 0) {
+                break;
+            }
+            total += (size_t)rd;
+        }
+        (void)s_fsys_close(fh);
+        zvp_hal_fsys_io_unlock();
+        if (err != 0) {
+            return err;
+        }
+        if (out_len) *out_len = total;
+        return 0;
+    }
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return -(errno > 0 ? errno : ENOENT);
+    }
+    if (offset > 0u && lseek(fd, (off_t)offset, SEEK_SET) < 0) {
+        int err = -(errno > 0 ? errno : EIO);
+        close(fd);
+        return err;
+    }
+    size_t total = 0u;
+    int err = 0;
+    while (total < len) {
+        ssize_t n = read(fd, (uint8_t *)buf + total, len - total);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            err = -(errno > 0 ? errno : EIO);
+            break;
+        }
+        if (n == 0) break;
+        total += (size_t)n;
+    }
+    close(fd);
+    if (err != 0) return err;
+    if (out_len) *out_len = total;
     return 0;
 }
 

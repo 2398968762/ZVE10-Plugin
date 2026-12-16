@@ -13,6 +13,7 @@ option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD
 option(ZVP_FEAT_FOCUS_BRACKET "启用对焦包围模块" ON)
 option(ZVP_FEAT_FILM_BRACKET "启用胶片模拟包围模块" ON)
 option(ZVP_FEAT_SAFETY_SHUTTER "启用自定义安全快门模块" ON)
+option(ZVP_FEAT_DOUBLE_EXP "启用双重曝光模块" ON)
 if(ZVP_LANG_EN AND ZVP_LANG_VI)
     message(FATAL_ERROR "Select only one UI language")
 endif()
@@ -35,6 +36,28 @@ if(ZVP_FEAT_SAFETY_SHUTTER)
     list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_SAFETY_SHUTTER=1)
 else()
     list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_SAFETY_SHUTTER=0)
+endif()
+if(ZVP_FEAT_DOUBLE_EXP)
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_DOUBLE_EXP=1)
+else()
+    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_DOUBLE_EXP=0)
+endif()
+
+# 复用 third_party/lvgl/src/libs/tjpgd（ChaN TJpgDec）：
+# 源码不修改子模块，在构建目录生成一份启用 1/1..1/8 原生缩放的配置副本。
+set(ZVP_TJPGD_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lvgl/src/libs/tjpgd")
+set(ZVP_TJPGD_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/zvp_tjpgd")
+set(ZVP_TJPGD_SOURCES "")
+if(ZVP_FEAT_DOUBLE_EXP)
+    file(MAKE_DIRECTORY "${ZVP_TJPGD_GEN_DIR}")
+    configure_file("${ZVP_TJPGD_SRC_DIR}/tjpgd.c" "${ZVP_TJPGD_GEN_DIR}/tjpgd.c" COPYONLY)
+    file(READ "${ZVP_TJPGD_SRC_DIR}/tjpgd.h" ZVP_TJPGD_H_RAW)
+    string(REPLACE "#include \"../../lv_conf_internal.h\"" "#ifndef LV_USE_TJPGD\n#define LV_USE_TJPGD 1\n#endif" ZVP_TJPGD_H_OUT "${ZVP_TJPGD_H_RAW}")
+    file(WRITE "${ZVP_TJPGD_GEN_DIR}/tjpgd.h" "${ZVP_TJPGD_H_OUT}")
+    file(READ "${ZVP_TJPGD_SRC_DIR}/tjpgdcnf.h" ZVP_TJPGD_CNF_RAW)
+    string(REPLACE "#define JD_USE_SCALE    0" "#define JD_USE_SCALE    1" ZVP_TJPGD_CNF_OUT "${ZVP_TJPGD_CNF_RAW}")
+    file(WRITE "${ZVP_TJPGD_GEN_DIR}/tjpgdcnf.h" "${ZVP_TJPGD_CNF_OUT}")
+    set(ZVP_TJPGD_SOURCES "${ZVP_TJPGD_GEN_DIR}/tjpgd.c")
 endif()
 
 # 与宿主单元测试共享的纯 C 逻辑源文件（无相机平台强耦合）
@@ -61,6 +84,9 @@ if(ZVP_FEAT_FOCUS_BRACKET)
 endif()
 if(ZVP_FEAT_FILM_BRACKET)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_film_bracket.c)
+endif()
+if(ZVP_FEAT_DOUBLE_EXP)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_double_exp.c ${ZVP_TJPGD_SOURCES})
 endif()
 
 # Virtual mode dial: pure state machine, layout and stock-model driver (host-testable)
@@ -153,6 +179,9 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_FEAT_FILM_BRACKET)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_film_bracket.c)
     endif()
+    if(ZVP_FEAT_DOUBLE_EXP)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_double_exp.c)
+    endif()
 
     add_library(zve10plugin SHARED
         ${ZVP_LOGIC_SOURCES}
@@ -202,6 +231,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     target_include_directories(zve10plugin PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${ZVP_TJPGD_GEN_DIR}
     )
 
     # libm: tiny_ttf reads the camera's own icon font (floor/ceil/sqrt, GLIBC_2.4).
@@ -295,10 +325,11 @@ if(ZVP_BUILD_HOST_TESTS)
     target_include_directories(test_zvp_logic PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${ZVP_TJPGD_GEN_DIR}
     )
     target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
-    target_link_libraries(test_zvp_logic PRIVATE m)
+    target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)
 
     foreach(lang IN ITEMS en vi)
@@ -310,10 +341,11 @@ if(ZVP_BUILD_HOST_TESTS)
         target_include_directories(test_zvp_${lang}_smoke PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/include
             ${CMAKE_CURRENT_SOURCE_DIR}
+            ${ZVP_TJPGD_GEN_DIR}
         )
         target_compile_definitions(test_zvp_${lang}_smoke PRIVATE ZVP_HOST_TEST=1 ZVP_LANG_${lang_upper}=1 ${ZVP_FEAT_DEFS})
         target_compile_options(test_zvp_${lang}_smoke PRIVATE -Wall -Wextra -Werror)
-        target_link_libraries(test_zvp_${lang}_smoke PRIVATE m)
+        target_link_libraries(test_zvp_${lang}_smoke PRIVATE m pthread)
         add_test(NAME zvp_${lang}_smoke_tests COMMAND test_zvp_${lang}_smoke)
     endforeach()
 endif()

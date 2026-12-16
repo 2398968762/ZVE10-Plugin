@@ -390,6 +390,61 @@ static const zvp_module_t k_mod_fbrk = {
 };
 #endif
 
+#if ZVP_FEAT_DOUBLE_EXP
+static int mod_dexp_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    zvp_dexp_platform_ops_t dops;
+    zvp_bridge_init_dexp_ops(&dops);
+    zvp_dexp_init(&rt->dexp, &dops);
+    return 0;
+}
+
+static bool mod_dexp_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                          bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    if (!rt->dexp.initialized) {
+        return false;
+    }
+    bool changed = zvp_dexp_tick(&rt->dexp, now_ms);
+    if (changed && rt->ui.built) {
+        if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    }
+    return false;
+}
+
+static bool mod_dexp_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
+{
+    return zvp_dexp_needs_fast_tick(&rt->dexp, now_ms);
+}
+
+static void mod_dexp_power_quiesce(zvp_runtime_t *rt)
+{
+    zvp_dexp_on_power_quiesce(&rt->dexp);
+}
+
+static int mod_dexp_reset_factory(zvp_runtime_t *rt)
+{
+    return zvp_dexp_reset_factory(&rt->dexp);
+}
+
+static void mod_dexp_shutdown(zvp_runtime_t *rt)
+{
+    zvp_dexp_shutdown(&rt->dexp);
+}
+
+static const zvp_module_t k_mod_dexp = {
+    .name             = "double_exp",
+    .init             = mod_dexp_init,
+    .tick             = mod_dexp_tick,
+    .needs_fast_tick  = mod_dexp_needs_fast_tick,
+    .on_power_quiesce = mod_dexp_power_quiesce,
+    .reset_factory    = mod_dexp_reset_factory,
+    .shutdown         = mod_dexp_shutdown,
+};
+#endif
+
 static int mod_wifi_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -776,6 +831,9 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_FEAT_FILM_BRACKET
     &k_mod_fbrk,
+#endif
+#if ZVP_FEAT_DOUBLE_EXP
+    &k_mod_dexp,
 #endif
     &k_mod_wifi,
     &k_mod_recovery,

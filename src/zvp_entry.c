@@ -142,7 +142,9 @@ static const zvp_boot_guard_ops_t s_bg_ops = {
 #define ZVP_PREFS_VERSION_V11 11u
 #define ZVP_PREFS_VERSION_V12 12u
 #define ZVP_PREFS_VERSION_V13 13u
-#define ZVP_PREFS_VERSION     14u
+#define ZVP_PREFS_VERSION_V14 14u
+#define ZVP_PREFS_VERSION_V15 15u
+#define ZVP_PREFS_VERSION     15u
 
 typedef struct zvp_prefs_disk_v1 {
     uint32_t magic;
@@ -593,11 +595,16 @@ typedef struct zvp_prefs_disk {
     uint8_t  zoom_bk_written_mask;                     /* bit i = 槽 i 已改写并保存 orig */
     uint8_t  zoom_bk_v2_orig[ZVP_ZOOM_VSLOT_COUNT * 2];/* [0/1]=C4, [2/3]=VSLOT_B */
     uint8_t  zoom_bk_v2_reserved[2];
+    /* --- v15 追加区：双重曝光配置（武装开关绝不跨开机持久化） --- */
+    uint8_t  dexp_blend_mode;    /* zvp_dexp_blend_t */
+    uint8_t  dexp_ghost_alpha;   /* zvp_dexp_alpha_t */
+    uint8_t  dexp_quality;       /* zvp_dexp_quality_t */
+    uint8_t  dexp_reserved[1];   /* 对齐到 4 字节，保持后续追加空间 */
 } zvp_prefs_disk_t;
 
-/* v14 只允许在 v13 末尾追加，布局必须严格包含关系（编译期兜底） */
-_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 8u,
-               "v14 prefs must only append 8 bytes after the v13 layout");
+/* v14 只允许在 v13 末尾追加 8 字节；v15 再追加 4 字节 */
+_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 12u,
+               "v15 prefs must only append 4 bytes after the v14 layout");
 
 static size_t prefs_expected_size_for_version(uint32_t version)
 {
@@ -615,6 +622,7 @@ static size_t prefs_expected_size_for_version(uint32_t version)
         case ZVP_PREFS_VERSION_V11: return sizeof(zvp_prefs_disk_v11_t);
         case ZVP_PREFS_VERSION_V12: return sizeof(zvp_prefs_disk_v12_t);
         case ZVP_PREFS_VERSION_V13: return sizeof(zvp_prefs_disk_v13_t);
+        case ZVP_PREFS_VERSION_V14: return sizeof(zvp_prefs_disk_t) - 4u;
         case ZVP_PREFS_VERSION:     return sizeof(zvp_prefs_disk_t);
         default:                   return 0u;
     }
@@ -725,6 +733,13 @@ void zvp_runtime_save_prefs(void)
     cfg.fbrk_slot_a = g_rt.fbrk.cfg.slot_a;
     cfg.fbrk_slot_b = g_rt.fbrk.cfg.slot_b;
     cfg.fbrk_slot_c = g_rt.fbrk.cfg.slot_c;
+#endif
+#if ZVP_FEAT_DOUBLE_EXP
+    /* 仅持久化混合/透明度/画质配置；武装开关绝不跨开机持久化 */
+    cfg.dexp_blend_mode = g_rt.dexp.cfg.blend_mode;
+    cfg.dexp_ghost_alpha = g_rt.dexp.cfg.ghost_alpha;
+    cfg.dexp_quality = g_rt.dexp.cfg.quality;
+    cfg.dexp_reserved[0] = 0u;
 #endif
 
     int fd = open(ZVP_PREFS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -1325,6 +1340,17 @@ static void load_prefs_and_apply(void)
         fbrk_cfg.slot_b = cfg.fbrk_slot_b;
         fbrk_cfg.slot_c = cfg.fbrk_slot_c;
         zvp_fbrk_set_config(&g_rt.fbrk, &fbrk_cfg);
+    }
+#endif
+#if ZVP_FEAT_DOUBLE_EXP
+    /* 双重曝光：v15 才有配置；旧版保持默认 Screen/40%/Standard，武装态恒为 IDLE */
+    if (cfg.version >= ZVP_PREFS_VERSION_V15) {
+        zvp_dexp_config_t dcfg;
+        zvp_dexp_default_config(&dcfg);
+        dcfg.blend_mode = cfg.dexp_blend_mode;
+        dcfg.ghost_alpha = cfg.dexp_ghost_alpha;
+        dcfg.quality = cfg.dexp_quality;
+        zvp_dexp_set_config(&g_rt.dexp, &dcfg);
     }
 #endif
     if ((g_rt.shutter_sound_enabled || g_rt.mini_widget_enabled) && !g_rt.sound.prepared) {

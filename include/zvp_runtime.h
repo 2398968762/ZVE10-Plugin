@@ -16,6 +16,9 @@
 #if ZVP_FEAT_FILM_BRACKET
 #include "zvp_film_bracket.h"
 #endif
+#if ZVP_FEAT_DOUBLE_EXP
+#include "zvp_double_exp.h"
+#endif
 #include "zvp_lut.h"
 #include "zvp_color_cal.h"
 #include "zvp_palette.h"
@@ -77,6 +80,9 @@ int zvp_bridge_init_fb_ops(zvp_fb_platform_ops_t *out_ops);
 #endif
 #if ZVP_FEAT_FILM_BRACKET
 int zvp_bridge_init_fbracket_ops(zvp_fbrk_platform_ops_t *out_ops);
+#endif
+#if ZVP_FEAT_DOUBLE_EXP
+int zvp_bridge_init_dexp_ops(zvp_dexp_platform_ops_t *out_ops);
 #endif
 int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops);
 int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
@@ -183,6 +189,12 @@ void zvp_lvgl_port_push_key(zvp_lvgl_port_t *port, uint32_t lv_key);
 #define ZVP_FBRK_HUD_Y     14
 #define ZVP_FBRK_HUD_W     400
 #define ZVP_FBRK_HUD_H     42
+
+/* 双重曝光取景态顶部胶囊（与对焦/胶片包围 HUD 互斥，共用 extra_floats[2] 热区） */
+#define ZVP_DEXP_HUD_X     120
+#define ZVP_DEXP_HUD_Y     14
+#define ZVP_DEXP_HUD_W     400
+#define ZVP_DEXP_HUD_H     42
 
 typedef enum {
     ZVP_PAGE_DISPLAY = 0,
@@ -365,6 +377,9 @@ typedef struct zvp_runtime {
 #endif
 #if ZVP_FEAT_FILM_BRACKET
     zvp_fbrk_ctx_t fbrk;
+#endif
+#if ZVP_FEAT_DOUBLE_EXP
+    zvp_dexp_ctx_t dexp;
 #endif
     int32_t movie_sync_rc;
     zvp_lut_ctx_t lut;

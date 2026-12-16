@@ -76,6 +76,13 @@ void zvp_ui_fbrk_toggle_arm(zvp_runtime_t *rt, const char *src)
         zvp_ui_sync_overlay(&rt->ui);
         return;
     }
+#if ZVP_FEAT_DOUBLE_EXP
+    if (zvp_dexp_is_active(&rt->dexp)) {
+        zvp_logf("[fbrk] arm refused by %s: double exposure armed", src ? src : "?");
+        zvp_ui_refresh(&rt->ui);
+        return;
+    }
+#endif
     int rc = zvp_fbrk_arm(&rt->fbrk, zvp_monotonic_ms());
     if (rc == 0) {
         zvp_logf("[fbrk] armed by %s", src ? src : "?");

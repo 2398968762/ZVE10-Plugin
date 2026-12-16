@@ -13,6 +13,10 @@
 #if ZVP_FEAT_FILM_BRACKET
 #include "zvp_film_bracket.h"
 #endif
+#if ZVP_FEAT_DOUBLE_EXP
+#include "zvp_double_exp.h"
+#include <unistd.h>
+#endif
 #include "zvp_lut.h"
 #include "zvp_color_blob.h"
 #include "zvp_zplook_builtins.h"
@@ -22,6 +26,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ============================================================================
@@ -8072,6 +8077,761 @@ static void test_zoom_bk_dirty_mask_and_movie_key_protection(void)
     assert(g_mock_bk_movie_key_write_count == 0);
 }
 
+#if ZVP_FEAT_DOUBLE_EXP
+/* ============================================================================
+ * 双重曝光（Double Exposure）完整单测
+ * ========================================================================== */
+
+static void test_dexp_blend_math(void)
+{
+    const uint8_t vals[] = { 0u, 1u, 17u, 50u, 127u, 128u, 200u, 254u, 255u };
+    for (size_t i = 0; i < sizeof(vals); ++i) {
+        for (size_t j = 0; j < sizeof(vals); ++j) {
+            uint32_t a = vals[i], b = vals[j];
+            uint32_t screen = 255u - ((((255u - a) * (255u - b) + 128u) * 257u) >> 16);
+            uint32_t multiply = (((a * b + 128u) * 257u) >> 16);
+            uint32_t weighted = ((a * 166u + b * 90u + 128u) >> 8);
+            uint32_t average = ((a + b + 1u) >> 1);
+            uint32_t lighten = (a > b) ? a : b;
+            assert(zvp_dexp_blend_channel(vals[i], vals[j], ZVP_DEXP_BLEND_SCREEN) == (uint8_t)screen);
+            assert(zvp_dexp_blend_channel(vals[i], vals[j], ZVP_DEXP_BLEND_MULTIPLY) == (uint8_t)multiply);
+            assert(zvp_dexp_blend_channel(vals[i], vals[j], ZVP_DEXP_BLEND_WEIGHTED) == (uint8_t)weighted);
+            assert(zvp_dexp_blend_channel(vals[i], vals[j], ZVP_DEXP_BLEND_AVERAGE) == (uint8_t)average);
+            assert(zvp_dexp_blend_channel(vals[i], vals[j], ZVP_DEXP_BLEND_LIGHTEN) == (uint8_t)lighten);
+        }
+    }
+
+    /* 同尺寸快速通道：验证 5 种混合模式与逐通道公式逐字节一致 */
+    for (int m = 0; m < (int)ZVP_DEXP_BLEND_COUNT; ++m) {
+        uint8_t sa[4 * 3] = { 10u, 80u, 200u,  0u, 128u, 255u,  64u, 192u, 33u,  240u, 15u, 127u };
+        const uint8_t sb[4 * 3] = { 200u, 50u, 10u,  255u, 128u, 0u,  192u, 64u, 210u,  20u, 230u, 128u };
+        uint8_t exp[4 * 3];
+        for (int k = 0; k < 12; ++k) {
+            exp[k] = zvp_dexp_blend_channel(sa[k], sb[k], (zvp_dexp_blend_t)m);
+        }
+        zvp_dexp_blend_inplace(sa, 2, 2, sb, 2, 2, (zvp_dexp_blend_t)m);
+        assert(memcmp(sa, exp, sizeof(sa)) == 0);
+    }
+
+    /* 双线性重采样对齐：A 4x2 (全 100), B 2x1 ({10,20,30}, {200,100,50}) */
+    uint8_t a[4 * 2 * 3];
+    uint8_t b[1 * 2 * 3] = { 10u, 20u, 30u,  200u, 100u, 50u };
+    for (int i = 0; i < 4 * 2; ++i) {
+        a[i * 3 + 0] = 100u;
+        a[i * 3 + 1] = 100u;
+        a[i * 3 + 2] = 100u;
+    }
+    zvp_dexp_blend_inplace(a, 4, 2, b, 2, 1, ZVP_DEXP_BLEND_LIGHTEN);
+    /* x=0 -> B=(10,20,30) -> max=100; x=1 -> B R≈73 -> 100; x=2 -> B R≈137; x=3 -> B R=200 */
+    for (int y = 0; y < 2; ++y) {
+        const uint8_t *p0 = a + (y * 4 + 0) * 3;
+        const uint8_t *p1 = a + (y * 4 + 1) * 3;
+        const uint8_t *p2 = a + (y * 4 + 2) * 3;
+        const uint8_t *p3 = a + (y * 4 + 3) * 3;
+        assert(p0[0] == 100u && p0[1] == 100u && p0[2] == 100u);
+        assert(p1[0] == 100u);
+        assert(p2[0] >= 135u && p2[0] <= 138u);
+        assert(p3[0] == 200u && p3[1] == 100u && p3[2] == 100u);
+    }
+
+    /* 尺寸不匹配的 Screen/Average 输出尺寸恒为 A */
+    uint8_t a2[2 * 2 * 3];
+    uint8_t b2[3 * 1 * 3];
+    memset(a2, 80, sizeof(a2));
+    memset(b2, 160, sizeof(b2));
+    zvp_dexp_blend_inplace(a2, 2, 2, b2, 3, 1, ZVP_DEXP_BLEND_AVERAGE);
+    assert(a2[0] == 120u && a2[sizeof(a2) - 1] == 120u);
+
+    /* 1x1 / 非对称尺寸边界：dw=dh=1 与 sw=sh=1 均不得越界或跳过 */
+    uint8_t one_a[3] = { 10u, 20u, 30u };
+    uint8_t one_b[3] = { 150u, 60u, 90u };
+    zvp_dexp_blend_inplace(one_a, 1, 1, one_b, 1, 1, ZVP_DEXP_BLEND_AVERAGE);
+    assert(one_a[0] == 80u && one_a[1] == 40u && one_a[2] == 60u);
+
+    uint8_t b_3x4[3 * 4 * 3];
+    memset(b_3x4, 0, sizeof(b_3x4));
+    b_3x4[0] = 200u; b_3x4[1] = 50u; b_3x4[2] = 10u;
+    uint8_t one_a2[3] = { 10u, 20u, 30u };
+    zvp_dexp_blend_inplace(one_a2, 1, 1, b_3x4, 3, 4, ZVP_DEXP_BLEND_LIGHTEN);
+    assert(one_a2[0] == 200u && one_a2[1] == 50u && one_a2[2] == 30u);
+
+    uint8_t a_3x4[3 * 4 * 3];
+    memset(a_3x4, 0, sizeof(a_3x4));
+    uint8_t b_1x1[3] = { 60u, 120u, 240u };
+    zvp_dexp_blend_inplace(a_3x4, 3, 4, b_1x1, 1, 1, ZVP_DEXP_BLEND_AVERAGE);
+    for (size_t i = 0u; i < sizeof(a_3x4); ++i) {
+        assert(a_3x4[i] == b_1x1[i % 3u] / 2u);
+    }
+}
+
+static void test_dexp_ghost_orientation_and_alpha(void)
+{
+    /* 2x2: TL 红, TR 绿, BL 蓝, BR 白 */
+    const uint8_t rgb[2 * 2 * 3] = {
+        255, 0, 0,   0, 255, 0,
+        0, 0, 255,   255, 255, 255
+    };
+    uint32_t out[4 * 2];
+    assert(zvp_dexp_build_ghost_argb(rgb, 2, 2, 1, ZVP_DEXP_ALPHA_40_BYTE, out, 4, 2) == 0);
+    assert(out[0] == 0u && out[3] == 0u); /* 居中两侧透明 */
+    assert(out[1] == (((uint32_t)0x66u << 24) | 0xFF0000u)); /* TL 红 */
+    assert(out[2] == (((uint32_t)0x66u << 24) | 0x00FF00u)); /* TR 绿 */
+    assert(out[5] == (((uint32_t)0x66u << 24) | 0x0000FFu)); /* BL 蓝 */
+    assert(out[6] == (((uint32_t)0x66u << 24) | 0xFFFFFFu)); /* BR 白 */
+
+    /* 关闭透明度：全透明 */
+    assert(zvp_dexp_build_ghost_argb(rgb, 2, 2, 1, 0u, out, 4, 2) == 0);
+    for (int i = 0; i < 8; ++i) assert(out[i] == 0u);
+
+    /* Orientation=6 (90° CW): 2x1 源 -> 摆正后 1x2；源左红右绿，旋转后上绿下红 */
+    const uint8_t row[2 * 3] = { 255, 0, 0,  0, 255, 0 };
+    uint32_t rot[1 * 4];
+    assert(zvp_dexp_build_ghost_argb(row, 2, 1, 6, ZVP_DEXP_ALPHA_60_BYTE, rot, 1, 4) == 0);
+    /* fit: ow=1, oh=2 in 1x4 -> dh=2, dw=1, off_y=1（上下留透明） */
+    assert(rot[0] == 0u && rot[3] == 0u);
+    assert(rot[1] == (((uint32_t)0x99u << 24) | 0xFF0000u));
+    assert(rot[2] == (((uint32_t)0x99u << 24) | 0x00FF00u));
+}
+
+static void dexp_test_patch_exif_orientation(uint8_t *payload, size_t len, uint16_t orient)
+{
+    assert(len > 60u && memcmp(payload, "Exif\0\0", 6u) == 0);
+    bool le = (payload[6] == 'I');
+    assert(le);
+    uint8_t *t = payload + 6u;
+    uint32_t ifd0 = (uint32_t)t[4] | ((uint32_t)t[5] << 8) | ((uint32_t)t[6] << 16) | ((uint32_t)t[7] << 24);
+    uint16_t cnt = (uint16_t)(t[ifd0] | (t[ifd0 + 1] << 8));
+    for (uint16_t i = 0; i < cnt; ++i) {
+        uint8_t *e = t + ifd0 + 2u + i * 12u;
+        uint16_t tag = (uint16_t)(e[0] | (e[1] << 8));
+        if (tag == 0x0112u) {
+            e[8] = (uint8_t)(orient & 0xFFu);
+            e[9] = (uint8_t)(orient >> 8);
+            return;
+        }
+    }
+    assert(0);
+}
+
+static void test_dexp_jpeg_roundtrip_and_exif(void)
+{
+    const int w = 64, h = 48;
+    uint8_t *rgb = (uint8_t *)malloc((size_t)w * (size_t)h * 3u);
+    assert(rgb != NULL);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            uint8_t *p = rgb + ((size_t)y * (size_t)w + (size_t)x) * 3u;
+            p[0] = (uint8_t)(40 + x * 3);
+            p[1] = (uint8_t)(30 + y * 4);
+            p[2] = (uint8_t)(40 + x * 2);
+        }
+    }
+    uint8_t *exif = NULL;
+    size_t exif_len = 0u;
+    assert(zvp_dexp_exif_build_app1(NULL, 0u, (uint32_t)w, (uint32_t)h,
+                                    "OLD-SOFT", &exif, &exif_len) == 0);
+    assert(exif && exif_len > 32u);
+    dexp_test_patch_exif_orientation(exif, exif_len, 6u);
+    zvp_dexp_exif_info_t info;
+    assert(zvp_dexp_exif_parse_info(exif, exif_len, &info) == 0);
+    assert(info.image_width == (uint32_t)w && info.image_length == (uint32_t)h);
+    assert(info.pixel_x_dimension == (uint32_t)w && info.pixel_y_dimension == (uint32_t)h);
+    assert(info.orientation == 6u && info.has_orientation);
+    assert(strcmp(info.software, "OLD-SOFT") == 0);
+
+    /* 克隆 EXIF：更新尺寸与 Software，保留 Orientation=6 */
+    uint8_t *exif2 = NULL;
+    size_t exif2_len = 0u;
+    assert(zvp_dexp_exif_build_app1(exif, exif_len, 128u, 96u,
+                                    ZVP_DEXP_SOFTWARE_TAG, &exif2, &exif2_len) == 0);
+    assert(zvp_dexp_exif_parse_info(exif2, exif2_len, &info) == 0);
+    assert(info.image_width == 128u && info.image_length == 96u);
+    assert(info.pixel_x_dimension == 128u && info.pixel_y_dimension == 96u);
+    assert(info.orientation == 6u);
+    assert(strcmp(info.software, ZVP_DEXP_SOFTWARE_TAG) == 0);
+
+    /* 基线 JPEG 编码 -> 解析 -> 解码闭环 */
+    uint8_t *jpg = NULL;
+    size_t jpg_len = 0u;
+    assert(zvp_dexp_encode_jpeg(rgb, w, h, 90, 420, exif2, exif2_len, &jpg, &jpg_len) == 0);
+    assert(jpg && jpg_len > 200u);
+    assert(jpg[0] == 0xFFu && jpg[1] == 0xD8u);
+    assert(jpg[jpg_len - 2u] == 0xFFu && jpg[jpg_len - 1u] == 0xD9u);
+
+    zvp_dexp_jpeg_meta_t meta;
+    assert(zvp_dexp_parse_jpeg_meta(jpg, jpg_len, &meta) == 0);
+    assert(meta.width == w && meta.height == h);
+    assert(meta.has_app1 && meta.app1_len > 32u);
+    assert(meta.orientation == 6u);
+    assert(!meta.has_preview);
+
+    uint8_t *dec = NULL;
+    int dw = 0, dh = 0;
+    assert(zvp_dexp_decode_jpeg_rgb(jpg, jpg_len, 0, &dec, &dw, &dh) == 0);
+    assert(dw == w && dh == h);
+    int max_err = 0;
+    for (int i = 0; i < w * h * 3; ++i) {
+        int diff = (int)dec[i] - (int)rgb[i];
+        if (diff < 0) diff = -diff;
+        if (diff > max_err) max_err = diff;
+    }
+    assert(max_err <= 12); /* 快速 32-bit Loeffler FDCT + YUV420 色度抽样 + 量化容差 */
+
+    /* 422 模式也能编码/解码 */
+    uint8_t *jpg422 = NULL;
+    size_t jpg422_len = 0u;
+    assert(zvp_dexp_encode_jpeg(rgb, w, h, 90, 422, NULL, 0u, &jpg422, &jpg422_len) == 0);
+    uint8_t *dec422 = NULL;
+    int dw422 = 0, dh422 = 0;
+    assert(zvp_dexp_decode_jpeg_rgb(jpg422, jpg422_len, 0, &dec422, &dw422, &dh422) == 0);
+    assert(dw422 == w && dh422 == h);
+
+    /* 内嵌预览（尾部追加 SOI/EOI）提取 */
+    const int pw = 320, ph = 240;
+    uint8_t *prgb = (uint8_t *)malloc((size_t)pw * (size_t)ph * 3u);
+    assert(prgb != NULL);
+    for (int y = 0; y < ph; ++y) {
+        for (int x = 0; x < pw; ++x) {
+            uint8_t *p = prgb + ((size_t)y * (size_t)pw + (size_t)x) * 3u;
+            p[0] = (uint8_t)(x / 2);
+            p[1] = (uint8_t)(y / 2);
+            p[2] = 128u;
+        }
+    }
+    uint8_t *pjpg = NULL;
+    size_t pjpg_len = 0u;
+    assert(zvp_dexp_encode_jpeg(prgb, pw, ph, 85, 420, NULL, 0u, &pjpg, &pjpg_len) == 0);
+    uint8_t *combined = (uint8_t *)malloc(jpg_len + pjpg_len);
+    assert(combined != NULL);
+    memcpy(combined, jpg, jpg_len);
+    memcpy(combined + jpg_len, pjpg, pjpg_len);
+    size_t combined_len = jpg_len + pjpg_len;
+    assert(zvp_dexp_parse_jpeg_meta(combined, combined_len, &meta) == 0);
+    assert(meta.has_preview);
+    assert(meta.preview_offset == jpg_len);
+    assert(meta.preview_len == pjpg_len);
+    assert(meta.preview_w == pw && meta.preview_h == ph);
+    const uint8_t *pp = NULL;
+    size_t plen = 0u;
+    uint16_t mw = 0, mh = 0;
+    assert(zvp_dexp_extract_embedded_preview(combined, combined_len, &pp, &plen, &mw, &mh) == 0);
+    assert(pp == combined + jpg_len && plen == pjpg_len && mw == pw && mh == ph);
+
+    /* 构造 APP2/MPF 指向尾部预览：优先按 MPF 解析 */
+    size_t mpf_entries_off = 8u + 2u + 12u + 4u; /* TIFF hdr + IFD0(count1+entry)+next */
+    size_t mpf_tiff_len = mpf_entries_off + 32u;
+    size_t mpf_payload_len = 4u + mpf_tiff_len; /* "MPF\0" + TIFF */
+    size_t app2_total = 2u + 2u + mpf_payload_len; /* marker + len + payload */
+    size_t new_main_len = jpg_len + app2_total; /* SOI + APP2 + rest */
+    size_t mpf_base_in_file = 2u + 4u; /* SOI(2) + FF E2 + len(2) => "MPF\0" offset */
+    size_t preview_off_from_mpf = new_main_len - mpf_base_in_file;
+    uint8_t *mpf_payload = (uint8_t *)calloc(1u, mpf_payload_len);
+    assert(mpf_payload != NULL);
+    memcpy(mpf_payload, "MPF\0", 4u);
+    uint8_t *mt = mpf_payload + 4u;
+    mt[0] = 'I'; mt[1] = 'I';
+    mt[2] = 42u; mt[3] = 0u;
+    mt[4] = 8u; /* IFD0 offset */
+    mt[8] = 1u; /* entry count */
+    /* tag 0xB002, type UNDEFINED(7), count=32, value offset=mpf_entries_off */
+    mt[10] = 0x02u; mt[11] = 0xB0u;
+    mt[12] = 7u; mt[13] = 0u;
+    mt[14] = 32u; mt[15] = 0u; mt[16] = 0u; mt[17] = 0u;
+    mt[18] = (uint8_t)(mpf_entries_off & 0xFFu);
+    mt[19] = (uint8_t)((mpf_entries_off >> 8) & 0xFFu);
+    uint8_t *me = mt + mpf_entries_off;
+    /* entry 0 (primary) */
+    me[0] = 0x03u; me[1] = 0x00u;
+    me[4] = (uint8_t)(jpg_len & 0xFFu); me[5] = (uint8_t)((jpg_len >> 8) & 0xFFu);
+    me[6] = (uint8_t)((jpg_len >> 16) & 0xFFu); me[7] = (uint8_t)((jpg_len >> 24) & 0xFFu);
+    me[8] = 0u;
+    /* entry 1 (preview) */
+    uint8_t *e1 = me + 16u;
+    e1[0] = 0x00u;
+    e1[4] = (uint8_t)(pjpg_len & 0xFFu); e1[5] = (uint8_t)((pjpg_len >> 8) & 0xFFu);
+    e1[6] = (uint8_t)((pjpg_len >> 16) & 0xFFu); e1[7] = (uint8_t)((pjpg_len >> 24) & 0xFFu);
+    e1[8] = (uint8_t)(preview_off_from_mpf & 0xFFu);
+    e1[9] = (uint8_t)((preview_off_from_mpf >> 8) & 0xFFu);
+    e1[10] = (uint8_t)((preview_off_from_mpf >> 16) & 0xFFu);
+    e1[11] = (uint8_t)((preview_off_from_mpf >> 24) & 0xFFu);
+
+    uint8_t *with_mpf = (uint8_t *)malloc(new_main_len + pjpg_len);
+    assert(with_mpf != NULL);
+    with_mpf[0] = 0xFFu; with_mpf[1] = 0xD8u;
+    with_mpf[2] = 0xFFu; with_mpf[3] = 0xE2u;
+    with_mpf[4] = (uint8_t)((mpf_payload_len + 2u) >> 8);
+    with_mpf[5] = (uint8_t)((mpf_payload_len + 2u) & 0xFFu);
+    memcpy(with_mpf + 6u, mpf_payload, mpf_payload_len);
+    memcpy(with_mpf + 2u + app2_total, jpg + 2u, jpg_len - 2u);
+    memcpy(with_mpf + new_main_len, pjpg, pjpg_len);
+    assert(zvp_dexp_parse_jpeg_meta(with_mpf, new_main_len + pjpg_len, &meta) == 0);
+    assert(meta.has_preview);
+    assert(meta.preview_offset == new_main_len);
+    assert(meta.preview_len == pjpg_len);
+    assert(meta.preview_w == pw && meta.preview_h == ph);
+
+    free(with_mpf);
+    free(mpf_payload);
+    free(combined);
+    free(pjpg);
+    free(prgb);
+    free(dec422);
+    free(jpg422);
+    free(dec);
+    free(jpg);
+    free(exif2);
+    free(exif);
+    free(rgb);
+}
+
+/* ---------- 状态机内存 mock ---------- */
+
+#define ZVP_DEXP_TEST_FILES 12
+
+typedef struct dexp_test_file {
+    char path[256];
+    uint8_t *data;
+    size_t len;
+} dexp_test_file_t;
+
+static dexp_test_file_t g_dx_files[ZVP_DEXP_TEST_FILES];
+static int g_dx_file_count = 0;
+static uint32_t g_dx_seq = 0u;
+static bool g_dx_playback = false;
+static bool g_dx_recording = false;
+static bool g_dx_fb_running = false;
+static bool g_dx_fbrk_active = false;
+static bool g_dx_fail_alloc_next = false;
+static size_t g_dx_fail_alloc_size = 0u;
+static int g_dx_mkdir_calls = 0;
+static char g_dx_last_write_dir[256];
+static int g_dx_detach_calls = 0;
+static zvp_dexp_ctx_t *g_dx_detach_ctx = NULL;
+
+static void dx_mock_ghost_detach(void)
+{
+    /* 必须在释放 ghost_buf 之前被调用，否则 LVGL 下一帧会读到已释放像素 */
+    assert(g_dx_detach_ctx != NULL && g_dx_detach_ctx->ghost_buf != NULL);
+    g_dx_detach_calls++;
+}
+
+static void dx_mock_reset(void)
+{
+    for (int i = 0; i < g_dx_file_count; ++i) {
+        free(g_dx_files[i].data);
+        g_dx_files[i].data = NULL;
+        g_dx_files[i].len = 0u;
+        g_dx_files[i].path[0] = '\0';
+    }
+    g_dx_file_count = 0;
+    g_dx_seq = 0u;
+    g_dx_playback = false;
+    g_dx_recording = false;
+    g_dx_fb_running = false;
+    g_dx_fbrk_active = false;
+    g_dx_fail_alloc_next = false;
+    g_dx_fail_alloc_size = 0u;
+    g_dx_mkdir_calls = 0;
+    g_dx_last_write_dir[0] = '\0';
+    g_dx_detach_calls = 0;
+    g_dx_detach_ctx = NULL;
+    zvp_dexp_reset_noted_jpg();
+}
+
+static dexp_test_file_t *dx_mock_find(const char *path)
+{
+    if (!path) return NULL;
+    for (int i = 0; i < g_dx_file_count; ++i) {
+        if (strcmp(g_dx_files[i].path, path) == 0) return &g_dx_files[i];
+    }
+    return NULL;
+}
+
+static int dx_mock_put(const char *path, const uint8_t *data, size_t len)
+{
+    dexp_test_file_t *f = dx_mock_find(path);
+    if (!f) {
+        assert(g_dx_file_count < ZVP_DEXP_TEST_FILES);
+        f = &g_dx_files[g_dx_file_count++];
+        memset(f, 0, sizeof(*f));
+        snprintf(f->path, sizeof(f->path), "%s", path);
+    } else {
+        free(f->data);
+    }
+    f->data = (uint8_t *)malloc(len ? len : 1u);
+    assert(f->data != NULL);
+    if (len) memcpy(f->data, data, len);
+    f->len = len;
+    return 0;
+}
+
+static int dx_mock_read_range(const char *path, size_t offset, void *buf, size_t len, size_t *out_len)
+{
+    if (out_len) *out_len = 0u;
+    dexp_test_file_t *f = dx_mock_find(path);
+    if (!f) return -ENOENT;
+    if (offset >= f->len) return 0;
+    size_t avail = f->len - offset;
+    size_t take = len < avail ? len : avail;
+    if (take) memcpy(buf, f->data + offset, take);
+    if (out_len) *out_len = take;
+    return 0;
+}
+
+static int dx_mock_write(const char *dir, const char *path, const void *buf, size_t len)
+{
+    if (dir) snprintf(g_dx_last_write_dir, sizeof(g_dx_last_write_dir), "%s", dir);
+    return dx_mock_put(path, (const uint8_t *)buf, len);
+}
+
+static int dx_mock_mkdir(const char *path)
+{
+    (void)path;
+    g_dx_mkdir_calls++;
+    return 0;
+}
+
+static int dx_mock_exists(const char *path)
+{
+    return dx_mock_find(path) != NULL ? 1 : 0;
+}
+
+static uint32_t dx_mock_seq(void) { return g_dx_seq; }
+static bool dx_mock_playback(void) { return g_dx_playback; }
+static bool dx_mock_recording(void) { return g_dx_recording; }
+static bool dx_mock_fb(void) { return g_dx_fb_running; }
+static bool dx_mock_fbrk(void) { return g_dx_fbrk_active; }
+
+static void *dx_mock_alloc(size_t size)
+{
+    if (g_dx_fail_alloc_next) {
+        g_dx_fail_alloc_next = false;
+        return NULL;
+    }
+    if (g_dx_fail_alloc_size != 0u && size == g_dx_fail_alloc_size) {
+        return NULL;
+    }
+    return malloc(size);
+}
+
+static void dx_mock_free(void *ptr) { free(ptr); }
+static void dx_mock_log(const char *msg) { (void)msg; }
+
+static zvp_dexp_platform_ops_t dx_mock_ops(void)
+{
+    zvp_dexp_platform_ops_t ops;
+    memset(&ops, 0, sizeof(ops));
+    ops.read_sd_range = dx_mock_read_range;
+    ops.write_sd_file = dx_mock_write;
+    ops.mkdir = dx_mock_mkdir;
+    ops.file_exists = dx_mock_exists;
+    ops.get_write_still_seq = dx_mock_seq;
+    ops.take_noted_jpg = zvp_dexp_take_noted_jpg;
+    ops.is_playback_open = dx_mock_playback;
+    ops.is_movie_recording = dx_mock_recording;
+    ops.is_focus_bracket_running = dx_mock_fb;
+    ops.is_film_bracket_active = dx_mock_fbrk;
+    ops.alloc = dx_mock_alloc;
+    ops.free = dx_mock_free;
+    ops.before_ghost_free = dx_mock_ghost_detach;
+    ops.log_msg = dx_mock_log;
+    return ops;
+}
+
+static void dx_make_src_jpeg(const char *path, uint8_t r, uint8_t g, uint8_t b)
+{
+    const int w = 64, h = 48;
+    uint8_t *rgb = (uint8_t *)malloc((size_t)w * (size_t)h * 3u);
+    assert(rgb != NULL);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            uint8_t *p = rgb + ((size_t)y * (size_t)w + (size_t)x) * 3u;
+            p[0] = (uint8_t)((r + x) > 255 ? 255 : (r + x));
+            p[1] = (uint8_t)((g + y) > 255 ? 255 : (g + y));
+            p[2] = (uint8_t)((b + (x ^ y)) > 255 ? 255 : (b + (x ^ y)));
+        }
+    }
+    uint8_t *exif = NULL;
+    size_t exif_len = 0u;
+    assert(zvp_dexp_exif_build_app1(NULL, 0u, (uint32_t)w, (uint32_t)h,
+                                    "SRC", &exif, &exif_len) == 0);
+    uint8_t *jpg = NULL;
+    size_t jpg_len = 0u;
+    assert(zvp_dexp_encode_jpeg(rgb, w, h, 90, 420, exif, exif_len, &jpg, &jpg_len) == 0);
+    assert(dx_mock_put(path, jpg, jpg_len) == 0);
+    free(jpg);
+    free(exif);
+    free(rgb);
+}
+
+static bool dx_wait_state(zvp_dexp_ctx_t *ctx, zvp_dexp_state_t target, uint64_t *now_ms)
+{
+    for (int i = 0; i < 600; ++i) {
+        *now_ms += 5u;
+        (void)zvp_dexp_tick(ctx, *now_ms);
+        if (ctx->state == target) return true;
+        usleep(1000);
+    }
+    fprintf(stderr, "[dexp debug] wait %d failed: state=%d err=%d job_done=%d job_rc=%d worker=%d status=%s\n",
+            (int)target, (int)ctx->state, (int)ctx->last_err, ctx->job_done ? 1 : 0,
+            ctx->job_rc, ctx->worker_started ? 1 : 0, ctx->status_msg);
+    return ctx->state == target;
+}
+
+static void test_dexp_state_machine_and_fallback(void)
+{
+    dx_mock_reset();
+    /* 真机反斜杠路径作为状态机回归输入；正斜杠路径由下方钩子过滤单独覆盖 */
+    const char *p1 = "A:\\DCIM\\100MSDCF\\DSC00326.JPG";
+    const char *p2 = "A:\\DCIM\\100MSDCF\\DSC00327.JPG";
+    dx_make_src_jpeg(p1, 40u, 60u, 80u);
+    dx_make_src_jpeg(p2, 150u, 30u, 90u);
+
+    zvp_dexp_platform_ops_t ops = dx_mock_ops();
+    zvp_dexp_ctx_t ctx;
+    assert(zvp_dexp_init(&ctx, &ops) == 0);
+    g_dx_detach_ctx = &ctx;
+    zvp_dexp_config_t cfg;
+    zvp_dexp_default_config(&cfg);
+    assert(cfg.blend_mode == ZVP_DEXP_BLEND_SCREEN);
+    assert(cfg.ghost_alpha == ZVP_DEXP_ALPHA_40);
+    assert(cfg.quality == ZVP_DEXP_QUALITY_STANDARD);
+    zvp_dexp_set_config(&ctx, &cfg);
+
+    /* 钩子记录过滤：读模式与 .ARW 不记录 */
+    zvp_dexp_note_jpg_write(p1, 1);
+    char noted[256];
+    assert(!zvp_dexp_take_noted_jpg(noted, sizeof(noted)));
+    zvp_dexp_note_jpg_write("A:/DCIM/100MSDCF/DSC00326.ARW", 6);
+    assert(!zvp_dexp_take_noted_jpg(noted, sizeof(noted)));
+    zvp_dexp_note_jpg_write(p1, 6);
+    assert(zvp_dexp_take_noted_jpg(noted, sizeof(noted)));
+    assert(strcmp(noted, p1) == 0); /* 反斜杠路径命中 */
+    assert(!zvp_dexp_take_noted_jpg(noted, sizeof(noted)));
+
+    /* 正斜杠 / 大小写混合 / 不同盘符均能命中，非 DCIM 不命中 */
+    zvp_dexp_note_jpg_write("B:/dcim/100MSDCF/DSC00303.JPG", 6);
+    assert(zvp_dexp_take_noted_jpg(noted, sizeof(noted)));
+    assert(strcmp(noted, "B:/dcim/100MSDCF/DSC00303.JPG") == 0);
+    zvp_dexp_note_jpg_write("A:\\PRIVATE\\AVF_INFO\\DSC00304.JPG", 6);
+    assert(!zvp_dexp_take_noted_jpg(noted, sizeof(noted)));
+
+    /* 互斥：对焦包围 / 胶片包围 / 回放 / 录像 */
+    g_dx_fb_running = true;
+    assert(zvp_dexp_arm(&ctx, 0u) == -EBUSY && ctx.last_err == ZVP_DEXP_ERR_FB_RUNNING);
+    g_dx_fb_running = false;
+    g_dx_fbrk_active = true;
+    assert(zvp_dexp_arm(&ctx, 0u) == -EBUSY && ctx.last_err == ZVP_DEXP_ERR_FBRK_ACTIVE);
+    g_dx_fbrk_active = false;
+    g_dx_playback = true;
+    assert(zvp_dexp_arm(&ctx, 0u) == -EPERM && ctx.last_err == ZVP_DEXP_ERR_IN_PLAYBACK);
+    g_dx_playback = false;
+    g_dx_recording = true;
+    assert(zvp_dexp_arm(&ctx, 0u) == -EPERM && ctx.last_err == ZVP_DEXP_ERR_RECORDING);
+    g_dx_recording = false;
+
+    /* 全链路：IDLE -> ARMED_1 -> DECODE_GHOST -> ARMED_2 -> BLENDING -> ARMED_1 */
+    assert(zvp_dexp_arm(&ctx, 1000u) == 0);
+    assert(ctx.state == ZVP_DEXP_ARMED_1 && zvp_dexp_is_active(&ctx));
+    uint64_t now = 1000u;
+    g_dx_seq = 1u;
+    zvp_dexp_note_jpg_write(p1, 6);
+    (void)zvp_dexp_tick(&ctx, now);
+    assert(ctx.state == ZVP_DEXP_ARMED_1 && ctx.write_pending && ctx.path_seen);
+    now += ZVP_DEXP_QUIET_MS - 1u;
+    (void)zvp_dexp_tick(&ctx, now);
+    assert(ctx.state == ZVP_DEXP_ARMED_1);
+    now += 1u;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_DECODE_GHOST);
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_2, &now));
+    assert(ctx.ghost_buf != NULL && ctx.ghost_ready && zvp_dexp_ghost_visible(&ctx));
+    assert(ctx.ghost_alpha_byte == ZVP_DEXP_ALPHA_40_BYTE);
+    assert(ctx.ghost_generation > 0u);
+    assert(ctx.ghost_buf != NULL && g_dx_detach_calls == 0);
+    assert(strcmp(ctx.first_path, p1) == 0);
+
+    /* 第 2 张：同样等待 150ms 静默窗 */
+    g_dx_seq = 2u;
+    zvp_dexp_note_jpg_write(p2, 6);
+    now += 10u;
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS - 1u;
+    (void)zvp_dexp_tick(&ctx, now);
+    assert(ctx.state == ZVP_DEXP_ARMED_2 && zvp_dexp_ghost_visible(&ctx));
+    now += 1u;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_BLENDING);
+    assert(ctx.ghost_buf == NULL && !zvp_dexp_ghost_visible(&ctx)); /* 合成阶段即释放鬼影 */
+    assert(g_dx_detach_calls >= 1); /* LVGL 图像源先解绑再 free */
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_1, &now));
+    assert(ctx.last_err == ZVP_DEXP_ERR_NONE);
+    assert(strcmp(ctx.last_output_name, "DE_0326_0327.JPG") == 0);
+    assert(strstr(ctx.last_output_path, "A:/ZVP/DOUBLE/DE_0326_0327.JPG") != NULL);
+    assert(strstr(g_dx_last_write_dir, "A:/ZVP/DOUBLE") != NULL);
+    assert(ctx.last_blend_ms > 0u);
+    assert(strstr(ctx.toast_msg, "DE_0326_0327.JPG") != NULL);
+    assert(ctx.ghost_buf == NULL && !ctx.ghost_ready);
+    assert(zvp_dexp_is_active(&ctx)); /* 保持武装态 */
+
+    /* 输出 JPEG 落盘、EXIF 与像素混合校验 */
+    dexp_test_file_t *outf = dx_mock_find("A:/ZVP/DOUBLE/DE_0326_0327.JPG");
+    assert(outf != NULL && outf->len > 300u);
+    assert(outf->data[0] == 0xFFu && outf->data[1] == 0xD8u);
+    assert(outf->data[outf->len - 2u] == 0xFFu && outf->data[outf->len - 1u] == 0xD9u);
+    zvp_dexp_jpeg_meta_t om;
+    assert(zvp_dexp_parse_jpeg_meta(outf->data, outf->len, &om) == 0);
+    assert(om.width == 64 && om.height == 48);
+    assert(om.has_app1);
+    zvp_dexp_exif_info_t oi;
+    assert(zvp_dexp_exif_parse_info(outf->data + om.app1_offset, om.app1_len, &oi) == 0);
+    assert(oi.image_width == 64u && oi.image_length == 48u);
+    assert(oi.pixel_x_dimension == 64u && oi.pixel_y_dimension == 48u);
+    assert(strcmp(oi.software, ZVP_DEXP_SOFTWARE_TAG) == 0);
+    assert(oi.orientation == 1u);
+
+    uint8_t *d1 = NULL, *d2 = NULL, *dout = NULL;
+    int w1 = 0, h1 = 0, w2 = 0, h2 = 0, wo = 0, ho = 0;
+    dexp_test_file_t *f1 = dx_mock_find(p1);
+    dexp_test_file_t *f2 = dx_mock_find(p2);
+    assert(zvp_dexp_decode_jpeg_rgb(f1->data, f1->len, 0, &d1, &w1, &h1) == 0);
+    assert(zvp_dexp_decode_jpeg_rgb(f2->data, f2->len, 0, &d2, &w2, &h2) == 0);
+    assert(zvp_dexp_decode_jpeg_rgb(outf->data, outf->len, 0, &dout, &wo, &ho) == 0);
+    assert(wo == w1 && ho == h1 && w2 == w1 && h2 == h1);
+    zvp_dexp_blend_inplace(d1, w1, h1, d2, w2, h2, ZVP_DEXP_BLEND_SCREEN);
+    int max_err = 0;
+    for (int i = 0; i < w1 * h1 * 3; ++i) {
+        int diff = (int)dout[i] - (int)d1[i];
+        if (diff < 0) diff = -diff;
+        if (diff > max_err) max_err = diff;
+    }
+    assert(max_err <= 30);
+    free(d1); free(d2); free(dout);
+
+    /* 连续第 2 组：保持武装态直接再拍，重名自动追加 _1 */
+    now += 100u;
+    g_dx_seq = 3u;
+    zvp_dexp_note_jpg_write(p1, 6);
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_DECODE_GHOST);
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_2, &now));
+    g_dx_seq = 4u;
+    zvp_dexp_note_jpg_write(p2, 6);
+    now += 5u;
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_BLENDING);
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_1, &now));
+    assert(strcmp(ctx.last_output_name, "DE_0326_0327_1.JPG") == 0);
+    assert(dx_mock_find("A:/ZVP/DOUBLE/DE_0326_0327_1.JPG") != NULL);
+
+    /* 重拍第 1 张：丢弃鬼影回 ARMED_1 */
+    now += 50u;
+    g_dx_seq = 5u;
+    zvp_dexp_note_jpg_write(p1, 6);
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_DECODE_GHOST);
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_2, &now));
+    assert(zvp_dexp_ghost_visible(&ctx));
+    {
+        int before = g_dx_detach_calls;
+        assert(zvp_dexp_rewind_first(&ctx, now) == 0);
+        assert(g_dx_detach_calls == before + 1);
+    }
+    assert(ctx.state == ZVP_DEXP_ARMED_1);
+    assert(ctx.ghost_buf == NULL && !ctx.ghost_ready);
+    assert(ctx.first_path[0] == '\0');
+
+    /* 第 2 张 RAW/无 JPG 超时：保持 ARMED_2 与鬼影 */
+    now += 20u;
+    g_dx_seq = 6u;
+    zvp_dexp_note_jpg_write(p1, 6);
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_2, &now));
+    g_dx_seq = 7u;
+    now += 10u;
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_CAPTURE_TIMEOUT_MS;
+    (void)zvp_dexp_tick(&ctx, now);
+    assert(ctx.state == ZVP_DEXP_ARMED_2);
+    assert(ctx.last_err == ZVP_DEXP_ERR_NO_JPG_SECOND);
+    assert(zvp_dexp_ghost_visible(&ctx));
+    assert(strstr(ctx.toast_msg, "第 2 张") != NULL);
+
+    /* 进入回放：tick 自动清理并释放鬼影 */
+    g_dx_playback = true;
+    {
+        int before = g_dx_detach_calls;
+        (void)zvp_dexp_tick(&ctx, now + 1u);
+        assert(g_dx_detach_calls == before + 1);
+    }
+    assert(ctx.state == ZVP_DEXP_IDLE);
+    assert(ctx.ghost_buf == NULL && !ctx.ghost_ready);
+    assert(ctx.last_err == ZVP_DEXP_ERR_PLAYBACK_ENTER);
+    g_dx_playback = false;
+
+    /* 第 1 张无 JPG 超时：保持 ARMED_1 安全 */
+    assert(zvp_dexp_arm(&ctx, now + 100u) == 0);
+    g_dx_seq = 8u;
+    now += 200u;
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_CAPTURE_TIMEOUT_MS;
+    (void)zvp_dexp_tick(&ctx, now);
+    assert(ctx.state == ZVP_DEXP_ARMED_1);
+    assert(ctx.last_err == ZVP_DEXP_ERR_NO_JPG);
+    assert(strstr(ctx.toast_msg, "RAW") != NULL);
+
+    /* 高清档分配失败：无缝回退标准档并成功落盘 */
+    zvp_dexp_cancel(&ctx, ZVP_DEXP_ERR_CANCELED);
+    cfg.quality = ZVP_DEXP_QUALITY_HD;
+    zvp_dexp_set_config(&ctx, &cfg);
+    assert(zvp_dexp_arm(&ctx, now + 100u) == 0);
+    now += 200u;
+    g_dx_seq = 9u;
+    zvp_dexp_note_jpg_write(p1, 6);
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_DECODE_GHOST);
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_2, &now));
+    g_dx_seq = 10u;
+    g_dx_fail_alloc_size = (size_t)(64 / 2) * (size_t)(48 / 2) * 3u; /* 高清 1/2 解码缓冲 2304B 分配失败 */
+    zvp_dexp_note_jpg_write(p2, 6);
+    now += 5u;
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_BLENDING);
+    assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_1, &now));
+    assert(ctx.last_err == ZVP_DEXP_ERR_NONE);
+    assert(ctx.job_used_fallback);
+    assert(strcmp(ctx.last_output_name, "DE_0326_0327_2.JPG") == 0);
+
+    /* 关机/退出清理：停止后台线程并释放缓冲 */
+    g_dx_seq = 11u;
+    zvp_dexp_note_jpg_write(p1, 6);
+    now += 10u;
+    (void)zvp_dexp_tick(&ctx, now);
+    now += ZVP_DEXP_QUIET_MS;
+    assert(zvp_dexp_tick(&ctx, now));
+    assert(ctx.state == ZVP_DEXP_DECODE_GHOST);
+    zvp_dexp_on_power_quiesce(&ctx);
+    assert(ctx.state == ZVP_DEXP_IDLE);
+    assert(ctx.ghost_buf == NULL && !ctx.worker_started);
+
+    zvp_dexp_shutdown(&ctx);
+    assert(!ctx.initialized);
+    dx_mock_reset();
+}
+#endif /* ZVP_FEAT_DOUBLE_EXP */
+
 int main(void)
 {
     test_gate_logic();
@@ -8130,6 +8890,12 @@ int main(void)
     test_film_bracket_cancel_playback_recording();
     test_film_bracket_timeouts_and_faults();
     test_film_bracket_mutex_and_config();
+#endif
+#if ZVP_FEAT_DOUBLE_EXP
+    test_dexp_blend_math();
+    test_dexp_ghost_orientation_and_alpha();
+    test_dexp_jpeg_roundtrip_and_exif();
+    test_dexp_state_machine_and_fallback();
 #endif
     test_pb_focus_makernote();
     test_pb_focus_display_deg();
