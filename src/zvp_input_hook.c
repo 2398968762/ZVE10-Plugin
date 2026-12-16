@@ -15,7 +15,11 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
     st->palette_active = false;
     st->edge_swipe_enabled = true;
     st->pose_edge_swipe_enabled = true;
+#if ZVP_FEAT_PALETTE
     st->fn_long_enabled = true;
+#else
+    st->fn_long_enabled = false;
+#endif
     st->lut_ruler_active = false;
     st->auto_flip = true;
     st->hw_flipped = false;
@@ -536,9 +540,14 @@ void zvp_input_set_lut_ruler_active(zvp_input_state_t *st, bool active)
 
 bool zvp_input_can_open_lut_drawer(const zvp_input_state_t *st)
 {
+#if ZVP_FEAT_LUT
     return st && st->edge_swipe_enabled &&
            !st->menu_visible && !st->lut_drawer_open &&
            !st->playback_active && !st->native_ui_open;
+#else
+    (void)st;
+    return false;
+#endif
 }
 
 bool zvp_input_can_toggle_pose_edge(const zvp_input_state_t *st)
@@ -660,10 +669,16 @@ static uint32_t menu_fallback_action(uint32_t keycode)
     return ZVP_ACT_NONE;
 }
 
+#if ZVP_FEAT_ZOOM_LEVER
 static bool zoom_func_is_enabled(zvp_zoom_func_t func)
 {
 #if !ZVP_FEAT_SAFETY_SHUTTER
     if (func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER) {
+        return false;
+    }
+#endif
+#if !ZVP_FEAT_LUT
+    if (func == ZVP_ZOOM_FUNC_LUT_DRAWER) {
         return false;
     }
 #endif
@@ -819,6 +834,7 @@ static uint32_t process_mode_dial_overlay_key(zvp_input_state_t *st, uint32_t ke
         return ZVP_ACT_NONE;
     }
 }
+#endif /* ZVP_FEAT_ZOOM_LEVER */
 
 uint32_t zvp_input_process_key(zvp_input_state_t *st,
                                uint32_t keycode,
@@ -901,9 +917,18 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
         }
     }
 
-    /* FN 键：开启长按开关时 >=500ms 开关调色盘、短按回放原厂；关闭时直接透传原厂 Fn */
+#if ZVP_FEAT_PALETTE || ZVP_FEAT_SAFETY_SHUTTER
+    /* FN 键：调色盘开启长按时 >=500ms 开关调色盘、短按回放原厂；安全快门设为 FN 双击时亦识别双击；两者均关则零延迟透传 */
     if (keycode == ZVP_KEY_FN) {
-        if (!st->fn_long_enabled) {
+        bool want_palette = false;
+        bool want_safety_fn = false;
+#if ZVP_FEAT_PALETTE
+        want_palette = st->fn_long_enabled;
+#endif
+#if ZVP_FEAT_SAFETY_SHUTTER
+        want_safety_fn = (st->safety_hotkey == 3u && !ui_active && !st->playback_active);
+#endif
+        if (!want_palette && !want_safety_fn) {
             if (!is_press && st->fn_is_down) {
                 bool was_long = st->fn_long_fired;
                 st->fn_is_down = false;
@@ -912,11 +937,32 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
             }
             return ZVP_ACT_NONE;
         }
-        uint32_t act = process_long_press_key(&st->fn_is_down, &st->fn_long_fired,
-                                              &st->fn_press_ms, NULL,
-                                              ui_active, is_press, now_ms,
-                                              ZVP_ACT_TOGGLE_PALETTE, ZVP_ACT_DEFER_FN,
-                                              ZVP_ACT_REPLAY_FN);
+        uint32_t act = ZVP_ACT_NONE;
+        if (want_palette) {
+            act = process_long_press_key(&st->fn_is_down, &st->fn_long_fired,
+                                         &st->fn_press_ms, NULL,
+                                         ui_active, is_press, now_ms,
+                                         ZVP_ACT_TOGGLE_PALETTE, ZVP_ACT_DEFER_FN,
+                                         ZVP_ACT_REPLAY_FN);
+        } else {
+            /* 仅安全快门 FN 双击模式：不触发长按调色盘，按下暂扣、松手必回放原厂 Fn */
+            if (is_press) {
+                if (!st->fn_is_down) {
+                    st->fn_is_down = true;
+                    st->fn_long_fired = false;
+                    st->fn_press_ms = now_ms;
+                    act = ZVP_ACT_DEFER_FN | ZVP_ACT_CONSUME_SYS;
+                } else {
+                    act = ZVP_ACT_CONSUME_SYS;
+                }
+            } else {
+                bool was_down = st->fn_is_down;
+                st->fn_is_down = false;
+                st->fn_long_fired = false;
+                act = was_down ? ZVP_ACT_REPLAY_FN : ZVP_ACT_NONE;
+            }
+        }
+#if ZVP_FEAT_PALETTE
         if (act & ZVP_ACT_TOGGLE_PALETTE) {
             st->fn_last_tap_ms = 0u;
             if (st->lut_drawer_open) {
@@ -924,8 +970,11 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
                 st->lut_ruler_active = false;
                 act |= ZVP_ACT_CLOSE_LUT_DRAWER;
             }
-        } else if ((act & ZVP_ACT_REPLAY_FN) && st->safety_hotkey == 3u &&
-                   !ui_active && !st->playback_active) {
+            return act;
+        }
+#endif
+#if ZVP_FEAT_SAFETY_SHUTTER
+        if ((act & ZVP_ACT_REPLAY_FN) && want_safety_fn) {
             if (st->fn_last_tap_ms != 0u &&
                 now_ms >= st->fn_last_tap_ms &&
                 (now_ms - st->fn_last_tap_ms) <= 450u) {
@@ -935,9 +984,12 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
                 st->fn_last_tap_ms = now_ms;
             }
         }
+#endif
         return act;
     }
+#endif
 
+#if ZVP_FEAT_SAFETY_SHUTTER
     /* DEL 键安全快门快捷键：仅在拍摄态生效，回放与插件 UI 内保持原行为 */
     if (keycode == ZVP_KEY_DELETE && !ui_active) {
         if (st->safety_hotkey == 1u) {
@@ -968,7 +1020,9 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
                                           ZVP_ACT_REPLAY_DEL);
         }
     }
+#endif
 
+#if ZVP_FEAT_ZOOM_LEVER
     if (zvp_input_is_zoom_keycode(keycode)) {
         bool is_w = keycode == ZVP_KEY_ZOOM_W || keycode == ZVP_KEY_ZOOM_W_AUX;
         bool is_aux = keycode == ZVP_KEY_ZOOM_W_AUX || keycode == ZVP_KEY_ZOOM_T_AUX;
@@ -987,10 +1041,15 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
                                       is_aux, is_press,
                                       is_w ? ZVP_ACT_ZOOM_W_REMAP : ZVP_ACT_ZOOM_T_REMAP);
     }
+#endif
 
     /* 菜单关闭状态下，除拨盘浮层接管的确认/取消键外，所有方向键/确认键全部放行给相机 */
     if (!ui_active) {
+#if ZVP_FEAT_ZOOM_LEVER
         return process_mode_dial_overlay_key(st, keycode, is_press);
+#else
+        return ZVP_ACT_NONE;
+#endif
     }
 
     /* 菜单/抽屉开启状态下，拦截导航按键并转为 UI 控制动作 */
@@ -1069,6 +1128,7 @@ uint32_t zvp_input_tick(zvp_input_state_t *st, uint64_t now_ms)
             act |= ZVP_ACT_CLOSE_LUT_DRAWER;
         }
     }
+#if ZVP_FEAT_PALETTE
     if (st->fn_long_enabled && st->fn_is_down && !st->fn_long_fired &&
         now_ms >= st->fn_press_ms &&
         (now_ms - st->fn_press_ms) >= ZVP_C1_LONG_PRESS_MS) {
@@ -1081,12 +1141,15 @@ uint32_t zvp_input_tick(zvp_input_state_t *st, uint64_t now_ms)
             act |= ZVP_ACT_CLOSE_LUT_DRAWER;
         }
     }
+#endif
+#if ZVP_FEAT_SAFETY_SHUTTER
     if (st->del_is_down && !st->del_long_fired &&
         now_ms >= st->del_press_ms &&
         (now_ms - st->del_press_ms) >= ZVP_C1_LONG_PRESS_MS) {
         st->del_long_fired = true;
         act |= ZVP_ACT_CYCLE_SAFETY_SHUTTER | ZVP_ACT_CONSUME_SYS;
     }
+#endif
     return act;
 }
 

@@ -102,7 +102,7 @@ zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
                                           zvp_wifi5g_ctx_t *wifi,
                                           uint64_t now_ms)
 {
-    if (!rec || !wifi) {
+    if (!rec) {
         return ZVP_REC_FAILED;
     }
 
@@ -117,14 +117,16 @@ zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
     }
 
     /* 二次确认窗口内，执行内存补丁、Backup 与全量功能状态原子回滚 */
-    int rc_mem = restore_bytes(wifi);
-    int rc_bk = zvp_recovery_restore_backup_vals(
+    int rc_mem = wifi ? restore_bytes(wifi) : 0;
+    int rc_bk = wifi ? zvp_recovery_restore_backup_vals(
         &wifi->ops, wifi->backup_initialized,
         wifi->orig_nvram_go, wifi->orig_nvram_sta,
-        wifi->orig_band_menu, wifi->orig_ap_ch_band);
+        wifi->orig_band_menu, wifi->orig_ap_ch_band) : 0;
     int rc_extra = 0;
 
-    wifi->enabled = false;
+    if (wifi) {
+        wifi->enabled = false;
+    }
 
     if (rec->full_reset_cb) {
         if (rec->full_reset_cb(rec->full_reset_user) != 0) {
@@ -133,14 +135,18 @@ zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
     }
 
     if (rc_mem == 0 && rc_bk == 0 && rc_extra == 0) {
-        wifi->state = ZVP_PATCH_IDLE;
-        snprintf(wifi->last_msg, sizeof(wifi->last_msg), "%s",
-                 ZVP_TR("待机 (已恢复原厂 2.4GHz)", "Standby (Stock 2.4GHz)", "Chờ (2.4GHz gốc)"));
+        if (wifi) {
+            wifi->state = ZVP_PATCH_IDLE;
+            snprintf(wifi->last_msg, sizeof(wifi->last_msg), "%s",
+                     ZVP_TR("待机 (已恢复原厂 2.4GHz)", "Standby (Stock 2.4GHz)", "Chờ (2.4GHz gốc)"));
+        }
         rec->phase = ZVP_REC_DONE;
         snprintf(rec->status_text, sizeof(rec->status_text), "%s",
                  ZVP_TR("已全量回退所有修改与配置", "All mods & cfg restored", "Đã khôi phục cài đặt gốc"));
     } else {
-        wifi->state = ZVP_PATCH_ERROR;
+        if (wifi) {
+            wifi->state = ZVP_PATCH_ERROR;
+        }
         rec->phase = ZVP_REC_FAILED;
         snprintf(rec->status_text, sizeof(rec->status_text), "%s",
                  ZVP_TR("复位部分失败，建议重启相机", "Partial reset failed, reboot", "Đặt lại chưa xong, hãy khởi động lại"));

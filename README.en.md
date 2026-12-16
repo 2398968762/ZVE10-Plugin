@@ -53,7 +53,7 @@ Connect your ZV-E10 over USB (**Mass Storage** mode) and ask your AI coding assi
 - **Global routing & guardrails**: [`AGENTS.md`](AGENTS.md)
 - **Install & troubleshooting Skill**: [`.agents/skills/zve10-plugin-install/SKILL.md`](.agents/skills/zve10-plugin-install/SKILL.md)
 
-The Agent automatically selects the English (`--lang en`) or Chinese prebuilt binary and runs serialized health checks, staging, preload setup, and log verification step by step.
+The Agent automatically fetches the matching **`full`** or **`lite`** release binary (`zh` / `en` / `vi`) from **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (or builds a tailored 16-toggle bundle via **Actions -> Custom Plugin Build**), then runs serialized SHA256/ABI checks, camera health checks, staging, preload setup, and log verification step by step.
 
 ### Option 2: Manual USB Install & Building from Source
 - **Windows First-Time Driver Note**: Download [`zadig-2.9.exe`](https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe) and install **`libusbK`** for both Mass Storage (`054C:0D95`) and Service Mode (`054C:0336`). Seeing **"Check the connected device"** on the LCD during USB communication is normal — **do NOT unplug the cable**.

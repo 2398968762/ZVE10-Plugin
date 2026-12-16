@@ -2,7 +2,7 @@
 
 适用对象为第一代 Sony ZV-E10（`ILCE-ZV-E10`）。拨轮的机身桥接针对 FW 2.03。该功能基于 Nolan 的 ZVE10-Plugin，于 2026 年 12 月加入，采用 GPLv3。Codex、Claude Code 和 DeepSeek Harness 参与了开发。R210 已在第一代 ZV-E10 的 FW 2.03 真机上通过测试。本版支持两只实体拨轮分别操作模式圆盘和 PP 横条，也可用 W/T 拨杆操作模式圆盘。 [第三方许可](../THIRD_PARTY_LICENSES.md)
 
-拨盘功能需要从包含本功能的源码构建插件；`prebuilt/` 若尚未同步拨盘版本，请以按项目说明构建的产物为准。构建和分步安装流程见项目说明。 [ZVE10-Plugin 使用指南](../README.md)
+拨盘功能包含在 **完整版（`full`）** 发行包及启用 `ZVP_FEAT_ZOOM_LEVER=ON` 的源码构建中（精简版 `lite` 默认关闭此功能）。构建与分步安装流程见项目说明：[ZVE10-Plugin 安装与开发者说明](developer-guide.md)。
 
 ## 操作与档位
 

@@ -18,16 +18,16 @@ Plugin bổ sung bảng chỉnh màu, điều khiển cảm ứng, khung bố c�
 - **Huấn luyện bộ lọc màu (`.zplook`)**: dùng `tools/train_zve10_look.py` (hỗ trợ `--cube` / `--xmp` / `--dcp` / `--pairs-dir`, tùy chọn `--warm-cube` + `--wb-telemetry` cho Stage 3 đa nhiệt độ màu) và đóng gói bằng `tools/pack_zplook.py bundle` (tối đa 64 mẫu/gói), chép vào `/ZVP/` trên thẻ SD. Chi tiết quy chuẩn thẻ màu 96 ô (sRGB/6500K) và ngưỡng kiểm định ΔE xem tại [`.agents/skills/zve10-look-train/SKILL.md`](.agents/skills/zve10-look-train/SKILL.md).
 - **Tạo & đóng gói dáng mẫu (`.zppose`)**: có thể **tạo nét vẽ 3D từ văn bản bằng AI**, **dùng AI vẽ lại dáng từ ảnh chân dung thật** (lọc sạch nền/bóng và mở rộng đủ 5 góc), tách nét cục bộ từ ảnh thật (`--from-photo`), hoặc dùng nét vẽ có sẵn (`#FFFFFF`, viền ngoài đen đậm + nét cấu trúc 3D xám nhạt); đóng gói bằng `tools/pack_pose_bundle.py pack` với hậu tố `_front / _diag / _side / _high / _low / _back`, kiểm tra `verify --upright` và giữ mỗi gói `<= 512 KiB` trong `/ZVP/POSES/`. Chi tiết mẫu prompt AI xem [`.agents/skills/zve10-pose-pack/SKILL.md`](.agents/skills/zve10-pose-pack/SKILL.md).
 
-## Biên dịch bản tiếng Việt
+## Tải bản dựng sẵn hoặc biên dịch bản tiếng Việt
 
-Bản tiếng Việt hiện được cung cấp dưới dạng mã nguồn. Trên Linux hoặc WSL2, chuẩn bị môi trường biên dịch ARM của dự án theo [hướng dẫn dành cho nhà phát triển](docs/developer-guide.en.md) (xem thêm [hướng dẫn sử dụng chi tiết](docs/user-guide.en.md)), rồi chạy các lệnh sau từ thư mục gốc của repo.
+Bản tiếng Việt hiện có sẵn gói dựng sẵn trên **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (`libzve10plugin-full-vi.so` / `libzve10plugin-lite-vi.so`), hoặc tùy chỉnh trực tuyến qua **Actions -> Custom Plugin Build**. Nếu muốn tự biên dịch từ mã nguồn trên Linux hoặc WSL2, chuẩn bị môi trường ARM của dự án theo [hướng dẫn dành cho nhà phát triển](docs/developer-guide.en.md) (xem thêm [hướng dẫn sử dụng chi tiết](docs/user-guide.en.md)), rồi chạy các lệnh sau từ thư mục gốc của repo.
 
 ```sh
 cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
 cmake --build build-arm-vi -j
 ```
 
-Thư viện được tạo tại `build-arm-vi/libzve10plugin.so`. Bộ chọn `--lang vi` dùng tệp này. Ba cỡ phông tiếng Việt đã có sẵn trong mã nguồn.
+Thư viện được tạo tại `build-arm-vi/libzve10plugin.so` (hoặc truyền `--so <đường_dẫn_file_release>` cho `probe_zve10_runtime.py`). Ba cỡ phông tiếng Việt đã có sẵn trong mã nguồn.
 
 Để kiểm tra trên máy tính, chạy bộ kiểm thử chung và hai bộ kiểm thử giao diện.
 

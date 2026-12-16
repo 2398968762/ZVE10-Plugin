@@ -57,28 +57,36 @@ description: >-
 
 ## 3. 标准安装流程（按顺序执行）
 
-### Step 1：根据语言选择预编译产物（或按需重新编译）
+### Step 1：从 GitHub Releases 选择版本包（或按需本地编译）
 
-1. **自动确定界面语言（AI Agent 必选）**：
-   - 本仓库预置两个版本：
-     - **简体中文版（默认）**：`prebuilt/libzve10plugin.so`（含完整中文/ASCII 字库）
-     - **英文轻量版**：`prebuilt/libzve10plugin-en.so`（仅保留 ASCII 与必备摄影符号/图标，精简体积）
-   - **选包规则**：根据当前用户对话语言自动决定（中文对话默认用 `--lang zh` / `prebuilt/libzve10plugin.so`；英文或其他非中文用户默认用 `--lang en` / `prebuilt/libzve10plugin-en.so`；若用户明确指定语言或不确定，按用户要求切换）。
+1. **自动确定预设规格与界面语言（AI Agent 必选）**：
+   - 仓库不再随 Git 源码附带 `prebuilt/` 二进制；官方在 **GitHub Releases** 提供 `full` / `lite` × `zh` / `en` / `vi` 共 **6 套** 预编译产物（以及统一 `SHA256SUMS.txt`）：
+     - **`full`（完整版）**：启用全部 16 项功能模块；
+     - **`lite`（精简版）**：仅保留核心底座 + 滤镜抽屉（V2/V1 双包，不接管 `Fn` 物理键）+ 屏幕校色 + 原厂菜单/Fn 触控；
+     - **三语后缀**：`-zh`（简体中文）、`-en`（英文轻量版，裁剪 CJK 字库）、`-vi`（越南语版）。
+   - **选包规则**：
+     - 语言默认跟随当前用户对话语言（中文用 `zh`，英文/其他语言用 `en`，越南语用 `vi`，不确定时简短询问）；
+     - 规格在用户未指定时，向用户简短确认选用 **完整版 (`full`)** 还是 **精简版 (`lite`)**（如需自定义裁剪，可引导用户前往仓库 **Actions -> Custom Plugin Build** 网页勾选 16 项开关在线构建，或本地通过 `-DZVP_PROFILE=CUSTOM` 编译）。
 
-   - 越南语用户请选择源码构建的越南语界面（见 [README.vi.md](../../../README.vi.md)），对应选择器为 `--lang vi`。仓库未提供越南语预编译包。
+2. **优先从 GitHub Releases 获取预编译产物**（推荐，普通用户无需安装交叉编译工具链）：
+   - 前往 `https://github.com/nolan2628/ZVE10-Plugin/releases`（默认取最新正式版 `Latest`；仅当用户明确要求测试预览版时取 `Pre-release`），下载目标文件 `libzve10plugin-{full|lite}-{zh|en|vi}.so`（或同名 `.zip`）与 `SHA256SUMS.txt` 至本地 `build-release/` 目录：
+     ```powershell
+     mkdir -Force build-release | Out-Null
+     # 若本机已安装 GitHub CLI (gh)：
+     gh release download --repo nolan2628/ZVE10-Plugin -p "libzve10plugin-full-zh.so" -p "SHA256SUMS.txt" -D build-release --clobber
+     # 或直接通过 HTTPS 下载最新正式版（将 full-zh 替换为对应规格与语言）：
+     curl.exe -fL "https://github.com/nolan2628/ZVE10-Plugin/releases/latest/download/libzve10plugin-full-zh.so" -o "build-release/libzve10plugin-full-zh.so"
+     curl.exe -fL "https://github.com/nolan2628/ZVE10-Plugin/releases/latest/download/SHA256SUMS.txt" -o "build-release/SHA256SUMS.txt"
+     ```
+   - 核对 SHA256 与 `SHA256SUMS.txt` 一致后，对下载的 `.so` 执行 ABI 校验：
+     ```powershell
+     Get-FileHash build-release\libzve10plugin-full-zh.so -Algorithm SHA256
+     uv run --with pyelftools python tools/verify_elf_abi.py build-release/libzve10plugin-full-zh.so
+     ```
+     > 若下载自 GitHub Release 或 Actions Custom Build 且已通过上述 SHA256 与 ABI 校验，可直接跳至 **Step 2**，在 **Step 3** 传入 `--so build-release/<下载的文件>.so --stage-tmp` 推送（`probe_zve10_runtime.py --lang <zh|en|vi>` 也会依次自动探测本地 `build-arm*` 与 `build-release/` 目录）。
 
-2. **优先使用仓库内置预编译产物**（推荐，普通用户无需安装交叉编译工具链）：
-   对选定版本执行 ABI 校验：
-   ```powershell
-   # 中文版：
-   uv run --with pyelftools python tools/verify_elf_abi.py prebuilt/libzve10plugin.so
-   # 英文版：
-   uv run --with pyelftools python tools/verify_elf_abi.py prebuilt/libzve10plugin-en.so
-   ```
-   > 若通过校验且未修改 C 源码，可直接跳至 **Step 2**（`tools/probe_zve10_runtime.py --lang zh|en --stage-tmp` 会按语言自动优先选用本地 `build-arm*` 产物，不存在时自动回退对应的 `prebuilt/libzve10plugin*.so`）。
-
-3. **如用户修改了源码或需从零编译**：
-   先确认已拉取 LVGL 子模块；**若改动了 UI 文案须先执行 `uv run --with pillow python tools/gen_zh_font.py` 重生成字库**，再在 Linux / WSL2 中运行主机单测与 ARM 交叉编译：
+3. **如用户修改了源码或需本地从零编译**：
+   先确认已拉取 LVGL 子模块；**若改动了 UI 文案须先执行 `uv run --with pillow python tools/gen_zh_font.py` 重生成字库**，再在 Linux / WSL2 中运行主机单测与 ARM 交叉编译（支持 `-DZVP_PROFILE=FULL|LITE|CUSTOM` 与各项 `-DZVP_FEAT_*=ON|OFF`）：
    ```bash
    git submodule update --init --recursive
 
@@ -124,13 +132,14 @@ uv run python tools/probe_zve10_runtime.py --cam-py <path-to-cam.py> --check
 - `preload=` 当前状态（初次为 `NONE` 或已配置值）；
 - `verify firmware bytes on disk` 与期望字节一致（`90 b5 95 b0` 与 `20`）。
 
-### Step 3：按选定语言清理旧文件与日志并推送插件到相机 `/log`
+### Step 3：按选定版本清理旧文件与日志并推送插件到相机 `/log`
 
 ```powershell
-# 中文版（默认）：
+# 推送从 GitHub Releases / Actions 下载的 .so（示例为中文完整版）：
+uv run python tools/probe_zve10_runtime.py --so build-release/libzve10plugin-full-zh.so --stage-tmp
+
+# 或推送本地 build-arm* 编译产物（自动按语言探测 build-arm* 与 build-release/）：
 uv run python tools/probe_zve10_runtime.py --lang zh --stage-tmp
-# 英文版：
-uv run python tools/probe_zve10_runtime.py --lang en --stage-tmp
 ```
 
 确认输出末尾显示 `[成功] 已清理旧文件与日志并安全写入 /log/libzve10plugin.so。`（支持自动先清理旧路径插件与历史日志，并通过临时文件原子替换）。

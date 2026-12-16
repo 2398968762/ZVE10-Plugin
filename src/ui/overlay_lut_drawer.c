@@ -435,6 +435,7 @@ void zvp_ui_lut_trigger_preview_slot(zvp_runtime_t *rt, uint32_t sel, bool flush
 {
     if (!rt || sel >= rt->lut.num_slots) return;
     int rc = 0;
+#if ZVP_FEAT_PALETTE
     if (!zvp_palette_is_neutral(&rt->palette)) {
         uint32_t prev_sel = rt->lut.active_sel;
         rt->lut.active_sel = sel;
@@ -451,6 +452,9 @@ void zvp_ui_lut_trigger_preview_slot(zvp_runtime_t *rt, uint32_t sel, bool flush
     } else {
         rc = zvp_lut_select_slot(&rt->lut, sel, flush_now, true);
     }
+#else
+    rc = zvp_lut_select_slot(&rt->lut, sel, flush_now, true);
+#endif
     if (rc == 0 && sel > 0u) {
         rt->lut_last_nonzero_sel = sel;
     }

@@ -53,7 +53,7 @@
 - **全局守则与路由**：[`AGENTS.md`](AGENTS.md)
 - **安装与排错 Skill**：[`.agents/skills/zve10-plugin-install/SKILL.md`](.agents/skills/zve10-plugin-install/SKILL.md)
 
-Agent 会按你的语言自动选择中文/英文预编译包，并严格串行完成体检、推机、启用与日志验收。
+Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** 自动获取 **完整版（`full`）** 或 **精简版（`lite`）** 三语预编译包（支持中文 / English / Tiếng Việt，亦可直接在仓库 **Actions -> Custom Plugin Build** 网页勾选 16 项模块在线自定义打包），并严格串行完成校验、体检、推机、启用与日志验收。
 
 ### 方式二：手动 USB 安装与自行编译
 - **Windows 首次连机须知**：下载 [`zadig-2.9.exe`](https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe) 为大容量存储（`054C:0D95`）与服务模式（`054C:0336`）安装 **`libusbK`** 驱动；通信时相机弹出 **「请检查所连接的设备」** 属正常现象，**切勿拔线**。

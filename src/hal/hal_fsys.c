@@ -678,6 +678,7 @@ int zvp_hal_read_sd_range(const char *path, size_t offset, void *buf, size_t len
     return 0;
 }
 
+#if ZVP_FEAT_LUT
 static bool ends_with_zplook_ci(const char *name)
 {
     if (!name) return false;
@@ -832,6 +833,7 @@ int zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, ui
     zvp_logf("[lut] SD扫盘完成: found=%u", (unsigned)count);
     return 0;
 }
+#endif /* ZVP_FEAT_LUT */
 
 #if ZVP_FEAT_POSE_GUIDE
 static bool ends_with_ci(const char *s, const char *suffix)

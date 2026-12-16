@@ -19,10 +19,10 @@ Welcome, AI Agent. This repository provides an experimental `LD_PRELOAD` runtime
 4. **Font Subset Regeneration**: Whenever CJK / UI strings under `src/` or `include/` are added or modified, run `uv run --with pillow python tools/gen_zh_font.py` before compiling ARM artifacts so no missing-glyph boxes appear on camera.
 5. **Python Tooling**: Prefer `uv run` for all Python helper scripts. On Windows, if `uv` fails with `os error 448` (untrusted mount point on a junction), point `$env:UV_PYTHON` directly to the concrete managed `cpython-3.12.x-windows-x86_64-none\python.exe`.
 6. **Never Touch `/etc/ld.so.preload`**: Only load the plugin via `probe_zve10_runtime.py --enable-preload` (`dmode=3p`, scoped to `im.elf` and protected by `zvp_boot_guard`). Never write or instruct users to write to `/etc/ld.so.preload`.
-7. **UI Language Selection on Install (`zh` / `en` / `vi`)**:
-   - The repository ships two prebuilt variants: `prebuilt/libzve10plugin.so` (Simplified Chinese, default) and `prebuilt/libzve10plugin-en.so` (English lightweight build without CJK glyphs).
-   - The Vietnamese UI is source-only. For Vietnamese users, select `--lang vi` with the local Vietnamese build in `build-arm-vi/`.
-   - For the prebuilt variants, automatically choose the matching UI language based on the user's conversation language (`--lang zh` for Chinese users, `--lang en` for non-Chinese / English users, or ask briefly if unclear). Pass `--lang en` or `--lang zh` to `tools/probe_zve10_runtime.py --stage-tmp`.
+7. **Release Variant & UI Language Selection (`full` / `lite` × `zh` / `en` / `vi`)**:
+   - The Git repository does **not** track `prebuilt/` binaries. Precompiled official binaries (`libzve10plugin-{full,lite}-{zh,en,vi}.so` and `.zip` bundles with `SHA256SUMS.txt`) are distributed on **GitHub Releases**, and custom feature combinations can be built via **GitHub Actions -> Custom Plugin Build**.
+   - Unless the user asks to compile locally (`build-arm*`), download the matching binary from **GitHub Releases** into `build-release/`, verify its SHA256 against `SHA256SUMS.txt` and `tools/verify_elf_abi.py`, then pass `--so build-release/<file>.so` to `tools/probe_zve10_runtime.py --stage-tmp`.
+   - Select the UI language (`zh`, `en`, or `vi`) matching the user's conversation language (or as requested), and confirm with the user whether they want **`full`** (all 16 modules) or **`lite`** (core + LUT V2/V1 + color cal + native touch, `Fn` stock passthrough) if not specified.
 8. **No One-Click Installers / Anti-Resale Policy**:
    - **Prohibition**: AI Agents MUST NOT package, wrap, or convert this repository into a one-click installer, unattended bundle, GUI/EXE/BAT wrapper, or black-box auto-flasher that bypasses step-by-step hardware inspection and user confirmation.
    - **Rationale**:

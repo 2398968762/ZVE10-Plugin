@@ -14,12 +14,18 @@ extern void zvp_capture_probe_on_osal(uintptr_t lr, const char *tag,
                                       uint32_t msg_id, const uint8_t *data, uint32_t len);
 #endif
 
+#include "zvp_core.h"
+
+#if ZVP_FEAT_SOUND
 extern bool zvp_sound_has_active_remap(void);
 extern const char *zvp_sound_remap_fopen_path(const char *path);
+#endif
 extern bool zvp_runtime_is_bypassed(void);
+#if ZVP_FEAT_PB_FOCUS
 extern void zvp_pb_focus_note_open(const char *path);
 extern void zvp_pb_focus_note_open_ex(const char *path, int mode);
 extern void zvp_pb_focus_note_remove(const char *path);
+#endif
 extern void zvp_hal_fsys_io_lock(void);
 extern void zvp_hal_fsys_io_unlock(void);
 #if defined(ZVP_FEAT_DOUBLE_EXP) && ZVP_FEAT_DOUBLE_EXP
@@ -54,6 +60,7 @@ uint32_t zvp_sound_hook_take_resume_reasons(void)
     return (uint32_t)__atomic_exchange_n(&g_zvp_audio_resume_reasons, 0u, __ATOMIC_ACQ_REL);
 }
 
+#if !defined(ZVP_HOST_TEST) && !defined(_WIN32) && ZVP_FEAT_SOUND
 static bool path_has_substr(const char *s, const char *needle)
 {
     if (!s || !needle || !needle[0]) {
@@ -75,11 +82,12 @@ static bool is_sound_diag_path(const char *path)
 {
     return path_has_substr(path, "avsystemsound") || path_has_substr(path, "zvp_slot_");
 }
+#endif
 
 static void log_sound_fopen(const char *tag, const char *path, const char *actual,
                             const char *mode, void *fp)
 {
-#if !defined(ZVP_HOST_TEST) && !defined(_WIN32)
+#if !defined(ZVP_HOST_TEST) && !defined(_WIN32) && ZVP_FEAT_SOUND
     if (__atomic_load_n(&g_fopen_diag_count, __ATOMIC_RELAXED) >= 256u) {
         return;
     }
@@ -128,15 +136,22 @@ void *fopen(const char *path, const char *mode)
     if (zvp_runtime_is_bypassed()) {
         return fn ? fn(path, mode) : NULL;
     }
+#if ZVP_FEAT_SOUND
     bool remap = zvp_sound_has_active_remap();
     const char *actual = remap ? zvp_sound_remap_fopen_path(path) : path;
+#else
+    bool remap = false;
+    const char *actual = path;
+#endif
     void *fp = fn ? fn(actual, mode) : NULL;
     if (remap && path && actual != path && fp != NULL) {
         __atomic_store_n(&g_zvp_pending_adf_load, 1u, __ATOMIC_RELEASE);
     }
+#if ZVP_FEAT_PB_FOCUS
     if (fp) {
         zvp_pb_focus_note_open(path);
     }
+#endif
     log_sound_fopen("fopen", path, actual, mode, fp);
     return fp;
 }
@@ -148,15 +163,22 @@ void *fopen64(const char *path, const char *mode)
     if (zvp_runtime_is_bypassed()) {
         return fn ? fn(path, mode) : NULL;
     }
+#if ZVP_FEAT_SOUND
     bool remap = zvp_sound_has_active_remap();
     const char *actual = remap ? zvp_sound_remap_fopen_path(path) : path;
+#else
+    bool remap = false;
+    const char *actual = path;
+#endif
     void *fp = fn ? fn(actual, mode) : NULL;
     if (remap && path && actual != path && fp != NULL) {
         __atomic_store_n(&g_zvp_pending_adf_load, 1u, __ATOMIC_RELEASE);
     }
+#if ZVP_FEAT_PB_FOCUS
     if (fp) {
         zvp_pb_focus_note_open(path);
     }
+#endif
     log_sound_fopen("fopen64", path, actual, mode, fp);
     return fp;
 }
@@ -428,7 +450,9 @@ int Fsys_Open(const char *path, int *out_fh, int mode)
     }
     int rc = fn(path, out_fh, mode);
     if (rc == 0) {
+#if ZVP_FEAT_PB_FOCUS
         zvp_pb_focus_note_open_ex(path, mode);
+#endif
 #if defined(ZVP_FEAT_DOUBLE_EXP) && ZVP_FEAT_DOUBLE_EXP
         /* 仅零阻塞原子记录写模式打开的 DCIM 目录 JPG 路径，重活交给后台线程 */
         zvp_dexp_note_jpg_write(path, mode);
@@ -455,7 +479,9 @@ int Fsys_Remove(const char *path)
     if (zvp_runtime_is_bypassed()) {
         return fn(path);
     }
+#if ZVP_FEAT_PB_FOCUS
     zvp_pb_focus_note_remove(path);
+#endif
     zvp_hal_fsys_io_lock();
     int rc = fn(path);
     zvp_hal_fsys_io_unlock();

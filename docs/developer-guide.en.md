@@ -14,9 +14,9 @@
 
 ## 1. Prerequisites
 
-- **Direct Camera Loading (No Compiler Needed)**: Install [`uv`](https://docs.astral.sh/uv/) and clone with `--recursive` (or run `git submodule update --init third_party/camtool third_party/pmca`) to push either prebuilt binary:
-  - **English Lightweight Build**: [`prebuilt/libzve10plugin-en.so`](../prebuilt/libzve10plugin-en.so) (strips CJK glyph bitmaps, compact footprint)
-  - **Simplified Chinese Build (Default)**: [`prebuilt/libzve10plugin.so`](../prebuilt/libzve10plugin.so)
+- **Direct Camera Loading via Releases (No Compiler Needed)**: Install [`uv`](https://docs.astral.sh/uv/) and clone with `--recursive` (or run `git submodule update --init third_party/camtool third_party/pmca`), then download a prebuilt binary from **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (or build a customized 16-toggle bundle via **Actions -> Custom Plugin Build**):
+  - **Full Edition (`full`)**: `libzve10plugin-full-{zh,en,vi}.so` (all 16 feature modules enabled; `.zip` bundles contain `libzve10plugin.so`)
+  - **Lite Edition (`lite`)**: `libzve10plugin-lite-{zh,en,vi}.so` (core + LUT V2/V1 drawer + LCD calibration + native touch, `Fn` stock passthrough)
 - **Building from Source (Optional)**:
   - Host unit tests: Linux / WSL2 (`cmake`, `gcc`)
   - ARM cross-build: `arm-linux-gnueabi-gcc` / `arm-linux-gnueabi-g++`
@@ -35,7 +35,7 @@ cmake -S . -B build-host -DZVP_BUILD_HOST_TESTS=ON
 cmake --build build-host -j
 ctest --test-dir build-host --output-on-failure
 
-# 3. Cross-compile for ZV-E10 (ARMv7 soft-float)
+# 3. Cross-compile for ZV-E10 (ARMv7 soft-float; pass -DZVP_PROFILE=FULL|LITE|CUSTOM & -DZVP_FEAT_*=ON|OFF to customize)
 # English UI:
 cmake -S . -B build-arm-en -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_EN=ON
 cmake --build build-arm-en -j
@@ -44,7 +44,7 @@ cmake --build build-arm-en -j
 cmake -S . -B build-arm -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake
 cmake --build build-arm -j
 
-# Vietnamese UI (source-only build):
+# Vietnamese UI:
 cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
 cmake --build build-arm-vi -j
 ```
@@ -64,7 +64,7 @@ uv run --with pyelftools python tools/verify_elf_abi.py build-arm/libzve10plugin
 
 ## 3. Load onto Camera via USB
 
-The helper script supports `--lang en`, `--lang zh` (default), and `--lang vi`, preferring matching local `build-arm*` outputs and falling back to `prebuilt/libzve10plugin*.so`, using `third_party/camtool/cam.py` (overridable via `--cam-py` / `ZVP_CAM_PY`).
+The helper script supports `--so <path>` (recommended for binaries downloaded from GitHub Releases / Actions) as well as `--lang en`, `--lang zh` (default), and `--lang vi`, probing local `build-arm*` outputs and `build-release/` automatically via `third_party/camtool/cam.py` (overridable with `--cam-py` / `ZVP_CAM_PY`).
 
 > **Important**: Never run multiple `camtool` / USB commands concurrently. Always serialize stage, reboot, and log commands. On Windows, if `uv` fails with `os error 448` on a junction, point `$env:UV_PYTHON` to the concrete managed `cpython-3.12.x\python.exe`.
 
@@ -75,8 +75,10 @@ uv run python tools/probe_zve10_runtime.py --check
 # 2. Check current preload, warm.mode, and boot guard counters (read-only)
 uv run python tools/probe_zve10_runtime.py --preload-status
 
-# 3. Clean stale files/logs and stage plugin to /log/libzve10plugin.so (use --lang zh for Chinese UI)
-uv run python tools/probe_zve10_runtime.py --lang en --stage-tmp
+# 3. Clean stale files/logs and stage plugin to /log/libzve10plugin.so (pass --so for downloaded Release binaries)
+uv run python tools/probe_zve10_runtime.py --so build-release/libzve10plugin-full-en.so --stage-tmp
+# Or auto-detect local build-arm* / build-release/ outputs by language:
+# uv run python tools/probe_zve10_runtime.py --lang en --stage-tmp
 
 # 4. Enable preload (takes effect after reboot)
 uv run python tools/probe_zve10_runtime.py --enable-preload
@@ -125,7 +127,6 @@ ZVE10-Plugin/
 │   └── zve10_color_pipeline_map.md
 ├── include/                     # Core headers
 ├── liro/                        # Color pipeline in-memory hook assembly & linker scripts
-├── prebuilt/                    # Prebuilt camera binaries (libzve10plugin.so / libzve10plugin-en.so)
 ├── src/                         # Core logic, HAL (hal/), UI modules (ui/) & generated fonts
 ├── tests/                       # Host unit tests
 ├── third_party/                 # camtool / lvgl (v9.2.2) / pmca (Git Submodules)

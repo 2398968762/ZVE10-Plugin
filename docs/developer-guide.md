@@ -14,9 +14,9 @@
 
 ## 1. 环境准备
 
-- **仅直接推送预编译产物**：安装 [`uv`](https://docs.astral.sh/uv/)，并使用 `git clone --recursive`（或 `git submodule update --init third_party/camtool third_party/pmca`）获取内置调试与认证子模块，即可直接推送双语预编译包：
-  - **简体中文版（默认）**：[`prebuilt/libzve10plugin.so`](../prebuilt/libzve10plugin.so)
-  - **英文轻量版**：[`prebuilt/libzve10plugin-en.so`](../prebuilt/libzve10plugin-en.so)（裁剪中文字库，体积更小）
+- **直接下载官方预编译包推机（无需编译器）**：安装 [`uv`](https://docs.astral.sh/uv/)，并使用 `git clone --recursive`（或 `git submodule update --init third_party/camtool third_party/pmca`）获取内置调试与认证子模块；随后从 **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** 下载对应产物（或从 **Actions -> Custom Plugin Build** 网页勾选 16 项开关定制构建）：
+  - **完整版（`full`）**：`libzve10plugin-full-{zh,en,vi}.so`（全 16 项功能开启，`.zip` 包内文件名为 `libzve10plugin.so`）
+  - **精简版（`lite`）**：`libzve10plugin-lite-{zh,en,vi}.so`（核心底座 + LUT V2/V1 双包 + 屏幕校色 + 原厂菜单/Fn 触控，不接管 `Fn` 物理键）
 - **自行修改源码并编译**（可选）：
   - 主机单测：Linux / WSL2（`cmake`、`gcc`）
   - 交叉编译：`arm-linux-gnueabi-gcc` / `arm-linux-gnueabi-g++`
@@ -35,8 +35,8 @@ cmake -S . -B build-host -DZVP_BUILD_HOST_TESTS=ON
 cmake --build build-host -j
 ctest --test-dir build-host --output-on-failure
 
-# 3. 交叉编译适用于 ZV-E10 的 ARMv7 软浮点库
-# 中文版（默认）:
+# 3. 交叉编译适用于 ZV-E10 的 ARMv7 软浮点库（可用 -DZVP_PROFILE=FULL|LITE|CUSTOM 与 -DZVP_FEAT_*=ON|OFF 裁剪）
+# 中文完整版（默认）:
 cmake -S . -B build-arm -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake
 cmake --build build-arm -j
 
@@ -44,7 +44,7 @@ cmake --build build-arm -j
 cmake -S . -B build-arm-en -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_EN=ON
 cmake --build build-arm-en -j
 
-# 越南语版（仅源码构建）:
+# 越南语版:
 cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
 cmake --build build-arm-vi -j
 ```
@@ -62,7 +62,7 @@ uv run --with pyelftools python tools/verify_elf_abi.py build-arm-en/libzve10plu
 
 ## 3. 通过电脑 USB 连接相机部署与卸载
 
-部署脚本支持 `--lang zh`（中文默认）、`--lang en`（英文）与 `--lang vi`（本地越南语构建），自动优先选用本地 `build-arm*` 产物，缺失时回退对应的 `prebuilt/libzve10plugin*.so`，并自动调用 `third_party/camtool/cam.py`（可用 `--cam-py` / `ZVP_CAM_PY` 覆盖）。
+部署脚本支持 `--so <文件路径>`（推荐直接指定从 GitHub Releases / Actions 下载并校验通过的 `.so`），也支持 `--lang zh`（中文默认）、`--lang en`（英文）与 `--lang vi`（越南语），自动按顺序探测本地 `build-arm*` 与 `build-release/` 目录，并自动调用 `third_party/camtool/cam.py`（可用 `--cam-py` / `ZVP_CAM_PY` 覆盖）。
 
 > **重要**：严禁同时并发运行多个 `camtool` / USB 命令，推送、重启与拉取日志必须严格串行执行。若 Windows 下 `uv` 报 `os error 448`（装入点错误），先设置 `$env:UV_PYTHON` 指向实际小版本 `cpython-3.12.x\python.exe`。
 
@@ -73,8 +73,10 @@ uv run python tools/probe_zve10_runtime.py --check
 # 2. 查看当前 preload、warm.mode 与开机看门狗状态（只读）
 uv run python tools/probe_zve10_runtime.py --preload-status
 
-# 3. 清理机端旧文件与日志，并上传插件到 /log/libzve10plugin.so（英文版加 --lang en）
-uv run python tools/probe_zve10_runtime.py --lang zh --stage-tmp
+# 3. 清理机端旧文件与日志，并上传插件到 /log/libzve10plugin.so（下载的 Release 包请用 --so 指定路径）
+uv run python tools/probe_zve10_runtime.py --so build-release/libzve10plugin-full-zh.so --stage-tmp
+# 若本地已交叉编译 build-arm*，可直接按语言自动查找：
+# uv run python tools/probe_zve10_runtime.py --lang zh --stage-tmp
 
 # 4. 启用原生 preload 引导（重启相机后生效）
 uv run python tools/probe_zve10_runtime.py --enable-preload
@@ -123,7 +125,6 @@ ZVE10-Plugin/
 │   └── zve10_color_pipeline_map.md
 ├── include/                     # 核心头文件
 ├── liro/                        # 色彩管线纯内存钩子工程与链接脚本
-├── prebuilt/                    # 预编译相机端共享库 (libzve10plugin.so / libzve10plugin-en.so)
 ├── src/                         # 核心逻辑、HAL (hal/)、界面模块 (ui/) 与生成字库
 ├── tests/                       # 宿主单元测试
 ├── third_party/                 # camtool / lvgl (v9.2.2) / pmca (Git Submodules)

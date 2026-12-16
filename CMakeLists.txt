@@ -10,11 +10,37 @@ option(ZVP_BUILD_MODE_DIAL_DEMO "Build the LVGL host mode dial demonstration" OF
 option(ZVP_LANG_EN "构建英文版 UI 插件" OFF)
 option(ZVP_LANG_VI "Build the Vietnamese UI" OFF)
 option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD 钩子" OFF)
-option(ZVP_FEAT_FOCUS_BRACKET "启用对焦包围模块" ON)
-option(ZVP_FEAT_FILM_BRACKET "启用胶片模拟包围模块" ON)
+
+# 构建预设：
+#   FULL   - 完整版（默认，全部功能开启；单独传入 -DZVP_FEAT_XXX=OFF 仍生效）
+#   LITE   - 精简版（仅保留必选底座 + 滤镜(V2+V1双包/左滑抽屉/不碰Fn) + 屏幕校色 + 原厂菜单/Fn全触控）
+#   CUSTOM - 自定义裁剪（按各项 ZVP_FEAT_* 布尔选项自由组合，自动校验模块依赖）
+set(ZVP_PROFILE "FULL" CACHE STRING "构建预设: FULL / LITE / CUSTOM")
+set_property(CACHE ZVP_PROFILE PROPERTY STRINGS FULL LITE CUSTOM)
+string(TOUPPER "${ZVP_PROFILE}" ZVP_PROFILE_UPPER)
+if(NOT ZVP_PROFILE_UPPER STREQUAL "FULL" AND
+   NOT ZVP_PROFILE_UPPER STREQUAL "LITE" AND
+   NOT ZVP_PROFILE_UPPER STREQUAL "CUSTOM")
+    message(FATAL_ERROR "无效的 ZVP_PROFILE='${ZVP_PROFILE}'，可选值: FULL / LITE / CUSTOM")
+endif()
+
+option(ZVP_FEAT_LUT "启用色彩滤镜引擎与左滑滤镜抽屉 (含 V2 56 款内置滤镜)" ON)
+option(ZVP_FEAT_LUT_LEGACY_V1 "内置 V1 旧版 56 款滤镜包 (依赖 ZVP_FEAT_LUT，约占 146 KB)" ON)
+option(ZVP_FEAT_COLOR_CAL "启用屏幕校色工作台与监看还原" ON)
+option(ZVP_FEAT_NATIVE_TOUCH "启用原厂菜单与 Fn 面板全触控" ON)
+option(ZVP_FEAT_PALETTE "启用二维调色盘浮窗与 Fn 长按呼出 (依赖 ZVP_FEAT_LUT)" ON)
+option(ZVP_FEAT_ASPECT "启用纵横比遮罩工作台" ON)
+option(ZVP_FEAT_PB_FOCUS "启用回放对焦框叠加 (依赖 ZVP_FEAT_NATIVE_TOUCH)" ON)
+option(ZVP_FEAT_HIRES "启用视频采样与码率增强 (4.9K 超采 / 全幅合并 1080p)" ON)
 option(ZVP_FEAT_SAFETY_SHUTTER "启用自定义安全快门模块" ON)
+option(ZVP_FEAT_FOCUS_BRACKET "启用对焦包围模块" ON)
+option(ZVP_FEAT_FILM_BRACKET "启用胶片模拟包围模块 (依赖 ZVP_FEAT_LUT)" ON)
 option(ZVP_FEAT_DOUBLE_EXP "启用双重曝光模块" ON)
 option(ZVP_FEAT_POSE_GUIDE "启用人像姿势线稿引导模块" ON)
+option(ZVP_FEAT_SOUND "启用自定义快门音与左上角迷你浮窗" ON)
+option(ZVP_FEAT_ZOOM_LEVER "启用变焦拨杆 W/T 重映射与虚拟模式拨盘" ON)
+option(ZVP_FEAT_WIFI5G "启用中国区 5GHz Wi-Fi 解锁模块" ON)
+
 if(ZVP_LANG_EN AND ZVP_LANG_VI)
     message(FATAL_ERROR "Select only one UI language")
 endif()
@@ -22,39 +48,84 @@ if(ZVP_BUILD_MODE_DIAL_DEMO AND NOT ZVP_BUILD_HOST_TESTS)
     message(FATAL_ERROR "The mode dial demonstration requires ZVP_BUILD_HOST_TESTS")
 endif()
 
+set(ZVP_ALL_FEATURES
+    LUT
+    LUT_LEGACY_V1
+    COLOR_CAL
+    NATIVE_TOUCH
+    PALETTE
+    ASPECT
+    PB_FOCUS
+    HIRES
+    SAFETY_SHUTTER
+    FOCUS_BRACKET
+    FILM_BRACKET
+    DOUBLE_EXP
+    POSE_GUIDE
+    SOUND
+    ZOOM_LEVER
+    WIFI5G
+)
+
+if(ZVP_PROFILE_UPPER STREQUAL "LITE")
+    # 精简版锁定规格：底座 + 滤镜(V2+V1双包、仅左滑抽屉、不碰 Fn 物理键) + 屏幕校色 + 原厂菜单/Fn触控
+    foreach(_f IN LISTS ZVP_ALL_FEATURES)
+        set(ZVP_EFF_FEAT_${_f} OFF)
+    endforeach()
+    set(ZVP_EFF_FEAT_LUT ON)
+    set(ZVP_EFF_FEAT_LUT_LEGACY_V1 ON)
+    set(ZVP_EFF_FEAT_COLOR_CAL ON)
+    set(ZVP_EFF_FEAT_NATIVE_TOUCH ON)
+else()
+    foreach(_f IN LISTS ZVP_ALL_FEATURES)
+        if(ZVP_FEAT_${_f})
+            set(ZVP_EFF_FEAT_${_f} ON)
+        else()
+            set(ZVP_EFF_FEAT_${_f} OFF)
+        endif()
+    endforeach()
+endif()
+
+# 自动模块依赖收敛（防止无效组合导致编译/链接失败）
+if(NOT ZVP_EFF_FEAT_LUT)
+    if(ZVP_EFF_FEAT_LUT_LEGACY_V1)
+        message(STATUS "[ZVP] ZVP_FEAT_LUT=OFF -> 自动关闭 ZVP_FEAT_LUT_LEGACY_V1")
+        set(ZVP_EFF_FEAT_LUT_LEGACY_V1 OFF)
+    endif()
+    if(ZVP_EFF_FEAT_PALETTE)
+        message(STATUS "[ZVP] ZVP_FEAT_LUT=OFF -> 自动关闭 ZVP_FEAT_PALETTE")
+        set(ZVP_EFF_FEAT_PALETTE OFF)
+    endif()
+    if(ZVP_EFF_FEAT_FILM_BRACKET)
+        message(STATUS "[ZVP] ZVP_FEAT_LUT=OFF -> 自动关闭 ZVP_FEAT_FILM_BRACKET")
+        set(ZVP_EFF_FEAT_FILM_BRACKET OFF)
+    endif()
+endif()
+if(NOT ZVP_EFF_FEAT_NATIVE_TOUCH AND ZVP_EFF_FEAT_PB_FOCUS)
+    message(STATUS "[ZVP] ZVP_FEAT_NATIVE_TOUCH=OFF -> 自动关闭 ZVP_FEAT_PB_FOCUS")
+    set(ZVP_EFF_FEAT_PB_FOCUS OFF)
+endif()
+
 set(ZVP_FEAT_DEFS "")
-if(ZVP_FEAT_FOCUS_BRACKET)
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_FOCUS_BRACKET=1)
-else()
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_FOCUS_BRACKET=0)
-endif()
-if(ZVP_FEAT_FILM_BRACKET)
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_FILM_BRACKET=1)
-else()
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_FILM_BRACKET=0)
-endif()
-if(ZVP_FEAT_SAFETY_SHUTTER)
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_SAFETY_SHUTTER=1)
-else()
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_SAFETY_SHUTTER=0)
-endif()
-if(ZVP_FEAT_DOUBLE_EXP)
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_DOUBLE_EXP=1)
-else()
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_DOUBLE_EXP=0)
-endif()
-if(ZVP_FEAT_POSE_GUIDE)
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_POSE_GUIDE=1)
-else()
-    list(APPEND ZVP_FEAT_DEFS ZVP_FEAT_POSE_GUIDE=0)
-endif()
+set(ZVP_ENABLED_FEAT_LIST "")
+set(ZVP_DISABLED_FEAT_LIST "")
+foreach(_f IN LISTS ZVP_ALL_FEATURES)
+    if(ZVP_EFF_FEAT_${_f})
+        list(APPEND ZVP_FEAT_DEFS "ZVP_FEAT_${_f}=1")
+        list(APPEND ZVP_ENABLED_FEAT_LIST "${_f}")
+    else()
+        list(APPEND ZVP_FEAT_DEFS "ZVP_FEAT_${_f}=0")
+        list(APPEND ZVP_DISABLED_FEAT_LIST "${_f}")
+    endif()
+endforeach()
+message(STATUS "[ZVP] Profile=${ZVP_PROFILE_UPPER} Enabled=[${ZVP_ENABLED_FEAT_LIST}] Disabled=[${ZVP_DISABLED_FEAT_LIST}]")
 
 # 复用 third_party/lvgl/src/libs/tjpgd（ChaN TJpgDec）：
 # 源码不修改子模块，在构建目录生成一份启用 1/1..1/8 原生缩放的配置副本。
 set(ZVP_TJPGD_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lvgl/src/libs/tjpgd")
 set(ZVP_TJPGD_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/zvp_tjpgd")
 set(ZVP_TJPGD_SOURCES "")
-if(ZVP_FEAT_DOUBLE_EXP OR ZVP_FEAT_POSE_GUIDE)
+if(ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_POSE_GUIDE)
     file(MAKE_DIRECTORY "${ZVP_TJPGD_GEN_DIR}")
     configure_file("${ZVP_TJPGD_SRC_DIR}/tjpgd.c" "${ZVP_TJPGD_GEN_DIR}/tjpgd.c" COPYONLY)
     file(READ "${ZVP_TJPGD_SRC_DIR}/tjpgd.h" ZVP_TJPGD_H_RAW)
@@ -71,7 +142,7 @@ endif()
 set(ZVP_LODEPNG_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lvgl/src/libs/lodepng")
 set(ZVP_LODEPNG_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/zvp_lodepng")
 set(ZVP_LODEPNG_SOURCES "")
-if(ZVP_FEAT_POSE_GUIDE)
+if(ZVP_EFF_FEAT_POSE_GUIDE)
     file(MAKE_DIRECTORY "${ZVP_LODEPNG_GEN_DIR}")
     file(WRITE "${ZVP_LODEPNG_GEN_DIR}/zvp_lodepng_shim.h"
 "#ifndef ZVP_LODEPNG_SHIM_H
@@ -142,32 +213,49 @@ endif()
 # 与宿主单元测试共享的纯 C 逻辑源文件（无相机平台强耦合）
 set(ZVP_LOGIC_SOURCES
     src/zvp_gate.c
-    src/zvp_wifi5g.c
     src/zvp_recovery.c
     src/zvp_input_hook.c
-    src/zvp_sound.c
-    src/zvp_aspect.c
-    src/zvp_hires.c
-    src/zvp_opengate.c
-    src/zvp_lut.c
-    src/zvp_color_cal.c
-    src/zvp_palette.c
-    src/zvp_menu_touch.c
-    src/zvp_pb_focus.c
 )
-if(ZVP_FEAT_SAFETY_SHUTTER)
+if(ZVP_EFF_FEAT_WIFI5G)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_wifi5g.c)
+endif()
+if(ZVP_EFF_FEAT_SOUND)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_sound.c)
+endif()
+if(ZVP_EFF_FEAT_ASPECT)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_aspect.c)
+endif()
+if(ZVP_EFF_FEAT_HIRES)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_hires.c src/zvp_opengate.c)
+endif()
+if(ZVP_EFF_FEAT_LUT)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_lut.c)
+endif()
+if(ZVP_EFF_FEAT_COLOR_CAL)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_color_cal.c)
+endif()
+if(ZVP_EFF_FEAT_PALETTE)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_palette.c)
+endif()
+if(ZVP_EFF_FEAT_NATIVE_TOUCH)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_menu_touch.c)
+endif()
+if(ZVP_EFF_FEAT_PB_FOCUS)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_pb_focus.c)
+endif()
+if(ZVP_EFF_FEAT_SAFETY_SHUTTER)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_safety_shutter.c)
 endif()
-if(ZVP_FEAT_FOCUS_BRACKET)
+if(ZVP_EFF_FEAT_FOCUS_BRACKET)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_focus_bracket.c)
 endif()
-if(ZVP_FEAT_FILM_BRACKET)
+if(ZVP_EFF_FEAT_FILM_BRACKET)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_film_bracket.c)
 endif()
-if(ZVP_FEAT_DOUBLE_EXP)
+if(ZVP_EFF_FEAT_DOUBLE_EXP)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_double_exp.c)
 endif()
-if(ZVP_FEAT_POSE_GUIDE)
+if(ZVP_EFF_FEAT_POSE_GUIDE)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_pose.c)
 endif()
 if(ZVP_TJPGD_SOURCES)
@@ -257,30 +345,67 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/zvp_font_${ZVP_FONT_LANG}18.c
     )
 
+    set(ZVP_ASM_FEATURE_SOURCES "")
+    if(ZVP_EFF_FEAT_NATIVE_TOUCH)
+        list(APPEND ZVP_ASM_FEATURE_SOURCES src/zvp_mtf_trampoline.S)
+    endif()
+    if(ZVP_EFF_FEAT_HIRES)
+        list(APPEND ZVP_ASM_FEATURE_SOURCES src/zvp_hires_trampoline.S)
+    endif()
+    if(ZVP_EFF_FEAT_PB_FOCUS)
+        list(APPEND ZVP_ASM_FEATURE_SOURCES src/zvp_e49750_trampoline.S)
+    endif()
+
+    set(ZVP_DIAL_FEATURE_SOURCES "")
+    if(ZVP_EFF_FEAT_ZOOM_LEVER)
+        list(APPEND ZVP_DIAL_FEATURE_SOURCES ${ZVP_MODE_DIAL_SOURCES} ${ZVP_MODE_DIAL_VIEW_SOURCES})
+    endif()
+
     set(ZVP_UI_FEATURE_SOURCES "")
-    if(ZVP_FEAT_SAFETY_SHUTTER)
+    if(ZVP_EFF_FEAT_LUT)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/overlay_lut_drawer.c)
+    endif()
+    if(ZVP_EFF_FEAT_COLOR_CAL OR ZVP_EFF_FEAT_ASPECT OR ZVP_EFF_FEAT_POSE_GUIDE OR ZVP_EFF_FEAT_PALETTE OR ZVP_EFF_FEAT_PB_FOCUS)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_color_cal.c)
+    endif()
+    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_hires.c)
+    endif()
+    if(ZVP_EFF_FEAT_FOCUS_BRACKET OR ZVP_EFF_FEAT_FILM_BRACKET OR ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_SOUND)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_sound.c)
+    endif()
+    if(ZVP_EFF_FEAT_ASPECT)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_aspect.c)
+    endif()
+    if(ZVP_EFF_FEAT_PALETTE)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/overlay_palette.c)
+    endif()
+    if(ZVP_EFF_FEAT_SOUND)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/overlay_mini_shutter.c)
+    endif()
+    if(ZVP_EFF_FEAT_PB_FOCUS)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/overlay_pb_focus.c)
+    endif()
+    if(ZVP_EFF_FEAT_SAFETY_SHUTTER)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_safety.c)
     endif()
-    if(ZVP_FEAT_FOCUS_BRACKET)
+    if(ZVP_EFF_FEAT_FOCUS_BRACKET)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_focus_bracket.c)
     endif()
-    if(ZVP_FEAT_FILM_BRACKET)
+    if(ZVP_EFF_FEAT_FILM_BRACKET)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_film_bracket.c)
     endif()
-    if(ZVP_FEAT_DOUBLE_EXP)
+    if(ZVP_EFF_FEAT_DOUBLE_EXP)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_double_exp.c)
     endif()
-    if(ZVP_FEAT_POSE_GUIDE)
+    if(ZVP_EFF_FEAT_POSE_GUIDE)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_pose.c)
     endif()
 
     add_library(zve10plugin SHARED
         ${ZVP_LOGIC_SOURCES}
-        ${ZVP_MODE_DIAL_SOURCES}
-        ${ZVP_MODE_DIAL_VIEW_SOURCES}
-        src/zvp_mtf_trampoline.S
-        src/zvp_hires_trampoline.S
-        src/zvp_e49750_trampoline.S
+        ${ZVP_DIAL_FEATURE_SOURCES}
+        ${ZVP_ASM_FEATURE_SOURCES}
         ${ZVP_FONT_SOURCES}
         src/hal/hal_log.c
         src/hal/hal_phys.c
@@ -291,17 +416,9 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/zvp_lvgl_port.c
         src/ui/zvp_ui_widgets.c
         src/ui/zvp_ui_shell.c
-        src/ui/overlay_lut_drawer.c
-        src/ui/page_color_cal.c
-        src/ui/page_hires.c
-        src/ui/page_sound.c
-        src/ui/page_aspect.c
         src/ui/page_zoom_lever.c
         ${ZVP_UI_FEATURE_SOURCES}
         src/ui/page_settings.c
-        src/ui/overlay_palette.c
-        src/ui/overlay_mini_shutter.c
-        src/ui/overlay_pb_focus.c
         src/zvp_fopen_hook.c
         src/zvp_capture_probe.c
         src/zvp_modules.c
@@ -365,27 +482,29 @@ endif()
 if(ZVP_BUILD_HOST_TESTS)
     enable_testing()
 
-    add_executable(test_zvp_mode_dial_driver
-        tests/test_zvp_mode_dial_driver.c
-        ${ZVP_MODE_DIAL_SOURCES}
-        src/zvp_input_hook.c
-    )
-    target_include_directories(test_zvp_mode_dial_driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_compile_definitions(test_zvp_mode_dial_driver PRIVATE ZVP_HOST_TEST=1)
-    target_compile_options(test_zvp_mode_dial_driver PRIVATE -Wall -Wextra -Werror)
-    target_link_libraries(test_zvp_mode_dial_driver PRIVATE m)
-    add_test(NAME zvp_mode_dial_driver_tests COMMAND test_zvp_mode_dial_driver)
+    if(ZVP_EFF_FEAT_ZOOM_LEVER)
+        add_executable(test_zvp_mode_dial_driver
+            tests/test_zvp_mode_dial_driver.c
+            ${ZVP_MODE_DIAL_SOURCES}
+            src/zvp_input_hook.c
+        )
+        target_include_directories(test_zvp_mode_dial_driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        target_compile_definitions(test_zvp_mode_dial_driver PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
+        target_compile_options(test_zvp_mode_dial_driver PRIVATE -Wall -Wextra -Werror)
+        target_link_libraries(test_zvp_mode_dial_driver PRIVATE m)
+        add_test(NAME zvp_mode_dial_driver_tests COMMAND test_zvp_mode_dial_driver)
 
-    add_executable(test_zvp_mode_dial
-        tests/test_zvp_mode_dial.c
-        ${ZVP_MODE_DIAL_SOURCES}
-        src/zvp_input_hook.c
-    )
-    target_include_directories(test_zvp_mode_dial PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_compile_definitions(test_zvp_mode_dial PRIVATE ZVP_HOST_TEST=1)
-    target_compile_options(test_zvp_mode_dial PRIVATE -Wall -Wextra -Werror)
-    target_link_libraries(test_zvp_mode_dial PRIVATE m)
-    add_test(NAME zvp_mode_dial_tests COMMAND test_zvp_mode_dial)
+        add_executable(test_zvp_mode_dial
+            tests/test_zvp_mode_dial.c
+            ${ZVP_MODE_DIAL_SOURCES}
+            src/zvp_input_hook.c
+        )
+        target_include_directories(test_zvp_mode_dial PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        target_compile_definitions(test_zvp_mode_dial PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
+        target_compile_options(test_zvp_mode_dial PRIVATE -Wall -Wextra -Werror)
+        target_link_libraries(test_zvp_mode_dial PRIVATE m)
+        add_test(NAME zvp_mode_dial_tests COMMAND test_zvp_mode_dial)
+    endif()
 
     if(ZVP_BUILD_MODE_DIAL_DEMO)
         add_executable(zvp_mode_dial_demo

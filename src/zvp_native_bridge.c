@@ -1,8 +1,10 @@
 #define _GNU_SOURCE
 #include "zvp_runtime.h"
 #include "hal/zvp_hal.h"
+#if ZVP_FEAT_LUT
 #include "zvp_color_blob.h"
 #include "zvp_zplook_builtins.h"
+#endif
 
 #include <errno.h>
 #include <fcntl.h>
@@ -37,6 +39,7 @@ int zvp_bridge_init_platform(zvp_wifi5g_platform_ops_t *out_wifi_ops,
 /* ============================================================================
  * 净室色彩引擎平台桥接 (viewUnified2 刷新 + YAP 颗粒 + dcv_psf 黑柔滤镜)
  * ========================================================================== */
+#if ZVP_FEAT_LUT
 
 static int lut_plat_refresh_preview(int8_t req_sharpness,
                                     int8_t *io_native_sharpness,
@@ -484,17 +487,21 @@ int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops)
     out_lut_ops->hook_blob_len       = ZVP_COLOR_BLOB_SIZE;
     out_lut_ops->default_bundle_data   = g_zvp_zplook_default_blob;
     out_lut_ops->default_bundle_len    = G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE;
+#if ZVP_FEAT_LUT_LEGACY_V1
     out_lut_ops->legacy_v1_bundle_data = g_zvp_zplook_legacy_v1_blob;
     out_lut_ops->legacy_v1_bundle_len  = G_ZVP_ZPLOOK_LEGACY_V1_BLOB_SIZE;
+#endif
     out_lut_ops->remove_file         = zvp_hal_remove_file;
     out_lut_ops->apply_yap_grain     = lut_plat_apply_yap_grain;
     out_lut_ops->apply_dcv_mode      = lut_plat_apply_dcv_mode;
     return 0;
 }
+#endif /* ZVP_FEAT_LUT */
 
 /* ============================================================================
  * 监视器亮度适配层 (viewUnified2.so Model 6 + CmnViewCacheMgrSetSave + Backup_sync_all)
  * ========================================================================== */
+#if ZVP_FEAT_COLOR_CAL
 
 static int cal_get_bright_level(uint8_t *out_level)
 {
@@ -606,7 +613,9 @@ int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops)
     out_ops->sync_hw_backup    = cal_sync_hw_backup;
     return 0;
 }
+#endif /* ZVP_FEAT_COLOR_CAL */
 
+#if ZVP_FEAT_NATIVE_TOUCH
 int zvp_bridge_init_menu_touch_ops(zvp_menu_touch_ops_t *out_ops)
 {
     if (!out_ops) {
@@ -619,7 +628,41 @@ int zvp_bridge_init_menu_touch_ops(zvp_menu_touch_ops_t *out_ops)
     out_ops->should_handle_fn = zvp_runtime_should_handle_native_touch;
     return 0;
 }
+#endif /* ZVP_FEAT_NATIVE_TOUCH */
 
+#if ZVP_FEAT_HIRES || ZVP_FEAT_ZOOM_LEVER
+static bool movie_read_u8(uint32_t bkid, bool non_mr_only, uint8_t *out_val)
+{
+    if (!out_val) return false;
+    uint32_t tmp = 0u;
+    int rc = non_mr_only ? zvp_hal_bkup_read((int)bkid, &tmp)
+                         : zvp_hal_mwrap_bk_read((int)bkid, &tmp);
+    *out_val = (uint8_t)(tmp & 0xFFu);
+    return rc == 0;
+}
+
+static int movie_write_entry(uint32_t bkid, uint16_t cache_item_id, uint8_t val, bool non_mr_only, bool is_mr)
+{
+    if (non_mr_only && is_mr) {
+        return 0;
+    }
+    uint32_t tmp = (uint32_t)val;
+    int rc = non_mr_only ? zvp_hal_bkup_write((int)bkid, &tmp)
+                         : zvp_hal_mwrap_bk_write((int)bkid, &tmp);
+    if (cache_item_id != 0u) {
+        zvp_hal_cache_update_i((int)cache_item_id, (int)val);
+    }
+    uint8_t rb = 0u;
+    if (!movie_read_u8(bkid, non_mr_only, &rb) || rb != val) {
+        zvp_logf("[movie_sync] verify fail bkid=0x%08x want=%u got=%u rc=%d",
+                 (unsigned)bkid, (unsigned)val, (unsigned)rb, rc);
+        return -EIO;
+    }
+    return 0;
+}
+#endif /* ZVP_FEAT_HIRES || ZVP_FEAT_ZOOM_LEVER */
+
+#if ZVP_FEAT_HIRES
 int zvp_bridge_init_hires_ops(zvp_hires_platform_ops_t *out_ops)
 {
     if (!out_ops) {
@@ -688,36 +731,6 @@ static const zvp_movie_bk_desc_t k_movie_bk_desc[] = {
 static bool    s_movie_orig_captured = false;
 static uint8_t s_movie_orig_vals[ZVP_MOVIE_SNAP_CNT];
 static bool    s_movie_orig_valid[ZVP_MOVIE_SNAP_CNT];
-
-static bool movie_read_u8(uint32_t bkid, bool non_mr_only, uint8_t *out_val)
-{
-    if (!out_val) return false;
-    uint32_t tmp = 0u;
-    int rc = non_mr_only ? zvp_hal_bkup_read((int)bkid, &tmp)
-                         : zvp_hal_mwrap_bk_read((int)bkid, &tmp);
-    *out_val = (uint8_t)(tmp & 0xFFu);
-    return rc == 0;
-}
-
-static int movie_write_entry(uint32_t bkid, uint16_t cache_item_id, uint8_t val, bool non_mr_only, bool is_mr)
-{
-    if (non_mr_only && is_mr) {
-        return 0;
-    }
-    uint32_t tmp = (uint32_t)val;
-    int rc = non_mr_only ? zvp_hal_bkup_write((int)bkid, &tmp)
-                         : zvp_hal_mwrap_bk_write((int)bkid, &tmp);
-    if (cache_item_id != 0u) {
-        zvp_hal_cache_update_i((int)cache_item_id, (int)val);
-    }
-    uint8_t rb = 0u;
-    if (!movie_read_u8(bkid, non_mr_only, &rb) || rb != val) {
-        zvp_logf("[movie_sync] verify fail bkid=0x%08x want=%u got=%u rc=%d",
-                 (unsigned)bkid, (unsigned)val, (unsigned)rb, rc);
-        return -EIO;
-    }
-    return 0;
-}
 
 static void movie_capture_orig_snapshot(void)
 {
@@ -887,6 +900,7 @@ int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops)
     out_ops->phys_write = zvp_hal_phys_write;
     return 0;
 }
+#endif /* ZVP_FEAT_HIRES */
 
 /* ============================================================================
  * 安全快门焦距探测与对焦包围原生桥接
@@ -1519,6 +1533,7 @@ int zvp_bridge_init_pose_ops(zvp_pose_platform_ops_t *out_ops)
 }
 #endif /* ZVP_FEAT_POSE_GUIDE */
 
+#if ZVP_FEAT_ZOOM_LEVER
 /* ============================================================================
  * 虚拟模式拨盘：直接复用原厂曝光模式读写（不驱动原厂选择器界面、不写 Backup）
  * viewUnified2.so (FW 2.03):
@@ -1925,3 +1940,4 @@ void zvp_bridge_read_shoot_state(zvp_shoot_state_t *out)
         s_expmode.wrap_dtor(util_buf);
     }
 }
+#endif /* ZVP_FEAT_ZOOM_LEVER */

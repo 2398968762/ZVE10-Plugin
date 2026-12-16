@@ -1,5 +1,6 @@
 #include "zvp_runtime.h"
 
+#if ZVP_FEAT_ZOOM_LEVER
 static void record_dial_frame(zvp_runtime_t *rt)
 {
     uint64_t now = zvp_monotonic_ms();
@@ -23,6 +24,7 @@ static void record_dial_frame(zvp_runtime_t *rt)
         stats->frames++;
     }
 }
+#endif
 
 static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
@@ -32,8 +34,10 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
         int32_t w = area->x2 - area->x1 + 1;
         int32_t h = area->y2 - area->y1 + 1;
         bool rot180 = zvp_input_is_ui_rotated_180(&rt->input);
+#if ZVP_FEAT_PALETTE
         bool pal_drag = rt->palette.dragging;
         uint64_t t0 = pal_drag ? zvp_monotonic_ms() : 0u;
+#endif
         (void)zvp_bridge_begin_flush(&rt->bridge);
         zvp_bridge_blit_argb8888(&rt->bridge,
                                  area->x1, area->y1,
@@ -44,23 +48,33 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
         if (is_last) {
             zvp_bridge_end_flush(&rt->bridge);
         }
+#if ZVP_FEAT_PALETTE
         if (pal_drag) {
             uint32_t bms = (uint32_t)(zvp_monotonic_ms() - t0);
             uint32_t px = (uint32_t)(w * h);
             if (bms > rt->ui.pal_drag_max_blit_ms) rt->ui.pal_drag_max_blit_ms = bms;
             if (px  > rt->ui.pal_drag_max_blit_px) rt->ui.pal_drag_max_blit_px = px;
         }
+#else
+        (void)h;
+#endif
         if (is_last) {
+#if ZVP_FEAT_PALETTE
             uint64_t s0 = pal_drag ? zvp_monotonic_ms() : 0u;
+#endif
+#if ZVP_FEAT_ZOOM_LEVER
             if (rt->input.mode_dial_visible && rt->ui.mode_dial_view_ready &&
                 rt->mode_dial.dial.moving) {
                 record_dial_frame(rt);
             }
+#endif
             zvp_bridge_commit_sprite(&rt->bridge);
+#if ZVP_FEAT_PALETTE
             if (pal_drag) {
                 uint32_t sms = (uint32_t)(zvp_monotonic_ms() - s0);
                 if (sms > rt->ui.pal_drag_max_spr_ms) rt->ui.pal_drag_max_spr_ms = sms;
             }
+#endif
         }
     } else if (is_last && rt) {
         zvp_bridge_end_flush(&rt->bridge);

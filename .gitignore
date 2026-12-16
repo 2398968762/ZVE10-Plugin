@@ -5,6 +5,7 @@ build-host-wsl/
 build-arm/
 build-arm-en/
 build-arm-vi/
+build-release/
 build-tmp-*/
 build-looks/
 captures/

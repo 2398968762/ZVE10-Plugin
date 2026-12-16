@@ -31,7 +31,9 @@ int      zvp_hal_write_sd_file(const char *dir, const char *path, const void *bu
 int      zvp_hal_read_sd_range(const char *path, size_t offset, void *buf, size_t len, size_t *out_len);
 void     zvp_hal_fsys_io_lock(void);
 void     zvp_hal_fsys_io_unlock(void);
+#if ZVP_FEAT_LUT
 int      zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
+#endif
 #if ZVP_FEAT_POSE_GUIDE
 int      zvp_hal_scan_sd_poses(zvp_pose_sd_item_t *out_items, uint32_t max_items, uint32_t *out_count);
 #endif

@@ -30,19 +30,33 @@ import tempfile
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(TOOLS_DIR, ".."))
+REPO_URL = "https://github.com/nolan2628/ZVE10-Plugin"
+RELEASES_URL = f"{REPO_URL}/releases"
 BUILD_SO = os.path.join(REPO_ROOT, "build-arm", "libzve10plugin.so")
-PREBUILT_SO = os.path.join(REPO_ROOT, "prebuilt", "libzve10plugin.so")
 BUILD_SO_EN = os.path.join(REPO_ROOT, "build-arm-en", "libzve10plugin.so")
-PREBUILT_SO_EN = os.path.join(REPO_ROOT, "prebuilt", "libzve10plugin-en.so")
-DEFAULT_SO = BUILD_SO if os.path.isfile(BUILD_SO) else PREBUILT_SO
+BUILD_SO_VI = os.path.join(REPO_ROOT, "build-arm-vi", "libzve10plugin.so")
+RELEASE_CACHE_DIR = os.path.join(REPO_ROOT, "build-release")
+DEFAULT_SO = BUILD_SO
 
 
 def resolve_default_so(lang: str = "zh") -> str:
     if lang == "vi":
-        return os.path.join(REPO_ROOT, "build-arm-vi", "libzve10plugin.so")
-    if lang == "en":
-        return BUILD_SO_EN if os.path.isfile(BUILD_SO_EN) else PREBUILT_SO_EN
-    return BUILD_SO if os.path.isfile(BUILD_SO) else PREBUILT_SO
+        local_build = BUILD_SO_VI
+    elif lang == "en":
+        local_build = BUILD_SO_EN
+    else:
+        local_build = BUILD_SO
+    if os.path.isfile(local_build):
+        return local_build
+
+    for profile in ("full", "lite"):
+        cand = os.path.join(RELEASE_CACHE_DIR, f"libzve10plugin-{profile}-{lang}.so")
+        if os.path.isfile(cand):
+            return cand
+    fallback_cache = os.path.join(RELEASE_CACHE_DIR, "libzve10plugin.so")
+    if os.path.isfile(fallback_cache):
+        return fallback_cache
+    return local_build
 BACKUP_KEMCO_DIR = os.path.join(REPO_ROOT, "backups", "kemco")
 
 REMOTE_TMP_SO = "/log/libzve10plugin.so"
@@ -658,6 +672,12 @@ def cmd_clean() -> int:
 def cmd_stage_tmp(so_path: str) -> int:
     if not os.path.exists(so_path):
         print(f"错误: 找不到目标共享库 {so_path}")
+        print(
+            "仓库不再随源码内置 prebuilt/；请先从 GitHub Releases 下载对应版本的 "
+            "libzve10plugin-{full,lite}-{zh,en,vi}.so（或放入 build-release/），\n"
+            f"地址: {RELEASES_URL}\n"
+            "然后通过 --so <路径> 指定上传（或先在 WSL2/Linux 本地交叉编译 build-arm*）。"
+        )
         return 1
     abi_rc = run_verify_abi(so_path)
     if abi_rc != 0:
@@ -842,8 +862,8 @@ def cmd_reboot(wait_sec: int = 30) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="ZV-E10 真机运行时探测与安装工具 (2.02 / 2.03)")
     parser.add_argument("--lang", choices=["zh", "en", "vi"], default="zh",
-                        help="选择默认 UI 语言版本 (zh=中文默认, en=英文轻量版, vi=越南语本地构建；未显式传 --so 时生效)")
-    parser.add_argument("--so", default=None, help="显式指定 .so 路径 (默认按 --lang 自动选择 build-arm* 或 prebuilt)")
+                        help="选择默认 UI 语言版本 (zh=中文, en=英文, vi=越南语；未传 --so 时按顺序查找 build-arm* 与 build-release/)")
+    parser.add_argument("--so", default=None, help="显式指定 .so 路径（例如从 GitHub Releases 下载的 libzve10plugin-{full,lite}-{zh,en,vi}.so）")
     parser.add_argument("--cam-py", default=None, help="显式指定 camtool cam.py 路径 (默认自动查找)")
     parser.add_argument("--check", action="store_true", help="检查 USB 通道、warm.mode 与固件校验字节")
     parser.add_argument("--preload-status", action="store_true", help="查看 dmode/preload/kemco/boot_guard 状态")

@@ -3,10 +3,16 @@
 
 #include "zvp_core.h"
 #include "zvp_abi.h"
+#if ZVP_FEAT_SOUND
 #include "zvp_sound.h"
+#endif
+#if ZVP_FEAT_ASPECT
 #include "zvp_aspect.h"
+#endif
+#if ZVP_FEAT_HIRES
 #include "zvp_hires.h"
 #include "zvp_opengate.h"
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
 #include "zvp_safety_shutter.h"
 #endif
@@ -22,12 +28,22 @@
 #if ZVP_FEAT_POSE_GUIDE
 #include "zvp_pose.h"
 #endif
+#if ZVP_FEAT_LUT
 #include "zvp_lut.h"
+#endif
+#if ZVP_FEAT_COLOR_CAL
 #include "zvp_color_cal.h"
+#endif
+#if ZVP_FEAT_PALETTE
 #include "zvp_palette.h"
+#endif
+#if ZVP_FEAT_NATIVE_TOUCH
 #include "zvp_menu_touch.h"
+#endif
+#if ZVP_FEAT_ZOOM_LEVER
 #include "zvp_mode_dial_driver.h"
 #include "zvp_mode_dial_view.h"
+#endif
 #include "lvgl.h"
 
 #ifdef __cplusplus
@@ -71,10 +87,12 @@ typedef struct zvp_native_bridge {
 
 int zvp_bridge_init_platform(zvp_wifi5g_platform_ops_t *out_wifi_ops,
                              zvp_gate_ops_t *out_gate_ops);
+#if ZVP_FEAT_HIRES
 int zvp_bridge_init_hires_ops(zvp_hires_platform_ops_t *out_ops);
 int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec);
 int zvp_bridge_restore_movie_rec_snapshot(void);
 int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops);
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
 int zvp_bridge_init_safety_ops(zvp_safety_platform_ops_t *out_ops);
 #endif
@@ -90,9 +108,15 @@ int zvp_bridge_init_dexp_ops(zvp_dexp_platform_ops_t *out_ops);
 #if ZVP_FEAT_POSE_GUIDE
 int zvp_bridge_init_pose_ops(zvp_pose_platform_ops_t *out_ops);
 #endif
+#if ZVP_FEAT_LUT
 int zvp_bridge_init_lut_ops(zvp_lut_platform_ops_t *out_lut_ops);
+#endif
+#if ZVP_FEAT_COLOR_CAL
 int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops);
+#endif
+#if ZVP_FEAT_NATIVE_TOUCH
 int zvp_bridge_init_menu_touch_ops(zvp_menu_touch_ops_t *out_ops);
+#endif
 int zvp_bridge_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_len);
 
 /* 虚拟模式拨盘：原厂曝光模式 getter/setter 与拍摄待机状态（仅 UI 主线程调用）。
@@ -256,10 +280,13 @@ typedef struct zvp_ui {
     lv_obj_t *m1_body;
     lv_obj_t *pages[ZVP_PAGE_COUNT];
 
+#if ZVP_FEAT_ZOOM_LEVER
     /* 虚拟模式拨盘浮层（首次显示时惰性创建，位于其它悬浮窗之上；设置项状态由操控页自身持有） */
     zvp_mode_dial_view_t mode_dial_view;
     bool      mode_dial_view_ready;
+#endif
 
+#if ZVP_FEAT_PALETTE
     /* 调色盘拖拽性能统计（entry / lvgl_port 共享只写计数） */
     uint64_t  pal_drag_start_ms;
     uint32_t  pal_drag_tp_cnt;
@@ -270,17 +297,22 @@ typedef struct zvp_ui {
     uint32_t  pal_drag_max_blit_ms;
     uint32_t  pal_drag_max_spr_ms;
     uint32_t  pal_drag_max_blit_px;
+#endif
 } zvp_ui_t;
 
 void zvp_ui_build(zvp_ui_t *ui);
 void zvp_ui_refresh(zvp_ui_t *ui);
 void zvp_ui_switch_page(zvp_ui_t *ui, zvp_ui_page_t page);
 void zvp_ui_set_visible(zvp_ui_t *ui, bool visible);
+#if ZVP_FEAT_PALETTE
 void zvp_ui_toggle_palette(zvp_ui_t *ui, const char *src);
+#endif
 void zvp_ui_sync_overlay(zvp_ui_t *ui);
+#if ZVP_FEAT_ZOOM_LEVER
 /* 每帧推进虚拟模式拨盘旋转动画（仅在拨盘可见且状态变化时调用） */
 void zvp_ui_sync_mode_dial(zvp_ui_t *ui, uint64_t now_ms);
 void zvp_ui_prepare_mode_dial(zvp_ui_t *ui);
+#endif
 bool zvp_ui_handle_nav_key(zvp_ui_t *ui, uint32_t act_mask);
 void zvp_ui_reset_state(zvp_ui_t *ui);
 
@@ -307,6 +339,7 @@ typedef struct zvp_keylog_sample {
     bool consumed;
 } zvp_keylog_sample_t;
 
+#if ZVP_FEAT_ZOOM_LEVER
 /* 虚拟模式拨盘单次按住/滑动的帧时序统计（UI 主线程读写） */
 typedef struct {
     uint64_t start_ms;
@@ -322,6 +355,7 @@ typedef struct {
     uint32_t frames;
     int32_t last_angle_mdeg;
 } zvp_dial_frame_stats_t;
+#endif
 
 typedef struct zvp_edge_diag_sample {
     int16_t raw_x;
@@ -350,7 +384,9 @@ typedef struct zvp_runtime {
     uint64_t last_anim_ms;
     long ui_tid;
     zvp_gate_status_t gate_status;
+#if ZVP_FEAT_ZOOM_LEVER
     zvp_dial_frame_stats_t dial_frames;
+#endif
 
     /* 输入线程 -> UI 主线程单生产者单消费者无锁队列 */
     volatile uint32_t act_queue[ZVP_ACT_QUEUE_SIZE];
@@ -382,10 +418,17 @@ typedef struct zvp_runtime {
 
     zvp_wifi5g_ctx_t wifi;
     zvp_recovery_ctx_t rec;
+#if ZVP_FEAT_SOUND
     zvp_sound_mgr_t sound;
+#endif
+#if ZVP_FEAT_ASPECT
     zvp_aspect_ctx_t aspect;
+#endif
+#if ZVP_FEAT_HIRES
     zvp_hires_ctx_t hires;
     zvp_opengate_ctx_t opengate;
+    int32_t movie_sync_rc;
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     zvp_safety_shutter_ctx_t safety;
     uint64_t last_safety_poll_ms;
@@ -405,24 +448,31 @@ typedef struct zvp_runtime {
 #if ZVP_FEAT_POSE_GUIDE
     zvp_pose_ctx_t pose;
 #endif
-    int32_t movie_sync_rc;
+#if ZVP_FEAT_LUT
     zvp_lut_ctx_t lut;
-    zvp_color_cal_ctx_t color_cal;
-    zvp_palette_ctx_t palette;
-    uint32_t pal_last_base_sel;
-    uint64_t pal_prefs_dirty_ms;
     uint32_t lut_last_nonzero_sel;
     uint64_t lut_cfg_dirty_ms;
     bool     lut_resume_pending;
     uint8_t  lut_resume_retry_left;
     uint64_t last_lut_probe_ms;
     uint64_t last_lut_restore_ms;
+#endif
+#if ZVP_FEAT_COLOR_CAL
+    zvp_color_cal_ctx_t color_cal;
+#endif
+#if ZVP_FEAT_PALETTE
+    zvp_palette_ctx_t palette;
+    uint32_t pal_last_base_sel;
+    uint64_t pal_prefs_dirty_ms;
+#endif
     bool shutter_sound_enabled;
     bool mini_widget_enabled;
     bool native_menu_touch_enabled;
     bool pb_focus_enabled;   /* 回放对焦框总开关（默认开启，随 prefs 持久化） */
+#if ZVP_FEAT_SOUND
     uint64_t last_shutter_trig_ms;
     zvp_shutter_burst_tracker_t shutter_burst;
+#endif
     volatile bool     power_off_seen;
     volatile uint32_t power_resume_seq;
     volatile uint64_t power_resume_ms;
@@ -438,6 +488,7 @@ typedef struct zvp_runtime {
     bool     wall_mono_is_boottime;
     int64_t  last_wall_mono_diff_ms;
     zvp_input_state_t input;
+#if ZVP_FEAT_ZOOM_LEVER
     /* 虚拟模式拨盘：输入线程只推送带时间戳的事件，UI 主线程驱动状态机与原厂读写 */
     zvp_mode_dial_event_queue_t mode_dial_events;
     zvp_mode_dial_driver_t mode_dial;
@@ -452,14 +503,17 @@ typedef struct zvp_runtime {
     int32_t  mode_dial_leave_from; /* 离开 iAuto 提交时 getter 的读数（iAuto 下为 6） */
     uint8_t  mode_dial_leave_tries;/* 离开 iAuto 后已调用 setter 的次数 */
     uint8_t  mode_dial_leave_category; /* 原厂提交所属的拍摄类别 */
+#endif
     zvp_zoom_bk_state_t zoom_bk;
     zvp_native_bridge_t bridge;
     zvp_lvgl_port_t lvgl;
     zvp_ui_t ui;
 } zvp_runtime_t;
 
+#if ZVP_FEAT_LUT
 void zvp_ui_overlay_lut_drawer_on_open(zvp_ui_t *ui, zvp_runtime_t *rt);
 void zvp_ui_overlay_lut_drawer_tick(zvp_runtime_t *rt, uint64_t now_ms);
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
 void zvp_ui_show_safety_toast(zvp_ui_t *ui, const zvp_runtime_t *rt);
 #endif
@@ -476,7 +530,9 @@ int  zvp_runtime_sync_zoom_backup(void);
 void zvp_runtime_ui_frame_tick(void);
 void zvp_runtime_on_animate(void);
 void zvp_runtime_handle_action_mask(uint32_t act_mask);
+#if ZVP_FEAT_PALETTE
 int  zvp_runtime_sync_palette(uint64_t now_ms, bool force);
+#endif
 int  zvp_runtime_inject_input_event(uint32_t ev_id);
 void zvp_runtime_set_virtual_shutter(bool s1_down, bool s2_down);
 #if !defined(ZVP_HOST_TEST)

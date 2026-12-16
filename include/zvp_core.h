@@ -5,17 +5,53 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#ifndef ZVP_FEAT_FOCUS_BRACKET
-#define ZVP_FEAT_FOCUS_BRACKET 1
+#ifndef ZVP_FEAT_LUT
+#define ZVP_FEAT_LUT 1
+#endif
+#ifndef ZVP_FEAT_LUT_LEGACY_V1
+#define ZVP_FEAT_LUT_LEGACY_V1 1
+#endif
+#ifndef ZVP_FEAT_COLOR_CAL
+#define ZVP_FEAT_COLOR_CAL 1
+#endif
+#ifndef ZVP_FEAT_NATIVE_TOUCH
+#define ZVP_FEAT_NATIVE_TOUCH 1
+#endif
+#ifndef ZVP_FEAT_PALETTE
+#define ZVP_FEAT_PALETTE 1
+#endif
+#ifndef ZVP_FEAT_ASPECT
+#define ZVP_FEAT_ASPECT 1
+#endif
+#ifndef ZVP_FEAT_PB_FOCUS
+#define ZVP_FEAT_PB_FOCUS 1
+#endif
+#ifndef ZVP_FEAT_HIRES
+#define ZVP_FEAT_HIRES 1
 #endif
 #ifndef ZVP_FEAT_SAFETY_SHUTTER
 #define ZVP_FEAT_SAFETY_SHUTTER 1
+#endif
+#ifndef ZVP_FEAT_FOCUS_BRACKET
+#define ZVP_FEAT_FOCUS_BRACKET 1
+#endif
+#ifndef ZVP_FEAT_FILM_BRACKET
+#define ZVP_FEAT_FILM_BRACKET 1
 #endif
 #ifndef ZVP_FEAT_DOUBLE_EXP
 #define ZVP_FEAT_DOUBLE_EXP 1
 #endif
 #ifndef ZVP_FEAT_POSE_GUIDE
 #define ZVP_FEAT_POSE_GUIDE 1
+#endif
+#ifndef ZVP_FEAT_SOUND
+#define ZVP_FEAT_SOUND 1
+#endif
+#ifndef ZVP_FEAT_ZOOM_LEVER
+#define ZVP_FEAT_ZOOM_LEVER 1
+#endif
+#ifndef ZVP_FEAT_WIFI5G
+#define ZVP_FEAT_WIFI5G 1
 #endif
 
 #ifdef __cplusplus

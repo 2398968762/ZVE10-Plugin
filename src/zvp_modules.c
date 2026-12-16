@@ -1,11 +1,14 @@
 #include "zvp_module.h"
-#include "zvp_pb_focus.h"
 #include "zvp_runtime.h"
+#if ZVP_FEAT_PB_FOCUS
+#include "zvp_pb_focus.h"
+#endif
 
 /* ============================================================================
  * 统一模块生命周期注册表 k_modules[] (zvp_module_t)
  * ========================================================================== */
 
+#if ZVP_FEAT_LUT
 static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
 {
     if (!rt->plugin_active || zvp_runtime_is_power_quiescing() ||
@@ -13,7 +16,12 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         return;
     }
 
-    bool lut_expected = (rt->lut.active_sel > 0u) || !zvp_palette_is_neutral(&rt->palette);
+#if ZVP_FEAT_PALETTE
+    bool pal_active = !zvp_palette_is_neutral(&rt->palette);
+#else
+    bool pal_active = false;
+#endif
+    bool lut_expected = (rt->lut.active_sel > 0u) || pal_active;
     if (!lut_expected) {
         rt->lut_resume_pending = false;
         rt->lut_resume_retry_left = 0u;
@@ -47,7 +55,8 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         bool was_resume_ev = rt->lut_resume_pending;
 
         int rc = 0;
-        if (!zvp_palette_is_neutral(&rt->palette)) {
+#if ZVP_FEAT_PALETTE
+        if (pal_active) {
             if (rt->lut.active_sel > 0u && rt->lut.active_sel < rt->lut.num_slots &&
                 rt->lut.grain[rt->lut.active_sel] > 0u) {
                 rt->lut.applied_grain = 0xFFu;
@@ -58,6 +67,9 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         } else {
             rc = zvp_lut_force_refresh(&rt->lut);
         }
+#else
+        rc = zvp_lut_force_refresh(&rt->lut);
+#endif
 
         bool kernel_ok = rt->lut.hook_installed && (rt->lut.last_apply_rc == 0);
         if (kernel_ok) {
@@ -71,7 +83,7 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
                      was_resume_ev ? "唤醒" : "巡检",
                      (unsigned)rt->lut.active_sel,
                      rt->lut.look_names[rt->lut.active_sel],
-                     !zvp_palette_is_neutral(&rt->palette) ? 1 : 0,
+                     pal_active ? 1 : 0,
                      rt->lut.hook_installed ? 1 : 0,
                      rt->lut.last_preview.rc);
         } else {
@@ -107,7 +119,9 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         }
     }
 }
+#endif /* ZVP_FEAT_LUT */
 
+#if ZVP_FEAT_HIRES
 static int mod_hires_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -162,6 +176,7 @@ static const zvp_module_t k_mod_opengate = {
     .reset_factory = mod_opengate_reset_factory,
     .shutdown      = mod_opengate_shutdown,
 };
+#endif /* ZVP_FEAT_HIRES */
 
 #if ZVP_FEAT_SAFETY_SHUTTER
 static int mod_safety_init(zvp_runtime_t *rt, uint32_t c1_code)
@@ -491,6 +506,7 @@ static const zvp_module_t k_mod_pose = {
 };
 #endif
 
+#if ZVP_FEAT_WIFI5G
 static int mod_wifi_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -526,6 +542,7 @@ static const zvp_module_t k_mod_wifi = {
     .tick            = mod_wifi_tick,
     .needs_fast_tick = mod_wifi_needs_fast_tick,
 };
+#endif /* ZVP_FEAT_WIFI5G */
 
 static int mod_recovery_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
@@ -560,6 +577,7 @@ static const zvp_module_t k_mod_recovery = {
     .needs_fast_tick = mod_recovery_needs_fast_tick,
 };
 
+#if ZVP_FEAT_SOUND
 static int mod_sound_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -592,7 +610,9 @@ static const zvp_module_t k_mod_sound = {
     .needs_fast_tick = mod_sound_needs_fast_tick,
     .reset_factory   = mod_sound_reset_factory,
 };
+#endif /* ZVP_FEAT_SOUND */
 
+#if ZVP_FEAT_ASPECT
 static int mod_aspect_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -612,14 +632,18 @@ static const zvp_module_t k_mod_aspect = {
     .init          = mod_aspect_init,
     .reset_factory = mod_aspect_reset_factory,
 };
+#endif /* ZVP_FEAT_ASPECT */
 
+#if ZVP_FEAT_LUT
 static int mod_lut_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
     zvp_lut_platform_ops_t lops;
     zvp_bridge_init_lut_ops(&lops);
     zvp_lut_init(&rt->lut, &lops);
+#if ZVP_FEAT_PALETTE
     zvp_palette_init(&rt->palette);
+#endif
     return 0;
 }
 
@@ -627,7 +651,9 @@ static int mod_lut_boot_activate(zvp_runtime_t *rt)
 {
     int lut_boot_rc = zvp_lut_boot_activate(&rt->lut);
     rt->lut_last_nonzero_sel = (rt->lut.active_sel > 0u) ? rt->lut.active_sel : 1u;
+#if ZVP_FEAT_PALETTE
     rt->pal_last_base_sel = rt->lut.active_sel;
+#endif
     if (rt->lut.active_sel > 0u && rt->lut.last_preview.rc != 0) {
         rt->lut_resume_retry_left = 8u;
     }
@@ -653,6 +679,7 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
 #endif
     process_lut_resume_and_watchdog(rt, now_ms);
 
+#if ZVP_FEAT_ZOOM_LEVER
     /* 虚拟模式拨盘转动/吸附动画期间推迟落盘，避免闪存写入拉低拨轮帧率 */
     const zvp_mode_dial_t *dial = &rt->mode_dial.dial;
     bool dial_moving = dial->moving || zvp_mode_dial_wheel_animating(dial, now_ms) ||
@@ -662,6 +689,9 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
                        (rt->input.mode_dial_visible && !dial->wheel && dial->pp_strip &&
                         now_ms >= dial->pp_animated_at_ms &&
                         now_ms - dial->pp_animated_at_ms < ZVP_DIAL_WHEEL_STEP_MS);
+#else
+    bool dial_moving = false;
+#endif
 
     if (!zvp_runtime_is_power_quiescing()) {
         if (!dial_moving && rt->lut.cfg_dirty && !rt->lut.fine_editing &&
@@ -670,14 +700,17 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
             rt->lut_cfg_dirty_ms = 0u;
             (void)zvp_lut_flush_pending_cfg(&rt->lut);
         }
+#if ZVP_FEAT_PALETTE
         if (!dial_moving && rt->pal_prefs_dirty_ms != 0u && !rt->palette.dragging &&
             now_ms >= rt->pal_prefs_dirty_ms &&
             (now_ms - rt->pal_prefs_dirty_ms) >= 600u) {
             rt->pal_prefs_dirty_ms = 0u;
             zvp_runtime_save_prefs();
         }
+#endif
     }
 
+#if ZVP_FEAT_PALETTE
     uint64_t lut_t0 = zvp_monotonic_ms();
     int sync_rc = zvp_runtime_sync_palette(lut_t0, false);
     if (rt->palette.dragging) {
@@ -690,19 +723,29 @@ static bool mod_lut_tick(zvp_runtime_t *rt, uint64_t now_ms,
             rt->ui.pal_drag_max_lut_ms = (uint32_t)lut_dt;
         }
     }
+#endif
     return false;
 }
 
 static bool mod_lut_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 {
     (void)now_ms;
+#if ZVP_FEAT_PALETTE
     return rt->lut.cfg_dirty || rt->pal_prefs_dirty_ms != 0u;
+#else
+    return rt->lut.cfg_dirty;
+#endif
 }
 
 static void mod_lut_resume(zvp_runtime_t *rt, const char *reason)
 {
     (void)reason;
-    if (rt->lut.active_sel > 0u || !zvp_palette_is_neutral(&rt->palette)) {
+#if ZVP_FEAT_PALETTE
+    bool pal_active = !zvp_palette_is_neutral(&rt->palette);
+#else
+    bool pal_active = false;
+#endif
+    if (rt->lut.active_sel > 0u || pal_active) {
         rt->lut_resume_pending = true;
         rt->lut_resume_retry_left = 8u;
         rt->last_lut_probe_ms = 0u;
@@ -716,9 +759,11 @@ static int mod_lut_reset_factory(zvp_runtime_t *rt)
     rt->lut_resume_retry_left = 0u;
     rt->last_lut_probe_ms = 0u;
     rt->last_lut_restore_ms = 0u;
+#if ZVP_FEAT_PALETTE
     rt->pal_prefs_dirty_ms = 0u;
     zvp_palette_init(&rt->palette);
     rt->pal_last_base_sel = 0u;
+#endif
     rt->lut_last_nonzero_sel = 1u;
     return zvp_lut_full_reset(&rt->lut);
 }
@@ -732,7 +777,9 @@ static const zvp_module_t k_mod_lut = {
     .on_resume       = mod_lut_resume,
     .reset_factory   = mod_lut_reset_factory,
 };
+#endif /* ZVP_FEAT_LUT */
 
+#if ZVP_FEAT_COLOR_CAL
 static int mod_color_cal_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -822,6 +869,7 @@ static const zvp_module_t k_mod_color_cal = {
     .reset_factory   = mod_color_cal_reset_factory,
     .shutdown        = mod_color_cal_shutdown,
 };
+#endif /* ZVP_FEAT_COLOR_CAL */
 
 static int mod_input_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
@@ -847,16 +895,24 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_auto_flip(&rt->input, true);
     zvp_input_set_edge_swipe_enabled(&rt->input, true);
     zvp_input_set_pose_edge_swipe_enabled(&rt->input, true);
+#if ZVP_FEAT_PALETTE
     zvp_input_set_fn_long_enabled(&rt->input, true);
+#else
+    zvp_input_set_fn_long_enabled(&rt->input, false);
+#endif
     /* 虚拟模式拨盘：恢复默认（W 逆时针 / T 顺时针、中央键长按交还原厂） */
     rt->input.dial_reverse = false;
     rt->input.dial_center_enabled = false;
     zvp_input_set_center_ready(&rt->input, false);
+#if ZVP_FEAT_NATIVE_TOUCH
     rt->native_menu_touch_enabled = false;
     zvp_menu_touch_uninstall();
+#endif
+#if ZVP_FEAT_PB_FOCUS
     rt->pb_focus_enabled = true;
     zvp_pb_focus_set_enabled(true);
     zvp_pb_focus_uninstall_hook();
+#endif
     return zoom_rc;
 }
 
@@ -868,8 +924,10 @@ static const zvp_module_t k_mod_input = {
 };
 
 static const zvp_module_t *const k_modules[] = {
+#if ZVP_FEAT_HIRES
     &k_mod_hires,
     &k_mod_opengate,
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     &k_mod_safety,
 #endif
@@ -885,12 +943,22 @@ static const zvp_module_t *const k_modules[] = {
 #if ZVP_FEAT_POSE_GUIDE
     &k_mod_pose,
 #endif
+#if ZVP_FEAT_WIFI5G
     &k_mod_wifi,
+#endif
     &k_mod_recovery,
+#if ZVP_FEAT_SOUND
     &k_mod_sound,
+#endif
+#if ZVP_FEAT_ASPECT
     &k_mod_aspect,
+#endif
+#if ZVP_FEAT_LUT
     &k_mod_lut,
+#endif
+#if ZVP_FEAT_COLOR_CAL
     &k_mod_color_cal,
+#endif
     &k_mod_input,
 };
 

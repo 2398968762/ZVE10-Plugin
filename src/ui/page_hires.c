@@ -1,6 +1,8 @@
 #include "zvp_ui_internal.h"
+#if ZVP_FEAT_HIRES
 #include "zvp_hires.h"
 #include "zvp_opengate.h"
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
 #include "zvp_safety_shutter.h"
 #endif
@@ -9,7 +11,9 @@
 
 typedef enum {
     ZVP_IMG_SUB_BENTO = 0,
+#if ZVP_FEAT_HIRES
     ZVP_IMG_SUB_HIRES,
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     ZVP_IMG_SUB_SAFETY,
 #endif
@@ -21,16 +25,19 @@ typedef struct zvp_imaging_ui_ctx {
 
     /* Bento 首页 */
     lv_obj_t *bento_box;
+#if ZVP_FEAT_HIRES
     lv_obj_t *card_hires;
     lv_obj_t *btn_hires_badge;
     lv_obj_t *lbl_hires_badge;
     lv_obj_t *lbl_hires_desc;
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     lv_obj_t *card_safety;
     lv_obj_t *btn_safety_badge;
     lv_obj_t *lbl_safety_badge;
     lv_obj_t *lbl_safety_desc;
 #endif
+#if ZVP_FEAT_HIRES
     zvp_hires_mode_t    last_hires_mode;
     zvp_opengate_mode_t last_og_mode;
 
@@ -55,6 +62,7 @@ typedef struct zvp_imaging_ui_ctx {
     uint8_t   pick_fmt;   /* 0:422, 1:420 */
     uint8_t   pick_rate;  /* 0..3: 50/100/150/200M */
     char      status_override[128];
+#endif
 
 #if ZVP_FEAT_SAFETY_SHUTTER
     lv_obj_t *sub_safety;
@@ -66,6 +74,7 @@ static zvp_imaging_ui_ctx_t s_img;
 /* ============================================================================
  * 硬件视频模式与参数合法性矩阵（完整保留，不改动底层算法与约束）
  * ========================================================================== */
+#if ZVP_FEAT_HIRES
 
 static bool hires_unpack_mode(zvp_hires_mode_t mode,
                               uint8_t *out_res, uint8_t *out_depth,
@@ -326,29 +335,46 @@ static void hires_pick_param(zvp_runtime_t *rt, uint8_t group, uint8_t idx, cons
         }
     }
 }
+#endif /* ZVP_FEAT_HIRES */
 
 /* ============================================================================
  * 子页切换路由
  * ========================================================================== */
 
+static lv_obj_t *imaging_first_card(void)
+{
+#if ZVP_FEAT_HIRES
+    if (s_img.card_hires) return s_img.card_hires;
+#endif
+#if ZVP_FEAT_SAFETY_SHUTTER
+    if (s_img.card_safety) return s_img.card_safety;
+#endif
+    return NULL;
+}
+
 static void imaging_enter_subpage(zvp_ui_t *ui, zvp_img_sub_t sub)
 {
     zvp_runtime_t *rt = zvp_runtime_get();
+    (void)rt;
     s_img.submode = sub;
+#if ZVP_FEAT_HIRES
     if (sub == ZVP_IMG_SUB_HIRES && rt) {
         sync_picker_from_rt(rt);
         s_img.status_override[0] = '\0';
     }
+#endif
 
     bool in_sub = (sub != ZVP_IMG_SUB_BENTO);
     if (s_img.bento_box) {
         if (in_sub) lv_obj_add_flag(s_img.bento_box, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_clear_flag(s_img.bento_box, LV_OBJ_FLAG_HIDDEN);
     }
+#if ZVP_FEAT_HIRES
     if (s_img.sub_hires) {
         if (sub == ZVP_IMG_SUB_HIRES) lv_obj_clear_flag(s_img.sub_hires, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(s_img.sub_hires, LV_OBJ_FLAG_HIDDEN);
     }
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     if (s_img.sub_safety) {
         if (sub == ZVP_IMG_SUB_SAFETY) lv_obj_clear_flag(s_img.sub_safety, LV_OBJ_FLAG_HIDDEN);
@@ -360,7 +386,9 @@ static void imaging_enter_subpage(zvp_ui_t *ui, zvp_img_sub_t sub)
     zvp_ui_refresh(ui);
 
     if (sub == ZVP_IMG_SUB_BENTO) {
-        zvp_ui_set_focus_obj(ui, s_img.card_hires);
+        lv_obj_t *first = imaging_first_card();
+        if (first) zvp_ui_set_focus_obj(ui, first);
+#if ZVP_FEAT_HIRES
     } else if (sub == ZVP_IMG_SUB_HIRES) {
         uint8_t act_cat = 0u;
         if (rt) {
@@ -369,6 +397,7 @@ static void imaging_enter_subpage(zvp_ui_t *ui, zvp_img_sub_t sub)
             else if (rt->hires.mode != ZVP_HIRES_MODE_OFF) act_cat = 1u;
         }
         zvp_ui_set_focus_obj(ui, s_img.mode_btns[act_cat]);
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     } else if (sub == ZVP_IMG_SUB_SAFETY) {
         zvp_ui_set_focus_obj(ui, zvp_ui_safety_subpage_initial_focus());
@@ -387,8 +416,9 @@ static void imaging_exit_to_bento(zvp_ui_t *ui)
     }
 #endif
     (void)prev;
-    if (s_img.card_hires) {
-        zvp_ui_set_focus_obj(ui, s_img.card_hires);
+    lv_obj_t *first = imaging_first_card();
+    if (first) {
+        zvp_ui_set_focus_obj(ui, first);
     }
 }
 
@@ -400,6 +430,7 @@ static void on_bento_card_clicked(lv_event_t *e)
     imaging_enter_subpage(&rt->ui, sub);
 }
 
+#if ZVP_FEAT_HIRES
 static void on_hires_badge_clicked(lv_event_t *e)
 {
     (void)e;
@@ -430,6 +461,7 @@ static void on_hires_badge_clicked(lv_event_t *e)
                                   : ZVP_HIRES_MODE_49K_150M;
     trigger_hires_select_mode(rt, target, "bento_badge");
 }
+#endif /* ZVP_FEAT_HIRES */
 
 #if ZVP_FEAT_SAFETY_SHUTTER
 static void on_safety_badge_clicked(lv_event_t *e)
@@ -445,6 +477,7 @@ static void on_safety_badge_clicked(lv_event_t *e)
 }
 #endif
 
+#if ZVP_FEAT_HIRES
 static void on_hr_back_clicked(lv_event_t *e)
 {
     (void)e;
@@ -505,6 +538,7 @@ static lv_obj_t *make_matrix_btn(lv_obj_t *row, int32_t x, int32_t w,
     if (out_lbl) *out_lbl = lbl;
     return btn;
 }
+#endif /* ZVP_FEAT_HIRES */
 
 static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
 {
@@ -512,8 +546,10 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     memset(&s_img, 0, sizeof(s_img));
     s_img.page = page;
     s_img.submode = ZVP_IMG_SUB_BENTO;
+#if ZVP_FEAT_HIRES
     s_img.last_hires_mode = ZVP_HIRES_MODE_49K_150M;
     s_img.last_og_mode = ZVP_OPENGATE_MODE_OFF;
+#endif
 
     /* 1. Bento 首页容器 */
     s_img.bento_box = lv_obj_create(page);
@@ -524,6 +560,7 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_style_pad_all(s_img.bento_box, 0, 0);
     lv_obj_clear_flag(s_img.bento_box, LV_OBJ_FLAG_SCROLLABLE);
 
+#if ZVP_FEAT_HIRES
     /* 上排全宽卡：视频采样与码率增强 (16, 12, 608, 170) */
     s_img.card_hires = lv_button_create(s_img.bento_box);
     lv_obj_set_pos(s_img.card_hires, 16, 12);
@@ -557,11 +594,12 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
                                                  "Nhấn OK để cấu hình lấy mẫu >"),
                                           &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
     lv_obj_set_pos(hr_hint, 16, 134);
+#endif
 
 #if ZVP_FEAT_SAFETY_SHUTTER
-    /* 下排对称全宽卡：自定义安全快门 (16, 192, 608, 170) */
+    /* 自定义安全快门全宽卡（无视频采样卡时自动顶置 y=12） */
     s_img.card_safety = lv_button_create(s_img.bento_box);
-    lv_obj_set_pos(s_img.card_safety, 16, 192);
+    lv_obj_set_pos(s_img.card_safety, 16, ZVP_FEAT_HIRES ? 192 : 12);
     lv_obj_set_size(s_img.card_safety, 608, 170);
     zvp_ui_style_m1_card(s_img.card_safety, false);
     lv_obj_add_event_cb(s_img.card_safety, on_bento_card_clicked,
@@ -594,6 +632,7 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_pos(saf_go, 16, 134);
 #endif
 
+#if ZVP_FEAT_HIRES
     /* 2. 二级子页：视频采样扁平矩阵 */
     s_img.sub_hires = lv_obj_create(page);
     lv_obj_set_pos(s_img.sub_hires, 0, 0);
@@ -654,6 +693,7 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_pos(s_img.lbl_hr_status, 14, 10);
     lv_obj_set_width(s_img.lbl_hr_status, 580);
     lv_label_set_long_mode(s_img.lbl_hr_status, LV_LABEL_LONG_WRAP);
+#endif /* ZVP_FEAT_HIRES */
 
     /* 3. 二级子页：安全快门 */
 #if ZVP_FEAT_SAFETY_SHUTTER
@@ -679,6 +719,7 @@ static void imaging_build_layers(zvp_ui_t *ui, lv_obj_t *scr)
 #endif
 }
 
+#if ZVP_FEAT_HIRES
 static void style_matrix_opt(lv_obj_t *btn, lv_obj_t *lbl, bool supported, bool selected)
 {
     if (!btn || !lbl) return;
@@ -692,11 +733,14 @@ static void style_matrix_opt(lv_obj_t *btn, lv_obj_t *lbl, bool supported, bool 
         zvp_ui_set_mini_btn_tone(btn, ZVP_UI_TONE_NEUTRAL);
     }
 }
+#endif
 
 static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 {
-    if (!rt || !s_img.card_hires) return;
+    if (!rt || !s_img.bento_box) return;
+    (void)ui;
 
+#if ZVP_FEAT_HIRES
     uint8_t cur_res = 0u, cur_depth = 0u, cur_fmt = 0u, cur_rate = 2u;
     bool hires_on = hires_unpack_mode(rt->hires.mode, &cur_res, &cur_depth, &cur_fmt, &cur_rate);
     bool bin_on = hires_binning_active(rt);
@@ -735,6 +779,7 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     zvp_ui_set_label_if_changed(s_img.lbl_hires_badge,
                                 is_off ? ZVP_TR("原厂", "Stock", "Gốc")
                                        : ZVP_TR("已启用", "Active", "Đang bật"));
+#endif
 
 #if ZVP_FEAT_SAFETY_SHUTTER
     char saf_sum[96];
@@ -750,6 +795,7 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     zvp_ui_safety_subpage_refresh(ui, rt);
 #endif
 
+#if ZVP_FEAT_HIRES
     /* 2. 刷新视频采样扁平矩阵子页 */
     if (s_img.sub_hires) {
         zvp_ui_set_label_if_changed(s_img.lbl_hr_head_summary, hr_sum);
@@ -805,6 +851,7 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                         is_off ? ZVP_COLOR_TEXT_SUB : ZVP_COLOR_WHITE, 0);
         }
     }
+#endif /* ZVP_FEAT_HIRES */
 }
 
 static void imaging_sync_overlay(zvp_ui_t *ui, const zvp_runtime_t *rt)
@@ -824,17 +871,20 @@ static void imaging_sync_overlay(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
 static lv_obj_t *imaging_initial_focus(void)
 {
+#if ZVP_FEAT_HIRES
     if (s_img.submode == ZVP_IMG_SUB_HIRES) {
         return s_img.mode_btns[0] ? s_img.mode_btns[0] : s_img.btn_hr_back;
     }
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     if (s_img.submode == ZVP_IMG_SUB_SAFETY) {
         return zvp_ui_safety_subpage_initial_focus();
     }
 #endif
-    return s_img.card_hires;
+    return imaging_first_card();
 }
 
+#if ZVP_FEAT_HIRES
 static bool hires_matrix_item_enabled(int row, int col, uint8_t res, bool matrix_active)
 {
     if (row == 0) return true;
@@ -977,17 +1027,23 @@ static bool hires_subpage_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_m
     }
     return false;
 }
+#endif /* ZVP_FEAT_HIRES */
 
 static bool imaging_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
+#if ZVP_FEAT_HIRES
     if (s_img.submode == ZVP_IMG_SUB_HIRES) {
         return hires_subpage_on_key(ui, rt, act_mask);
     }
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     if (s_img.submode == ZVP_IMG_SUB_SAFETY) {
         return zvp_ui_safety_subpage_on_key(ui, rt, act_mask);
     }
 #endif
+    (void)ui;
+    (void)rt;
+    (void)act_mask;
     return false;
 }
 
@@ -996,8 +1052,9 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
     (void)rt;
     lv_obj_t *cur = ui->focused_obj;
 
+#if ZVP_FEAT_HIRES
     if (cur == s_img.card_hires) {
-        if (act_mask & ZVP_ACT_NAV_UP) {
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
             zvp_ui_shell_focus_active_tab(ui);
             return true;
         }
@@ -1013,11 +1070,16 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
         }
         return true;
     }
+#endif
 
 #if ZVP_FEAT_SAFETY_SHUTTER
     if (cur == s_img.card_safety) {
         if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
+#if ZVP_FEAT_HIRES
             zvp_ui_set_focus_obj(ui, s_img.card_hires);
+#else
+            zvp_ui_shell_focus_active_tab(ui);
+#endif
             return true;
         }
         if (act_mask & ZVP_ACT_NAV_ENTER) {
@@ -1044,7 +1106,9 @@ static void imaging_on_leave(zvp_ui_t *ui, zvp_runtime_t *rt)
 static void imaging_reset_state(void)
 {
     s_img.submode = ZVP_IMG_SUB_BENTO;
+#if ZVP_FEAT_HIRES
     s_img.status_override[0] = '\0';
+#endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     zvp_ui_safety_reset_state();
 #endif

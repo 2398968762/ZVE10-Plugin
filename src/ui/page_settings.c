@@ -6,10 +6,12 @@ typedef struct zvp_sys_ui_ctx {
     lv_obj_t *lbl_flip_badge;
     lv_obj_t *lbl_flip_desc;
 
+#if ZVP_FEAT_WIFI5G
     lv_obj_t *card_wifi;
     lv_obj_t *badge_wifi;
     lv_obj_t *lbl_wifi_badge;
     lv_obj_t *lbl_wifi_desc;
+#endif
 
     lv_obj_t *btn_recovery;
     lv_obj_t *lbl_rec_title;
@@ -28,6 +30,7 @@ static void trigger_auto_flip_toggle(zvp_runtime_t *rt, const char *src)
     zvp_ui_refresh(&rt->ui);
 }
 
+#if ZVP_FEAT_WIFI5G
 static void trigger_wifi5g_toggle(zvp_runtime_t *rt, const char *src)
 {
     if (!rt) return;
@@ -38,11 +41,17 @@ static void trigger_wifi5g_toggle(zvp_runtime_t *rt, const char *src)
              src ? src : "?", next ? 1 : 0, rc, (int)rt->wifi.state);
     zvp_ui_refresh(&rt->ui);
 }
+#endif
 
 static void trigger_recovery(zvp_runtime_t *rt, const char *src)
 {
     if (!rt) return;
-    zvp_recovery_phase_t ph = zvp_recovery_trigger(&rt->rec, &rt->wifi, zvp_monotonic_ms());
+#if ZVP_FEAT_WIFI5G
+    zvp_wifi5g_ctx_t *wifi_ptr = &rt->wifi;
+#else
+    zvp_wifi5g_ctx_t *wifi_ptr = NULL;
+#endif
+    zvp_recovery_phase_t ph = zvp_recovery_trigger(&rt->rec, wifi_ptr, zvp_monotonic_ms());
     zvp_logf("ui recovery(%s) -> phase=%d", src ? src : "?", (int)ph);
     zvp_ui_refresh(&rt->ui);
 }
@@ -57,6 +66,7 @@ static void on_flip_clicked(lv_event_t *e)
     }
 }
 
+#if ZVP_FEAT_WIFI5G
 static void on_wifi_clicked(lv_event_t *e)
 {
     (void)e;
@@ -66,6 +76,7 @@ static void on_wifi_clicked(lv_event_t *e)
         trigger_wifi5g_toggle(rt, "touch");
     }
 }
+#endif
 
 static void on_recovery_clicked(lv_event_t *e)
 {
@@ -82,10 +93,11 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
     (void)ui;
     memset(&s_sys, 0, sizeof(s_sys));
 
-    /* 1. 上排左：屏幕翻转自适应 */
+    /* 1. 上排左：屏幕翻转自适应（无 Wi-Fi 5G 模块时占满通栏 608px） */
+    const int32_t flip_w = ZVP_FEAT_WIFI5G ? 299 : 608;
     s_sys.card_flip = lv_button_create(page);
     lv_obj_set_pos(s_sys.card_flip, 16, 10);
-    lv_obj_set_size(s_sys.card_flip, 299, 134);
+    lv_obj_set_size(s_sys.card_flip, flip_w, 134);
     zvp_ui_style_m1_card(s_sys.card_flip, false);
     lv_obj_add_event_cb(s_sys.card_flip, on_flip_clicked, LV_EVENT_CLICKED, NULL);
 
@@ -98,9 +110,10 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
 
     s_sys.lbl_flip_desc = zvp_ui_make_label(s_sys.card_flip, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
     lv_obj_set_pos(s_sys.lbl_flip_desc, 16, 92);
-    lv_obj_set_width(s_sys.lbl_flip_desc, 267);
+    lv_obj_set_width(s_sys.lbl_flip_desc, flip_w - 32);
     lv_label_set_long_mode(s_sys.lbl_flip_desc, LV_LABEL_LONG_CLIP);
 
+#if ZVP_FEAT_WIFI5G
     /* 2. 上排右：5GHz Wi-Fi (中国区) */
     s_sys.card_wifi = lv_button_create(page);
     lv_obj_set_pos(s_sys.card_wifi, 325, 10);
@@ -119,6 +132,7 @@ static void system_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_pos(s_sys.lbl_wifi_desc, 16, 92);
     lv_obj_set_width(s_sys.lbl_wifi_desc, 267);
     lv_label_set_long_mode(s_sys.lbl_wifi_desc, LV_LABEL_LONG_CLIP);
+#endif
 
     /* 3. 中排通栏：安全复位（两步确认） */
     s_sys.btn_recovery = lv_button_create(page);
@@ -176,6 +190,7 @@ static void system_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                            : ZVP_TR("自动跟随 · 当前正向", "Auto · Now Normal", "Tự động · Thường"))
                                     : ZVP_TR("锁定正向不翻转", "Keep Normal", "Giữ nguyên"));
 
+#if ZVP_FEAT_WIFI5G
     zvp_ui_set_m1_card_active(s_sys.card_wifi, rt->wifi.enabled);
     zvp_ui_set_m1_badge(s_sys.badge_wifi, s_sys.lbl_wifi_badge,
                         rt->wifi.enabled ? ZVP_TR("已开启", "ON", "Bật")
@@ -185,6 +200,7 @@ static void system_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                 rt->wifi.enabled
                                     ? ZVP_TR("中国区 5GHz (XR76/143) 已激活", "CN 5GHz Active", "Đã bật 5GHz")
                                     : ZVP_TR("待机 (使用原厂 2.4GHz)", "Standby (Stock 2.4G)", "Chờ (2.4G gốc)"));
+#endif
 
     if (rt->rec.phase == ZVP_REC_ARMED) {
         lv_obj_set_style_bg_color(s_sys.btn_recovery, ZVP_COLOR_TONE_RED_BG, 0);
@@ -227,11 +243,16 @@ static bool system_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 
     if (cur == s_sys.card_flip) {
         if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_shell_focus_active_tab(ui);
+#if ZVP_FEAT_WIFI5G
         else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) zvp_ui_set_focus_obj(ui, s_sys.card_wifi);
+#else
+        else if (act_mask & ZVP_ACT_DIAL_NEXT) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
+#endif
         else if (act_mask & ZVP_ACT_NAV_DOWN) zvp_ui_set_focus_obj(ui, s_sys.btn_recovery);
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_auto_flip_toggle(rt, "key");
         return true;
     }
+#if ZVP_FEAT_WIFI5G
     if (cur == s_sys.card_wifi) {
         if (act_mask & ZVP_ACT_NAV_UP) zvp_ui_shell_focus_active_tab(ui);
         else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_flip);
@@ -239,6 +260,7 @@ static bool system_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_wifi5g_toggle(rt, "key");
         return true;
     }
+#endif
     if (cur == s_sys.btn_recovery) {
         if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, s_sys.card_flip);
         else if (act_mask & ZVP_ACT_NAV_ENTER) trigger_recovery(rt, "key");

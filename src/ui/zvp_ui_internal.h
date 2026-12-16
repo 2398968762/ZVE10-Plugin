@@ -3,8 +3,14 @@
 
 #include "zvp_runtime.h"
 #include "zvp_i18n.h"
+#if ZVP_FEAT_PB_FOCUS
 #include "zvp_pb_focus.h"
+#endif
 #include "lvgl.h"
+
+#define ZVP_UI_HAS_DISPLAY (ZVP_FEAT_COLOR_CAL || ZVP_FEAT_ASPECT || ZVP_FEAT_POSE_GUIDE || ZVP_FEAT_PALETTE || ZVP_FEAT_PB_FOCUS)
+#define ZVP_UI_HAS_IMAGING (ZVP_FEAT_HIRES || ZVP_FEAT_SAFETY_SHUTTER)
+#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,10 +206,16 @@ typedef struct zvp_ui_page_ops {
     void (*reset_state)(void);
 } zvp_ui_page_ops_t;
 
-/* M1 五大一级分类页面虚拟表 */
+/* M1 五大一级分类页面虚拟表（空页在编译期按需剥离） */
+#if ZVP_UI_HAS_DISPLAY
 extern const zvp_ui_page_ops_t g_zvp_ui_page_display;
+#endif
+#if ZVP_UI_HAS_IMAGING
 extern const zvp_ui_page_ops_t g_zvp_ui_page_imaging;
+#endif
+#if ZVP_UI_HAS_TOOLS
 extern const zvp_ui_page_ops_t g_zvp_ui_page_tools;
+#endif
 extern const zvp_ui_page_ops_t g_zvp_ui_page_control;
 extern const zvp_ui_page_ops_t g_zvp_ui_page_system;
 
@@ -221,6 +233,7 @@ void      zvp_ui_safety_toast_build(zvp_ui_t *ui, lv_obj_t *scr);
 void      zvp_ui_safety_toast_hide(void);
 #endif
 
+#if ZVP_FEAT_ASPECT
 void      zvp_ui_aspect_workbench_build(zvp_ui_t *ui, lv_obj_t *scr,
                                         void (*on_exit)(zvp_ui_t *ui));
 void      zvp_ui_aspect_workbench_show(zvp_ui_t *ui, const zvp_runtime_t *rt, bool show);
@@ -231,6 +244,7 @@ void      zvp_ui_aspect_format_summary(const zvp_runtime_t *rt, char *buf, size_
                                        bool *out_active);
 void      zvp_ui_aspect_sync_overlay(zvp_ui_t *ui, const zvp_runtime_t *rt);
 void      zvp_ui_aspect_workbench_reset_state(void);
+#endif
 
 #if ZVP_FEAT_FOCUS_BRACKET
 void      zvp_ui_fb_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
@@ -298,29 +312,39 @@ void      zvp_ui_pose_reset_state(void);
 /* ============================================================================
  * 独立全屏/常驻浮窗接口
  * ========================================================================== */
+#if ZVP_FEAT_SOUND
 void zvp_ui_overlay_mini_build(zvp_ui_t *ui, lv_obj_t *scr);
 void zvp_ui_overlay_mini_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
 void zvp_ui_overlay_mini_sync(zvp_ui_t *ui, bool show_mini);
+#endif
 
+#if ZVP_FEAT_PALETTE
 void zvp_ui_overlay_palette_build(zvp_ui_t *ui, lv_obj_t *scr);
 void zvp_ui_overlay_palette_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
 void zvp_ui_overlay_palette_sync(zvp_ui_t *ui, bool show_pal, bool show_pal_picker);
 void zvp_ui_overlay_palette_reset_state(void);
 bool zvp_ui_overlay_palette_picker_open(bool show_pal);
+#endif
 
+#if ZVP_FEAT_LUT
 void zvp_ui_overlay_lut_drawer_build(zvp_ui_t *ui, lv_obj_t *scr);
 void zvp_ui_overlay_lut_drawer_refresh(zvp_ui_t *ui, zvp_runtime_t *rt);
 void zvp_ui_overlay_lut_drawer_sync(zvp_ui_t *ui, zvp_runtime_t *rt, bool open);
 bool zvp_ui_overlay_lut_drawer_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask);
 void zvp_ui_overlay_lut_drawer_reset_state(void);
-
-void zvp_ui_overlay_pb_focus_build(zvp_ui_t *ui, lv_obj_t *scr);
-void zvp_ui_overlay_pb_focus_sync(zvp_ui_t *ui, bool show, int x, int y, int w, int h);
-
 void zvp_ui_lut_trigger_preview_slot(zvp_runtime_t *rt, uint32_t sel,
                                      bool flush_now, const char *src);
+#endif
+
+#if ZVP_FEAT_PB_FOCUS
+void zvp_ui_overlay_pb_focus_build(zvp_ui_t *ui, lv_obj_t *scr);
+void zvp_ui_overlay_pb_focus_sync(zvp_ui_t *ui, bool show, int x, int y, int w, int h);
+#endif
+
+#if ZVP_FEAT_SOUND
 void zvp_ui_sound_trigger_step(int delta, const char *src);
 void zvp_ui_sound_trigger_play(const char *src);
+#endif
 
 #ifdef __cplusplus
 }
