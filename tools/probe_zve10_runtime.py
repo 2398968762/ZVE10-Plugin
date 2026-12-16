@@ -592,6 +592,35 @@ def cmd_preload_status() -> int:
     return 0
 
 
+def _cleanup_check(paths: tuple[str, ...], roots: tuple[str, ...]) -> str:
+    """Read-only check for the owned paths after a full cleanup."""
+    names = " ".join(shlex.quote(p) for p in paths)
+    parents = " ".join(shlex.quote(p) for p in roots)
+    return (
+        'check=clear; '
+        f'for d in {parents}; do '
+        'if [ ! -d "$d" ] || [ ! -x "$d" ] || [ ! -r "$d" ]; then check=unknown; fi; done; '
+        f'for p in {names}; do '
+        'if [ -e "$p" ] || [ -L "$p" ]; then check=remaining; fi; done; '
+        'echo "ZVP_CLEAN_CHECK=$check"'
+    )
+
+
+def _cleanup_result(stdout: str, stderr: str) -> tuple[int, str]:
+    """A completed transport call alone cannot confirm an uninstall."""
+    lines = [line.strip() for line in stdout.splitlines()]
+    mapped = [line for line in lines if line.startswith("TARGET_MAPPED=")]
+    check = [line for line in lines if line.startswith("ZVP_CLEAN_CHECK=")]
+    if "TARGET_MAPPED=1" in mapped:
+        return 2, "[未完成] 插件仍在使用，不能确认文件已全部移除。"
+    if "ZVP_CLEAN_CHECK=remaining" in check:
+        return 2, "[未完成] 清单中仍有文件或目录，未递归清理未知内容。"
+    if (mapped != ["TARGET_MAPPED=0"] or check != ["ZVP_CLEAN_CHECK=clear"]
+            or stderr.strip() or sum(line.startswith("CLEANED:") for line in lines) != 1):
+        return 3, "[未核验] 清理结果不完整或有错误信息，无法确认。"
+    return 0, "[已核对] 未发现清单内的固定文件与目录。原厂设置未核验。"
+
+
 def _build_remote_cleanup_cmd(
     clear_unmapped_target: bool = True,
     include_configs: bool = False,
@@ -632,6 +661,11 @@ def _build_remote_cleanup_cmd(
         "echo \"TARGET_MAPPED=$IN_USE\"",
         "df -h /log /tmp 2>/dev/null || true",
     ])
+    if include_configs:
+        lines.append(_cleanup_check(
+            (*cleanup_paths, REMOTE_TMP_SO, *REMOTE_CONFIG_DIRS),
+            ("/tmp", "/log", "/setting"),
+        ))
     return "; ".join(lines)
 
 
@@ -776,10 +810,9 @@ def cmd_uninstall() -> int:
     out = res.stdout.strip()
     if out:
         print(out)
-    if "TARGET_MAPPED=1" in out:
-        print("\n[提示] /log/libzve10plugin.so 当前仍被运行中的 im.elf 映射；请先执行 --reboot 重启脱离注入后，再运行一次 --clean 即可删除该 .so 本体。")
-    print("[成功] 已恢复原厂启动引导并清除插件私有配置。")
-    return 0
+    status, message = _cleanup_result(out, res.stderr or "")
+    print(message)
+    return status
 
 
 def _switch_kemco_warm_mode(target_mode: str) -> int:
