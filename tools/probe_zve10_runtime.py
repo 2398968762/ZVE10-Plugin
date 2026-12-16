@@ -95,10 +95,15 @@ REMOTE_STALE_GLOBS = (
 # 插件私有持久化配置文件与开关标记（均位于 /tmp 或 /setting，原厂出厂复位不会自动清除）
 REMOTE_CONFIG_PATHS = (
     "/tmp/zvp_prefs.bin",
+    "/tmp/zvp_shutter.bin",  # active sound cache, not the user's source
     REMOTE_BOOT_GUARD,
     "/setting/zvc/cal.cfg",
     "/setting/zvp/zvp_color.cfg",
     "/setting/zvp/zvp_looks.zplook",
+    # Only the three exact temporary names produced by atomic_write_file.
+    "/setting/zvc/cal.cfg.tmp",
+    "/setting/zvp/zvp_color.cfg.tmp",
+    "/setting/zvp/zvp_looks.zplook.tmp",
     "/tmp/ZVP_OFF",
     "/tmp/ZVP_UNINSTALL",
 )
