@@ -223,7 +223,7 @@ class ProbeRuntimeTests(unittest.TestCase):
              mock.patch.object(probe, "cleanup_remote_artifacts", side_effect=fake_cleanup):
             rc = probe.cmd_uninstall()
 
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 2)  # The fixture says the plugin is still in use.
         self.assertEqual(events, [("disable", False, False), ("cleanup", True, True)])
 
     def test_stage_tmp_cleans_before_push_and_clears_logs_after(self) -> None:
