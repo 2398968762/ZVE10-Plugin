@@ -8,7 +8,7 @@
 > **Windows USB Driver & On-Camera Prompt Notice**:
 > 1. **Install `libusbK` for Both USB PIDs via Zadig**: Download [`zadig-2.9.exe`](https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe), set the camera USB Connection to **Mass Storage** (if in MTP / PC Remote `0x0994`, switch back to Mass Storage first), enable `Options -> List All Devices` in Zadig, and install **`libusbK`** for both **`054C:0D95`** and Sony Service Mode **`054C:0336`**.
 > 2. **Do NOT Unplug the Cable**: Seeing **"Check the connected device"** (**「请检查所连接的设备」**) on the camera LCD during USB communication is normal—keep the cable connected.
-> 3. **Firmware `2.01 / 2.02 / 2.03` Compatible**: Staging uses the Jiritsu (`/tmp/jiritsu/`) channel rather than `0xff01` (disabled on `2.03`) and does not rely on on-camera `od`.
+> 3. **Firmware `2.02 / 2.03` Only** (`2.01` and older firmware fail byte-anchor checks — upgrade via Sony's official updater first): Staging uses the Jiritsu (`/tmp/jiritsu/`) channel and reuses a single USB service session per run, avoiding `0xff01` (disabled on `2.03`) and on-camera `od`.
 
 ---
 

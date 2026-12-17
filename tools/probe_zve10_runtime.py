@@ -17,16 +17,22 @@ ZV-E10 真机运行时状态与安全安装/排错工具（兼容固件 2.02 / 2
 from __future__ import annotations
 
 import argparse
+import atexit
 import datetime
 import hashlib
+import json
 import os
 import posixpath
+import queue
 import re
 import shlex
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(TOOLS_DIR, ".."))
@@ -178,17 +184,16 @@ def _mac_camera_present() -> bool:
     return '"idVendor" = 1356' in out and ('"idProduct" = 3477' in out or '"idProduct" = 822' in out)
 
 
-def wait_for_camera_mac(max_wait: float = 300.0) -> None:
-    """macOS: 每次 USB 会话结束后相机会从总线断开并退回 Playback，需重新插拔后才会重新枚举。
-    在下一次 cam.py 调用前等待相机重新出现，否则后续步骤会报「未检测到相机」。
-    macOS: the camera drops off USB after every session; wait for it to re-enumerate
-    before the next cam.py call, otherwise the next step fails with "camera not found"."""
-    import time
-    time.sleep(3)  # let the previous session's disconnect finish
+def wait_for_camera_mac(max_wait: float = 300.0, initial_delay: float = 0.0) -> None:
+    """macOS: 在建立新的 USB 会话前确认相机已在总线上可见；如未出现则提示拔插 USB 线。
+    macOS: wait until the camera is visible on USB before opening a new session;
+    prompt to replug if it does not appear within 20s."""
+    if initial_delay > 0:
+        time.sleep(initial_delay)
     start, hinted = time.time(), False
     while time.time() - start < max_wait:
         if _mac_camera_present():
-            time.sleep(2)
+            time.sleep(1.0)
             if _mac_camera_present():
                 return
         if not hinted and time.time() - start > 20:
@@ -200,14 +205,7 @@ def wait_for_camera_mac(max_wait: float = 300.0) -> None:
     print(">>> 5 分钟内未检测到相机，仍尝试执行。 / Camera not back after 5 minutes, trying anyway.", flush=True)
 
 
-def run_cam(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
-    if sys.platform == "darwin":
-        wait_for_camera_mac()
-    cam_py = resolve_cam_py(_ACTIVE_CAM_PY)
-    if not os.path.isfile(cam_py):
-        raise FileNotFoundError(
-            f"未找到 camtool cam.py ({cam_py})，请确认已初始化子模块 (git submodule update --init --recursive) 或通过 --cam-py 指定"
-        )
+def _build_cam_env(cam_py: str) -> dict[str, str]:
     env = os.environ.copy()
     env["MSYS_NO_PATHCONV"] = "1"
     env.setdefault("PYTHONIOENCODING", "utf-8")
@@ -215,13 +213,192 @@ def run_cam(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProce
     pmca_root = resolve_pmca_root(cam_py)
     if pmca_root and not env.get("PMCA_ROOT"):
         env["PMCA_ROOT"] = pmca_root
-    cmd = [
+    return env
+
+
+def _build_cam_cmd(cam_py: str, args: list[str]) -> list[str]:
+    return [
         "uv", "run",
         "--with", "pyusb",
         "--with", "libusb-package",
         "--with", "pycryptodomex",
         "python", cam_py, *args,
     ]
+
+
+def _terminate_proc(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name == "posix":
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except Exception:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+    else:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    try:
+        proc.wait(timeout=3.0)
+    except Exception:
+        if os.name == "posix":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        else:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            proc.wait(timeout=2.0)
+        except Exception:
+            pass
+
+
+class _CamRpcSession:
+    """复用单条 cam.py rpc USB 服务模式会话，避免每条子命令重复断开/重枚举。"""
+
+    def __init__(self, cam_py: str, env: dict[str, str], start_timeout: float = 45.0) -> None:
+        self.cam_py = cam_py
+        self.cmd = _build_cam_cmd(cam_py, ["rpc"])
+        popen_kwargs: dict[str, object] = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "bufsize": 1,
+            "env": env,
+        }
+        if os.name == "posix":
+            popen_kwargs["start_new_session"] = True
+        self.proc: subprocess.Popen[str] = subprocess.Popen(self.cmd, **popen_kwargs)  # type: ignore[arg-type]
+        self._out_q: queue.Queue[str | None] = queue.Queue()
+        self._err_lines: list[str] = []
+        self._t_out = threading.Thread(target=self._pump_stdout, daemon=True)
+        self._t_err = threading.Thread(target=self._pump_stderr, daemon=True)
+        self._t_out.start()
+        self._t_err.start()
+        self.ready = False
+
+        try:
+            line = self._out_q.get(timeout=start_timeout)
+        except queue.Empty:
+            self.kill()
+            raise subprocess.TimeoutExpired(self.cmd, start_timeout)
+        if line is None:
+            self.kill()
+            raise RuntimeError("cam.py rpc exited before ready")
+        try:
+            hello = json.loads(line)
+        except Exception as exc:
+            self.kill()
+            raise RuntimeError(f"cam.py rpc invalid handshake: {line!r}") from exc
+        if not isinstance(hello, dict) or not hello.get("ready"):
+            self.kill()
+            raise RuntimeError(f"cam.py rpc not ready: {hello!r}")
+        self.ready = True
+
+    def _pump_stdout(self) -> None:
+        assert self.proc.stdout is not None
+        try:
+            for line in self.proc.stdout:
+                self._out_q.put(line)
+        finally:
+            self._out_q.put(None)
+
+    def _pump_stderr(self) -> None:
+        assert self.proc.stderr is not None
+        for line in self.proc.stderr:
+            self._err_lines.append(line)
+
+    def alive(self) -> bool:
+        return self.ready and self.proc.poll() is None
+
+    def call(self, args: list[str], timeout: float) -> subprocess.CompletedProcess:
+        if not self.alive() or self.proc.stdin is None:
+            raise RuntimeError("cam.py rpc session is closed")
+        req_obj: dict[str, object] = {"args": args}
+        if args and args[0] == "sh" and timeout > 35.0:
+            req_obj["sh_timeout"] = min(max(timeout - 15.0, 25.0), 120.0)
+        payload = json.dumps(req_obj, ensure_ascii=False) + "\n"
+        self.proc.stdin.write(payload)
+        self.proc.stdin.flush()
+        try:
+            line = self._out_q.get(timeout=timeout)
+        except queue.Empty:
+            self.kill()
+            raise subprocess.TimeoutExpired(self.cmd + args, timeout)
+        if line is None:
+            rc = self.proc.wait(timeout=2.0) if self.proc.poll() is None else self.proc.returncode
+            err_tail = "".join(self._err_lines)
+            self.kill()
+            return subprocess.CompletedProcess(args=args, returncode=rc or 1, stdout="", stderr=err_tail)
+        resp = json.loads(line)
+        return subprocess.CompletedProcess(
+            args=args,
+            returncode=int(resp.get("returncode", 1)),
+            stdout=str(resp.get("stdout", "")),
+            stderr=str(resp.get("stderr", "")),
+        )
+
+    def close(self, wait_msc: bool = True) -> None:
+        if self.proc.poll() is None and self.proc.stdin is not None:
+            try:
+                self.proc.stdin.write(json.dumps({"op": "close", "wait_msc": wait_msc}) + "\n")
+                self.proc.stdin.flush()
+                self.proc.stdin.close()
+                self.proc.wait(timeout=15.0)
+            except Exception:
+                self.kill()
+        else:
+            self.kill()
+        self.ready = False
+
+    def kill(self) -> None:
+        self.ready = False
+        _terminate_proc(self.proc)
+
+
+_ACTIVE_SESSION: _CamRpcSession | None = None
+_RPC_UNSUPPORTED_PATHS: set[str] = set()
+_MAC_SESSION_OPENED: bool = False
+
+
+def close_cam_session(wait_msc: bool = True) -> None:
+    """优雅关闭当前复用的 cam.py rpc 会话并释放 USB。"""
+    global _ACTIVE_SESSION
+    sess = _ACTIVE_SESSION
+    _ACTIVE_SESSION = None
+    if sess is not None:
+        try:
+            sess.close(wait_msc=wait_msc)
+        except Exception:
+            try:
+                sess.kill()
+            except Exception:
+                pass
+
+
+atexit.register(close_cam_session)
+
+
+def _run_cam_oneshot(cam_py: str, args: list[str], timeout: float, env: dict[str, str]) -> subprocess.CompletedProcess:
+    global _MAC_SESSION_OPENED
+    if sys.platform == "darwin":
+        wait_for_camera_mac(initial_delay=3.0 if _MAC_SESSION_OPENED else 0.0)
+        _MAC_SESSION_OPENED = True
+    cmd = _build_cam_cmd(cam_py, args)
     return subprocess.run(
         cmd,
         capture_output=True,
@@ -233,6 +410,42 @@ def run_cam(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProce
     )
 
 
+def run_cam(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+    global _ACTIVE_SESSION, _MAC_SESSION_OPENED
+    cam_py = resolve_cam_py(_ACTIVE_CAM_PY)
+    if not os.path.isfile(cam_py):
+        raise FileNotFoundError(
+            f"未找到 camtool cam.py ({cam_py})，请确认已初始化子模块 (git submodule update --init --recursive) 或通过 --cam-py 指定"
+        )
+    env = _build_cam_env(cam_py)
+    eff_timeout = max(timeout, 90.0) if sys.platform == "darwin" else timeout
+    disable_rpc = os.environ.get("ZVP_NO_CAM_RPC") == "1" or cam_py in _RPC_UNSUPPORTED_PATHS
+
+    if not disable_rpc:
+        if _ACTIVE_SESSION is not None and (not _ACTIVE_SESSION.alive() or _ACTIVE_SESSION.cam_py != cam_py):
+            close_cam_session(wait_msc=False)
+        if _ACTIVE_SESSION is None:
+            if sys.platform == "darwin":
+                wait_for_camera_mac(initial_delay=3.0 if _MAC_SESSION_OPENED else 0.0)
+                _MAC_SESSION_OPENED = True
+            try:
+                _ACTIVE_SESSION = _CamRpcSession(cam_py, env, start_timeout=max(45.0, eff_timeout / 2.0))
+            except subprocess.TimeoutExpired:
+                raise
+            except Exception:
+                # 外部旧版 cam.py 不支持 rpc 子命令时自动回退单次进程调用
+                _RPC_UNSUPPORTED_PATHS.add(cam_py)
+                _ACTIVE_SESSION = None
+        if _ACTIVE_SESSION is not None:
+            try:
+                return _ACTIVE_SESSION.call(args, timeout=eff_timeout)
+            except subprocess.TimeoutExpired:
+                _ACTIVE_SESSION = None
+                raise
+
+    return _run_cam_oneshot(cam_py, args, timeout=eff_timeout, env=env)
+
+
 def print_usb_diagnostics(output_text: str) -> None:
     low = output_text.lower()
     print("\n[USB / 驱动排查指引]")
@@ -240,9 +453,12 @@ def print_usb_diagnostics(output_text: str) -> None:
         print("  - 若相机当前是 MTP / PC遥控 (0x0994) 模式：请在相机 MENU -> 网络/设置 -> USB连接 中切为 [大容量存储 (Mass Storage)]。")
         print("  - 注意：若相机本来就是大容量存储，只是在切入服务模式约 60 秒后退回 0x0994，通常是 Windows 尚未给 054C:0336 安装 libusbK 驱动所致。")
     print("  - 确认 ZV-E10 已开机、USB 模式为 [大容量存储]，且相机屏幕显示「请检查所连接的设备」时切勿拔线。")
-    print("  - Windows 用户请确认以下两个 USB PID 均已在 Zadig 中安装 libusbK 驱动（可勾选 Options -> List All Devices 查看）：")
-    print("      1) Sony MSC 大容量存储模式: VID 054C / PID 0D95")
-    print("      2) Sony 服务模式 (Senser):   VID 054C / PID 0336  <-- 切入服务模式后常会切到此 PID，若尚未装 libusbK 会报找不到设备、超时或退回 0x0994")
+    if sys.platform == "darwin":
+        print("  - macOS 用户请使用 sudo -H uv run ... 运行，切勿在访达中“推出(eject)”相机磁盘（工具会自动 unmountDisk 且不触发回放模式）。")
+    else:
+        print("  - Windows 用户请确认以下两个 USB PID 均已在 Zadig 中安装 libusbK 驱动（可勾选 Options -> List All Devices 查看）：")
+        print("      1) Sony MSC 大容量存储模式: VID 054C / PID 0D95")
+        print("      2) Sony 服务模式 (Senser):   VID 054C / PID 0336  <-- 切入服务模式后常会切到此 PID，若尚未装 libusbK 会报找不到设备、超时或退回 0x0994")
     print("  - 若之前并发运行过 USB 命令导致通道卡死，请断电/重新插拔相机电池后再重试。")
 
 
@@ -560,7 +776,7 @@ def cmd_check() -> int:
     print(f"  libNetService.so @ {NETSVC_EXPECT_OFFSET}: [{slices['net_hex']}]  (expect 90 b5 95 b0) -> {net_tag}")
     print(f"  CautionConfig.so @ {CAUTION_EXPECT_OFFSET}: [{slices['caution_hex']}]           (expect 20)          -> {cau_tag}")
     if not (slices["net_ok"] and slices["caution_ok"]):
-        print("[警告] 检测到部分字节与 2.01/2.02/2.03 预期不一致，请谨慎操作并反馈机型版本！")
+        print("[警告] 检测到部分字节与 2.02 / 2.03 预期不一致（2.01 及更早固件不兼容，请先官方升级至 2.02/2.03），请谨慎操作并反馈机型版本！")
         return 1
     return 0
 
@@ -719,7 +935,7 @@ def cmd_stage_tmp(so_path: str) -> int:
         print(f"错误: 找不到目标共享库 {so_path}")
         print(
             "仓库不再随源码内置 prebuilt/；请先从 GitHub Releases 下载对应版本的 "
-            "libzve10plugin-{full,lite}-{zh,en,vi}.so（或放入 build-release/），\n"
+            "libzve10plugin-{full,lite}-{zh,en,vi,ja,th}.so（或放入 build-release/），\n"
             f"地址: {RELEASES_URL}\n"
             "然后通过 --so <路径> 指定上传（或先在 WSL2/Linux 本地交叉编译 build-arm*）。"
         )
@@ -944,56 +1160,59 @@ def main() -> int:
         parser.print_help()
         return 0
 
-    if args.check:
-        rc = cmd_check()
-        if rc != 0:
-            return rc
-    if args.preload_status:
-        rc = cmd_preload_status()
-        if rc != 0:
-            return rc
-    if args.clean:
-        rc = cmd_clean()
-        if rc != 0:
-            return rc
-    if args.reset_boot_guard:
-        rc = cmd_reset_boot_guard()
-        if rc != 0:
-            return rc
-    if args.stage_tmp:
-        target_so = args.so if args.so else resolve_default_so(args.lang)
-        rc = cmd_stage_tmp(target_so)
-        if rc != 0:
-            return rc
-    if args.enable_preload:
-        rc = cmd_enable_preload()
-        if rc != 0:
-            return rc
-    if args.enable_coldboot:
-        rc = _switch_kemco_warm_mode("0")
-        if rc != 0:
-            return rc
-    if args.restore_warmboot:
-        rc = _switch_kemco_warm_mode("2")
-        if rc != 0:
-            return rc
-    if args.disable_preload:
-        rc = cmd_disable_preload()
-        if rc != 0:
-            return rc
-    if args.uninstall:
-        rc = cmd_uninstall()
-        if rc != 0:
-            return rc
-    if args.reboot:
-        rc = cmd_reboot()
-        if rc != 0:
-            return rc
-    if args.logs:
-        rc = cmd_logs()
-        if rc != 0:
-            return rc
-    return 0
+    try:
+        if args.check:
+            rc = cmd_check()
+            if rc != 0:
+                return rc
+        if args.preload_status:
+            rc = cmd_preload_status()
+            if rc != 0:
+                return rc
+        if args.clean:
+            rc = cmd_clean()
+            if rc != 0:
+                return rc
+        if args.reset_boot_guard:
+            rc = cmd_reset_boot_guard()
+            if rc != 0:
+                return rc
+        if args.stage_tmp:
+            target_so = args.so if args.so else resolve_default_so(args.lang)
+            rc = cmd_stage_tmp(target_so)
+            if rc != 0:
+                return rc
+        if args.enable_preload:
+            rc = cmd_enable_preload()
+            if rc != 0:
+                return rc
+        if args.enable_coldboot:
+            rc = _switch_kemco_warm_mode("0")
+            if rc != 0:
+                return rc
+        if args.restore_warmboot:
+            rc = _switch_kemco_warm_mode("2")
+            if rc != 0:
+                return rc
+        if args.disable_preload:
+            rc = cmd_disable_preload()
+            if rc != 0:
+                return rc
+        if args.uninstall:
+            rc = cmd_uninstall()
+            if rc != 0:
+                return rc
+        if args.reboot:
+            rc = cmd_reboot()
+            if rc != 0:
+                return rc
+        if args.logs:
+            rc = cmd_logs()
+            if rc != 0:
+                return rc
+        return 0
+    finally:
+        close_cam_session()
 
 
 if __name__ == "__main__":
