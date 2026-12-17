@@ -130,3 +130,17 @@ freely, subject to the following restrictions:
     3. This notice may not be removed or altered from any source
     distribution.
 ```
+
+---
+
+## `shenmintao/V-Log-Alchemy` (Apache License 2.0)
+
+11 curated film and camera look profiles (`leica-classic`, `leica-natural`, `red-ipp2-soft`, `red-filmbias`, `red-bleach`, `red-offset`, `red-achromic`, `cineon-2383`, `cineon-3513`, `fuji-acros`, and `nikon-nlog709`) in:
+- `assets/lut/zvp_vlog_alchemy_11.zplook`
+- `assets/lut/zvp_default.zplook` / `include/zvp_zplook_builtins.h` (slots 57–67)
+
+were converted and fitted into ZV-E10 hardware parameter sets from source `.cube` LUTs in `shenmintao/V-Log-Alchemy`.
+
+- Upstream repository: https://github.com/shenmintao/V-Log-Alchemy
+- License: Apache License, Version 2.0 (see `build-looks/vlog_alchemy/LICENSE` or https://www.apache.org/licenses/LICENSE-2.0)
+

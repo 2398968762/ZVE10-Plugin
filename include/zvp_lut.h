@@ -16,9 +16,10 @@ extern "C" {
  * Sony ZV-E10 净室自主四通道色彩滤镜引擎 (LIRO Hook + Ping-Pong SHM + ZPLOOK01)
  * ========================================================================== */
 
-#define ZVP_LUT_MAX_DYN_LOOKS     64u
-#define ZVP_LUT_VISIBLE_LOOKS     64u
-#define ZVP_LUT_NUM_SLOTS         (ZVP_LUT_VISIBLE_LOOKS + 1u) /* 0=关闭, 1..64=自定义滤镜 */
+#define ZVP_LUT_MAX_DYN_LOOKS     72u
+#define ZVP_LUT_LEGACY_64_LOOKS   64u
+#define ZVP_LUT_VISIBLE_LOOKS     72u
+#define ZVP_LUT_NUM_SLOTS         (ZVP_LUT_VISIBLE_LOOKS + 1u) /* 0=关闭, 1..72=自定义滤镜 */
 #define ZVP_LUT_ID_BYTES          32u
 #define ZVP_LUT_NAME_BYTES        64u
 #define ZVP_LUT_SHORT_BYTES       8u
@@ -31,7 +32,8 @@ extern "C" {
 #define ZVP_LUT_BUNDLE_MAX_BYTES       (ZVP_LUT_BUNDLE_HEADER + ZVP_LUT_VISIBLE_LOOKS * ZVP_LUT_BUNDLE_ENTRY_V2 + 4u)
 
 #define ZVP_LUT_CFG_MAGIC         0x5A504346u /* "ZPCF" */
-#define ZVP_LUT_CFG_VERSION       5u
+#define ZVP_LUT_CFG_VERSION       6u
+#define ZVP_LUT_CFG_VERSION_V5    5u
 #define ZVP_LUT_CFG_VERSION_V4    4u
 #define ZVP_LUT_CFG_VERSION_V3    3u
 #define ZVP_LUT_CFG_FLAG_LEGACY_V1 0x01u
@@ -121,8 +123,8 @@ typedef struct zvp_lut_cfg_disk_v2 {
     uint32_t           magic;
     uint32_t           version;
     char               selected_id[ZVP_LUT_ID_BYTES];
-    zvp_lut_cfg_look_t looks[ZVP_LUT_VISIBLE_LOOKS];
-    int8_t             sharpness[ZVP_LUT_VISIBLE_LOOKS];
+    zvp_lut_cfg_look_t looks[ZVP_LUT_LEGACY_64_LOOKS];
+    int8_t             sharpness[ZVP_LUT_LEGACY_64_LOOKS];
     uint32_t           crc32;
 } zvp_lut_cfg_disk_v2_t;
 
@@ -130,10 +132,10 @@ typedef struct zvp_lut_cfg_disk_v3 {
     uint32_t           magic;
     uint32_t           version;
     char               selected_id[ZVP_LUT_ID_BYTES];
-    zvp_lut_cfg_look_t looks[ZVP_LUT_VISIBLE_LOOKS];
-    int8_t             sharpness[ZVP_LUT_VISIBLE_LOOKS];
-    uint8_t            grain[ZVP_LUT_VISIBLE_LOOKS];
-    uint8_t            soft[ZVP_LUT_VISIBLE_LOOKS];
+    zvp_lut_cfg_look_t looks[ZVP_LUT_LEGACY_64_LOOKS];
+    int8_t             sharpness[ZVP_LUT_LEGACY_64_LOOKS];
+    uint8_t            grain[ZVP_LUT_LEGACY_64_LOOKS];
+    uint8_t            soft[ZVP_LUT_LEGACY_64_LOOKS];
     uint32_t           crc32;
 } zvp_lut_cfg_disk_v3_t;
 
@@ -141,15 +143,30 @@ typedef struct zvp_lut_cfg_disk_v4 {
     uint32_t           magic;
     uint32_t           version;
     char               selected_id[ZVP_LUT_ID_BYTES];
-    zvp_lut_cfg_look_t looks[ZVP_LUT_VISIBLE_LOOKS];
-    int8_t             sharpness[ZVP_LUT_VISIBLE_LOOKS];
-    uint8_t            grain[ZVP_LUT_VISIBLE_LOOKS];
-    uint8_t            soft[ZVP_LUT_VISIBLE_LOOKS];
-    char               favorite_ids[ZVP_LUT_VISIBLE_LOOKS][ZVP_LUT_ID_BYTES];
+    zvp_lut_cfg_look_t looks[ZVP_LUT_LEGACY_64_LOOKS];
+    int8_t             sharpness[ZVP_LUT_LEGACY_64_LOOKS];
+    uint8_t            grain[ZVP_LUT_LEGACY_64_LOOKS];
+    uint8_t            soft[ZVP_LUT_LEGACY_64_LOOKS];
+    char               favorite_ids[ZVP_LUT_LEGACY_64_LOOKS][ZVP_LUT_ID_BYTES];
     uint8_t            favorite_count;
     uint8_t            fav_reserved[3];
     uint32_t           crc32;
 } zvp_lut_cfg_disk_v4_t;
+
+typedef struct zvp_lut_cfg_disk_v5 {
+    uint32_t               magic;
+    uint32_t               version;
+    char                   selected_id[ZVP_LUT_ID_BYTES];
+    zvp_lut_cfg_look_t     looks[ZVP_LUT_LEGACY_64_LOOKS];
+    int8_t                 sharpness[ZVP_LUT_LEGACY_64_LOOKS];
+    uint8_t                grain[ZVP_LUT_LEGACY_64_LOOKS];
+    uint8_t                soft[ZVP_LUT_LEGACY_64_LOOKS];
+    char                   favorite_ids[ZVP_LUT_LEGACY_64_LOOKS][ZVP_LUT_ID_BYTES];
+    uint8_t                favorite_count;
+    uint8_t                fav_reserved[3];
+    zvp_lut_ext_adjust_t   ext_looks[ZVP_LUT_LEGACY_64_LOOKS];
+    uint32_t               crc32;
+} zvp_lut_cfg_disk_v5_t;
 
 typedef struct zvp_lut_cfg_disk {
     uint32_t               magic;

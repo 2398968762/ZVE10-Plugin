@@ -118,14 +118,29 @@ def test_builtin_zplook_assets_valid() -> None:
     magic, ver, cnt, entry_sz, _ = struct.unpack_from("<8sIIII", blob, 0)
     assert magic == b"ZPLOOK01"
     assert ver == 2
-    assert cnt == 56
+    assert cnt == 67
     assert entry_sz == 2656
-    assert len(blob) == 24 + 56 * 2656 + 4
+    assert len(blob) == 24 + 67 * 2656 + 4
     assert struct.unpack_from("<I", blob, len(blob) - 4)[0] == (zlib.crc32(blob[:-4]) & 0xFFFFFFFF)
     for i in range(cnt):
         e = blob[24 + i * 2656 : 24 + (i + 1) * 2656]
         ext_flags = struct.unpack_from("<I", e, 2600)[0]
         assert ext_flags in (0, 1)
+        assert struct.unpack_from("<I", e, 2652)[0] == (zlib.crc32(e[:2652]) & 0xFFFFFFFF)
+
+    addon_path = ROOT_DIR / "assets/lut/zvp_vlog_alchemy_11.zplook"
+    assert addon_path.exists(), f"缺少 V-Log-Alchemy 扩展包: {addon_path}"
+    addon_blob = addon_path.read_bytes()
+    a_magic, a_ver, a_cnt, a_esz, _ = struct.unpack_from("<8sIIII", addon_blob, 0)
+    assert a_magic == b"ZPLOOK01"
+    assert a_ver == 2
+    assert a_cnt == 11
+    assert a_esz == 2656
+    assert len(addon_blob) == 24 + 11 * 2656 + 4
+    assert struct.unpack_from("<I", addon_blob, len(addon_blob) - 4)[0] == (zlib.crc32(addon_blob[:-4]) & 0xFFFFFFFF)
+    for i in range(a_cnt):
+        e = addon_blob[24 + i * 2656 : 24 + (i + 1) * 2656]
+        assert struct.unpack_from("<I", e, 2600)[0] in (0, 1)
         assert struct.unpack_from("<I", e, 2652)[0] == (zlib.crc32(e[:2652]) & 0xFFFFFFFF)
 
     v1_path = ROOT_DIR / "assets/lut/zvp_v1.zplook"

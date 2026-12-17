@@ -185,6 +185,34 @@ def torch_srgb_to_lab(rgb: torch.Tensor) -> torch.Tensor:
     return torch.stack([L, a, b], dim=-1)
 
 
+_M_709_TO_VGAMUT = np.array(
+    [
+        [0.58519615, 0.32264162, 0.09216223],
+        [0.07858857, 0.81962711, 0.10178432],
+        [0.02279424, 0.11421702, 0.86298874],
+    ],
+    dtype=np.float64,
+)
+
+
+def rec709_linear_to_vlog_vgamut_np(lin_709: np.ndarray, ev_shift: float = 0.0) -> np.ndarray:
+    """将 Rec.709 线性 RGB 转换到 Panasonic V-Gamut / V-Log ([0, 1])。"""
+    lin = np.maximum(np.asarray(lin_709, dtype=np.float64), 0.0)
+    if ev_shift != 0.0:
+        lin = lin * (2.0 ** float(ev_shift))
+    vg = np.maximum(lin @ _M_709_TO_VGAMUT.T, 0.0)
+    cut = 0.01
+    c = 0.241514
+    b = 0.00873
+    d = 0.598206
+    vlog = np.where(
+        vg < cut,
+        5.6 * vg + 0.125,
+        c * np.log10(np.maximum(vg + b, 1e-12)) + d,
+    )
+    return np.clip(vlog, 0.0, 1.0).astype(np.float32)
+
+
 def srgb_to_lab_np(rgb01: np.ndarray) -> np.ndarray:
     """将 [0, 1] sRGB NumPy 数组转为 CIELAB (D65)。"""
     with torch.no_grad():
@@ -524,6 +552,25 @@ def _generate_sample_palette() -> tuple[np.ndarray, np.ndarray]:
     return all_src.astype(np.float64), is_gray
 
 
+def _default_hdr_headroom_ev(input_space: str, hdr_headroom_ev: float | None) -> float:
+    """Log 输入空间默认激活 1.0 EV HDR 过曝补充采样；非 Log 默认 0.0。"""
+    raw = (1.0 if input_space in ("slog3", "vlog") else 0.0) if hdr_headroom_ev is None else float(hdr_headroom_ev)
+    return min(max(raw, 0.0), 1.0)
+
+
+def _convert_hdr_linear_to_cube_input(
+    lin_hdr: np.ndarray, src_ext: np.ndarray, input_space: str, ev_shift: float = 0.0
+) -> np.ndarray:
+    """将 HDR 线性扩展样本转换至 .cube 期望的输入空间。"""
+    if input_space == "slog3":
+        return rec709_linear_to_slog3_sgamut3cine_np(lin_hdr, ev_shift=ev_shift)
+    if input_space == "vlog":
+        return rec709_linear_to_vlog_vgamut_np(lin_hdr, ev_shift=ev_shift)
+    if input_space == "linear":
+        return lin_hdr
+    return src_ext
+
+
 def _convert_srgb_to_cube_input(
     all_src: np.ndarray, input_space: str, ev_shift: float = 0.0
 ) -> np.ndarray:
@@ -535,6 +582,9 @@ def _convert_srgb_to_cube_input(
     if input_space == "slog3":
         lin709 = srgb_to_linear_np(all_src)
         return rec709_linear_to_slog3_sgamut3cine_np(lin709, ev_shift=ev_shift)
+    if input_space == "vlog":
+        lin709 = srgb_to_linear_np(all_src)
+        return rec709_linear_to_vlog_vgamut_np(lin709, ev_shift=ev_shift)
     raise ValueError(f"未知 input_space: {input_space}")
 
 
@@ -589,17 +639,11 @@ def build_training_samples_from_cube(
     lut_in = _convert_srgb_to_cube_input(all_src, input_space, ev_shift=ev_shift)
     tgt = eval_cube_trilinear(lut_in, table_rgb, dmin, dmax)
 
-    eff_ev = (1.0 if input_space == "slog3" else 0.0) if hdr_headroom_ev is None else float(hdr_headroom_ev)
-    eff_ev = min(max(eff_ev, 0.0), 1.0)
+    eff_ev = _default_hdr_headroom_ev(input_space, hdr_headroom_ev)
     if eff_ev > 0.0:
         lin_hdr, src_ext, gray_hdr = _generate_hdr_linear_samples(eff_ev)
         if len(lin_hdr) > 0:
-            if input_space == "slog3":
-                hdr_in = rec709_linear_to_slog3_sgamut3cine_np(lin_hdr, ev_shift=ev_shift)
-            elif input_space == "linear":
-                hdr_in = lin_hdr
-            else:
-                hdr_in = src_ext
+            hdr_in = _convert_hdr_linear_to_cube_input(lin_hdr, src_ext, input_space, ev_shift=ev_shift)
             tgt_hdr = eval_cube_trilinear(hdr_in, table_rgb, dmin, dmax)
             all_src = np.vstack([all_src, src_ext])
             tgt = np.vstack([tgt, tgt_hdr])
@@ -790,16 +834,11 @@ def _sample_paired_lut_tables(
             if (warm_table is not None and wmin is not None and wmax is not None)
             else None
         )
-        eff_ev = (1.0 if input_space == "slog3" else 0.0) if hdr_headroom_ev is None else float(hdr_headroom_ev)
-        eff_ev = min(max(eff_ev, 0.0), 1.0)
+        eff_ev = _default_hdr_headroom_ev(input_space, hdr_headroom_ev)
         if eff_ev > 0.0 and base_cube_path is None:
             lin_hdr, src_ext, gray_hdr = _generate_hdr_linear_samples(eff_ev)
             if len(lin_hdr) > 0:
-                hdr_in = (
-                    rec709_linear_to_slog3_sgamut3cine_np(lin_hdr, ev_shift=ev_shift)
-                    if input_space == "slog3"
-                    else (lin_hdr if input_space == "linear" else src_ext)
-                )
+                hdr_in = _convert_hdr_linear_to_cube_input(lin_hdr, src_ext, input_space, ev_shift=ev_shift)
                 tgt_hdr = eval_cube_trilinear(hdr_in, tgt_table, tmin, tmax)
                 src_out = np.vstack([src_out, src_ext])
                 tgt_out = np.vstack([tgt_out, tgt_hdr])
@@ -2776,8 +2815,8 @@ def main() -> int:
     parser.add_argument("--wb-reg", type=float, default=0.02, help="Stage 3 多色温 (d1, d2) 先验 L2 正则系数（默认 0.02）")
     parser.add_argument("--base-dcp", type=Path, default=None, help="当使用 --dcp 时的基准 Standard .dcp（提取相对风格差异）")
     parser.add_argument("--dcp-raw-exposure", action="store_true", help="保留 target 与 base DCP 间的 BaselineExposureOffset 差值")
-    parser.add_argument("--input-space", choices=["srgb", "slog3", "linear", "prophoto18"], default="srgb", help=".cube 输入色彩空间")
-    parser.add_argument("--ev-shift", type=float, default=0.0, help="当 input-space=slog3 时的 CineEI EV 补偿")
+    parser.add_argument("--input-space", choices=["srgb", "slog3", "vlog", "linear", "prophoto18"], default="srgb", help=".cube 输入色彩空间")
+    parser.add_argument("--ev-shift", type=float, default=0.0, help="当 input-space=slog3/vlog 时的 EV 补偿")
     parser.add_argument(
         "--hdr-headroom-ev",
         type=float,
@@ -2828,15 +2867,7 @@ def main() -> int:
     args = parser.parse_args()
 
     calib_data = json.loads(args.calib.read_text(encoding="utf-8"))
-    eff_hdr_ev = min(
-        max(
-            (1.0 if args.input_space == "slog3" else 0.0)
-            if args.hdr_headroom_ev is None
-            else float(args.hdr_headroom_ev),
-            0.0,
-        ),
-        1.0,
-    )
+    eff_hdr_ev = _default_hdr_headroom_ev(args.input_space, args.hdr_headroom_ev)
     wb_telemetry = (
         json.loads(args.wb_telemetry.read_text(encoding="utf-8"))
         if args.wb_telemetry is not None

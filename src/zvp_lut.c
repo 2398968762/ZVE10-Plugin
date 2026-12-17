@@ -11,17 +11,21 @@
 _Static_assert(sizeof(zvp_lut_adjust_t) == 6, "zvp_lut_adjust_t must be 6 bytes");
 _Static_assert(sizeof(zvp_lut_ext_adjust_t) == 4, "zvp_lut_ext_adjust_t must be 4 bytes");
 _Static_assert(sizeof(zvp_lut_cfg_look_t) == 38, "zvp_lut_cfg_look_t must be 38 bytes");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v2_t, sharpness) == 40u + ZVP_LUT_VISIBLE_LOOKS * 38u, "v2 cfg sharpness offset mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v2_t, crc32) == 40u + ZVP_LUT_VISIBLE_LOOKS * 39u, "v2 cfg crc32 offset mismatch");
-_Static_assert(sizeof(zvp_lut_cfg_disk_v2_t) == 44u + ZVP_LUT_VISIBLE_LOOKS * 39u, "v2 cfg size mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, sharpness) == 40u + ZVP_LUT_VISIBLE_LOOKS * 38u, "v3 cfg sharpness offset mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, grain) == 40u + ZVP_LUT_VISIBLE_LOOKS * 39u, "v3 cfg grain offset mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, soft) == 40u + ZVP_LUT_VISIBLE_LOOKS * 40u, "v3 cfg soft offset mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, crc32) == 40u + ZVP_LUT_VISIBLE_LOOKS * 41u, "v3 cfg crc32 offset mismatch");
-_Static_assert(sizeof(zvp_lut_cfg_disk_v3_t) == 44u + ZVP_LUT_VISIBLE_LOOKS * 41u, "v3 cfg size mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v4_t, favorite_ids) == 40u + ZVP_LUT_VISIBLE_LOOKS * 41u, "v4 cfg favorite_ids offset mismatch");
-_Static_assert(offsetof(zvp_lut_cfg_disk_v4_t, crc32) == 44u + ZVP_LUT_VISIBLE_LOOKS * (41u + ZVP_LUT_ID_BYTES), "v4 cfg crc32 offset mismatch");
-_Static_assert(sizeof(zvp_lut_cfg_disk_v4_t) == 48u + ZVP_LUT_VISIBLE_LOOKS * (41u + ZVP_LUT_ID_BYTES), "zvp_lut_cfg_disk_v4_t size mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v2_t, sharpness) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 38u, "v2 cfg sharpness offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v2_t, crc32) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 39u, "v2 cfg crc32 offset mismatch");
+_Static_assert(sizeof(zvp_lut_cfg_disk_v2_t) == 44u + ZVP_LUT_LEGACY_64_LOOKS * 39u, "v2 cfg size mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, sharpness) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 38u, "v3 cfg sharpness offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, grain) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 39u, "v3 cfg grain offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, soft) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 40u, "v3 cfg soft offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v3_t, crc32) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 41u, "v3 cfg crc32 offset mismatch");
+_Static_assert(sizeof(zvp_lut_cfg_disk_v3_t) == 44u + ZVP_LUT_LEGACY_64_LOOKS * 41u, "v3 cfg size mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v4_t, favorite_ids) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 41u, "v4 cfg favorite_ids offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v4_t, crc32) == 44u + ZVP_LUT_LEGACY_64_LOOKS * (41u + ZVP_LUT_ID_BYTES), "v4 cfg crc32 offset mismatch");
+_Static_assert(sizeof(zvp_lut_cfg_disk_v4_t) == 48u + ZVP_LUT_LEGACY_64_LOOKS * (41u + ZVP_LUT_ID_BYTES), "zvp_lut_cfg_disk_v4_t size mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v5_t, favorite_ids) == 40u + ZVP_LUT_LEGACY_64_LOOKS * 41u, "v5 cfg favorite_ids offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v5_t, ext_looks) == 44u + ZVP_LUT_LEGACY_64_LOOKS * (41u + ZVP_LUT_ID_BYTES), "v5 cfg ext_looks offset mismatch");
+_Static_assert(offsetof(zvp_lut_cfg_disk_v5_t, crc32) == 44u + ZVP_LUT_LEGACY_64_LOOKS * (45u + ZVP_LUT_ID_BYTES), "v5 cfg crc32 offset mismatch");
+_Static_assert(sizeof(zvp_lut_cfg_disk_v5_t) == 48u + ZVP_LUT_LEGACY_64_LOOKS * (45u + ZVP_LUT_ID_BYTES), "zvp_lut_cfg_disk_v5_t size mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_t, sharpness) == 40u + ZVP_LUT_VISIBLE_LOOKS * 38u, "cfg sharpness offset mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_t, grain) == 40u + ZVP_LUT_VISIBLE_LOOKS * 39u, "cfg grain offset mismatch");
 _Static_assert(offsetof(zvp_lut_cfg_disk_t, soft) == 40u + ZVP_LUT_VISIBLE_LOOKS * 40u, "cfg soft offset mismatch");
@@ -105,6 +109,8 @@ bool zvp_lut_look_is_monochrome(const char *look_id, const int16_t photo_mat[9])
     if (look_id && look_id[0] != '\0') {
         if (ascii_contains_ci(look_id, "mono") ||
             ascii_contains_ci(look_id, "sepia") ||
+            ascii_contains_ci(look_id, "acros") ||
+            ascii_contains_ci(look_id, "achromic") ||
             ascii_has_token_ci(look_id, "bw") ||
             ascii_has_token_ci(look_id, "se")) {
             return true;
@@ -622,10 +628,19 @@ static bool cfg_valid(const zvp_lut_cfg_disk_t *cfg)
     return zvp_lut_crc32(cfg, sizeof(*cfg) - sizeof(cfg->crc32)) == cfg->crc32;
 }
 
+static bool cfg_valid_v5(const zvp_lut_cfg_disk_v5_t *cfg)
+{
+    if (!cfg || cfg->magic != ZVP_LUT_CFG_MAGIC || cfg->version != ZVP_LUT_CFG_VERSION_V5 ||
+        cfg->favorite_count > ZVP_LUT_LEGACY_64_LOOKS) {
+        return false;
+    }
+    return zvp_lut_crc32(cfg, sizeof(*cfg) - sizeof(cfg->crc32)) == cfg->crc32;
+}
+
 static bool cfg_valid_v4(const zvp_lut_cfg_disk_v4_t *cfg)
 {
     if (!cfg || cfg->magic != ZVP_LUT_CFG_MAGIC || cfg->version != ZVP_LUT_CFG_VERSION_V4 ||
-        cfg->favorite_count > ZVP_LUT_VISIBLE_LOOKS) {
+        cfg->favorite_count > ZVP_LUT_LEGACY_64_LOOKS) {
         return false;
     }
     return zvp_lut_crc32(cfg, sizeof(*cfg) - sizeof(cfg->crc32)) == cfg->crc32;
@@ -662,6 +677,24 @@ static bool read_cfg_from_disk(const zvp_lut_ctx_t *ctx, zvp_lut_cfg_disk_t *out
         if (got == sizeof(*buf) && cfg_valid(buf)) {
             *out_cfg = *buf;
             ok = true;
+        } else if (got == sizeof(zvp_lut_cfg_disk_v5_t)) {
+            zvp_lut_cfg_disk_v5_t v5;
+            memcpy(&v5, buf, sizeof(v5));
+            if (cfg_valid_v5(&v5)) {
+                memset(out_cfg, 0, sizeof(*out_cfg));
+                out_cfg->magic = ZVP_LUT_CFG_MAGIC;
+                out_cfg->version = ZVP_LUT_CFG_VERSION;
+                memcpy(out_cfg->selected_id, v5.selected_id, sizeof(out_cfg->selected_id));
+                memcpy(out_cfg->looks, v5.looks, sizeof(v5.looks));
+                memcpy(out_cfg->sharpness, v5.sharpness, sizeof(v5.sharpness));
+                memcpy(out_cfg->grain, v5.grain, sizeof(v5.grain));
+                memcpy(out_cfg->soft, v5.soft, sizeof(v5.soft));
+                memcpy(out_cfg->favorite_ids, v5.favorite_ids, sizeof(v5.favorite_ids));
+                out_cfg->favorite_count = v5.favorite_count;
+                memcpy(out_cfg->fav_reserved, v5.fav_reserved, sizeof(v5.fav_reserved));
+                memcpy(out_cfg->ext_looks, v5.ext_looks, sizeof(v5.ext_looks));
+                ok = true;
+            }
         } else if (got == sizeof(zvp_lut_cfg_disk_v4_t)) {
             zvp_lut_cfg_disk_v4_t v4;
             memcpy(&v4, buf, sizeof(v4));
@@ -669,14 +702,14 @@ static bool read_cfg_from_disk(const zvp_lut_ctx_t *ctx, zvp_lut_cfg_disk_t *out
                 memset(out_cfg, 0, sizeof(*out_cfg));
                 out_cfg->magic = ZVP_LUT_CFG_MAGIC;
                 out_cfg->version = ZVP_LUT_CFG_VERSION;
-                memcpy(out_cfg->selected_id, v4.selected_id, sizeof(out_cfg->selected_id));
-                memcpy(out_cfg->looks, v4.looks, sizeof(out_cfg->looks));
-                memcpy(out_cfg->sharpness, v4.sharpness, sizeof(out_cfg->sharpness));
-                memcpy(out_cfg->grain, v4.grain, sizeof(out_cfg->grain));
-                memcpy(out_cfg->soft, v4.soft, sizeof(out_cfg->soft));
-                memcpy(out_cfg->favorite_ids, v4.favorite_ids, sizeof(out_cfg->favorite_ids));
+                memcpy(out_cfg->selected_id, v4.selected_id, sizeof(v4.selected_id));
+                memcpy(out_cfg->looks, v4.looks, sizeof(v4.looks));
+                memcpy(out_cfg->sharpness, v4.sharpness, sizeof(v4.sharpness));
+                memcpy(out_cfg->grain, v4.grain, sizeof(v4.grain));
+                memcpy(out_cfg->soft, v4.soft, sizeof(v4.soft));
+                memcpy(out_cfg->favorite_ids, v4.favorite_ids, sizeof(v4.favorite_ids));
                 out_cfg->favorite_count = v4.favorite_count;
-                memcpy(out_cfg->fav_reserved, v4.fav_reserved, sizeof(out_cfg->fav_reserved));
+                memcpy(out_cfg->fav_reserved, v4.fav_reserved, sizeof(v4.fav_reserved));
                 ok = true;
             }
         } else if (got == sizeof(zvp_lut_cfg_disk_v3_t)) {
@@ -686,11 +719,11 @@ static bool read_cfg_from_disk(const zvp_lut_ctx_t *ctx, zvp_lut_cfg_disk_t *out
                 memset(out_cfg, 0, sizeof(*out_cfg));
                 out_cfg->magic = ZVP_LUT_CFG_MAGIC;
                 out_cfg->version = ZVP_LUT_CFG_VERSION;
-                memcpy(out_cfg->selected_id, v3.selected_id, sizeof(out_cfg->selected_id));
-                memcpy(out_cfg->looks, v3.looks, sizeof(out_cfg->looks));
-                memcpy(out_cfg->sharpness, v3.sharpness, sizeof(out_cfg->sharpness));
-                memcpy(out_cfg->grain, v3.grain, sizeof(out_cfg->grain));
-                memcpy(out_cfg->soft, v3.soft, sizeof(out_cfg->soft));
+                memcpy(out_cfg->selected_id, v3.selected_id, sizeof(v3.selected_id));
+                memcpy(out_cfg->looks, v3.looks, sizeof(v3.looks));
+                memcpy(out_cfg->sharpness, v3.sharpness, sizeof(v3.sharpness));
+                memcpy(out_cfg->grain, v3.grain, sizeof(v3.grain));
+                memcpy(out_cfg->soft, v3.soft, sizeof(v3.soft));
                 ok = true;
             }
         } else if (got == sizeof(zvp_lut_cfg_disk_v2_t)) {
@@ -700,9 +733,9 @@ static bool read_cfg_from_disk(const zvp_lut_ctx_t *ctx, zvp_lut_cfg_disk_t *out
                 memset(out_cfg, 0, sizeof(*out_cfg));
                 out_cfg->magic = ZVP_LUT_CFG_MAGIC;
                 out_cfg->version = ZVP_LUT_CFG_VERSION;
-                memcpy(out_cfg->selected_id, v2.selected_id, sizeof(out_cfg->selected_id));
-                memcpy(out_cfg->looks, v2.looks, sizeof(out_cfg->looks));
-                memcpy(out_cfg->sharpness, v2.sharpness, sizeof(out_cfg->sharpness));
+                memcpy(out_cfg->selected_id, v2.selected_id, sizeof(v2.selected_id));
+                memcpy(out_cfg->looks, v2.looks, sizeof(v2.looks));
+                memcpy(out_cfg->sharpness, v2.sharpness, sizeof(v2.sharpness));
                 ok = true;
             }
         }
@@ -1789,6 +1822,12 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
                  (ctx->num_slots == 56u && strcmp(ctx->look_ids[55], "hasselblad-x2d") == 0) ||
                  (ctx->num_slots == 57u && strcmp(ctx->look_ids[56], "hasselblad-hncsf") == 0 &&
                   strcmp(ctx->look_short_names[56], "HNCSF") == 0))) {
+                stale_builtin = true;
+            }
+            if (!stale_builtin &&
+                ((got == 148764u && bundle_fnv == 0x9837847010BB10C0ULL) ||
+                 (strcmp(ctx->look_ids[1], "zve10m2-st") == 0 && ctx->num_slots == 57u &&
+                  strcmp(ctx->look_ids[56], "hasselblad-hncsf") == 0))) {
                 stale_builtin = true;
             }
             if (!stale_builtin) {
@@ -3037,6 +3076,17 @@ const char *zvp_lut_short_display_name(const char *look_id, const char *raw_name
         { "pentax-portrait",  "PX_Portrait",   "PXP"  },
         { "pentax-vibrant",   "PX_Vibrant",    "PXV"  },
         { "leica-m8",         "Leica_M8",      "M8"   },
+        { "leica-classic",    "Leica_Classic", "L-Cls" },
+        { "leica-natural",    "Leica_Natural", "L-Nat" },
+        { "red-ipp2-soft",    "RED_IPP2Soft",  "RED-S" },
+        { "red-filmbias",     "RED_FilmBias",  "RED-F" },
+        { "red-bleach",       "RED_Bleach",    "RED-B" },
+        { "red-offset",       "RED_Offset",    "RED-O" },
+        { "red-achromic",     "RED_Achromic",  "RED-BW" },
+        { "cineon-2383",      "Kodak_2383",    "2383" },
+        { "cineon-3513",      "Fuji_3513DI",   "3513" },
+        { "fuji-acros",       "Acros",         "ACROS" },
+        { "nikon-nlog709",    "Nikon_NLog",    "NLog" },
     };
     const size_t n = sizeof(k_short_map) / sizeof(k_short_map[0]);
     if (look_id && look_id[0]) {

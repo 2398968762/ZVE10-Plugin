@@ -1326,10 +1326,10 @@ static void test_lut_core_and_bundle(void)
     zvp_lut_ctx_t ctx;
     zvp_lut_init(&ctx, &ops);
 
-    /* 1. 首次开机默认关闭 LUT: 释放内置 56 款 ZPLOOK01 至闪存，延迟安装 LIRO Hook */
+    /* 1. 首次开机默认关闭 LUT: 释放内置 67 款 ZPLOOK01 至闪存，延迟安装 LIRO Hook */
     assert(zvp_lut_boot_activate(&ctx) == 0);
     assert(ctx.bundle_ready && ctx.bundle_from_embedded);
-    assert(ctx.num_slots == 57u);
+    assert(ctx.num_slots == 68u);
     assert(ctx.active_sel == 0u);
     assert(!ctx.hook_installed && g_mock_lut_phys_writes == 0);
     assert(g_mock_lut_bundle_disk_len == G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE);
@@ -1338,7 +1338,7 @@ static void test_lut_core_and_bundle(void)
     g_mock_lut_bundle_disk[100] ^= 0x5Au;
     assert(zvp_lut_load_bundle_and_cfg(&ctx) == 0);
     assert(ctx.bundle_from_embedded);
-    assert(ctx.num_slots == 57u);
+    assert(ctx.num_slots == 68u);
 
     /* 3. 选中第 21 款 ClassicNeg: 触发按需安装 LIRO Hook + 写入 Ping-Pong SHM + 预览刷新 + 写 zvp_color.cfg */
     assert(strcmp(ctx.look_ids[21], "fuji-nc") == 0);
@@ -1451,13 +1451,13 @@ static void test_lut_core_and_bundle(void)
 #if ZVP_FEAT_LUT_LEGACY_V1
     assert(sd_cnt == 3u);
     assert(!sd_items[0].is_embedded && sd_items[0].look_count == 3u);
-    assert(sd_items[1].is_embedded && sd_items[1].look_count == 56u);
+    assert(sd_items[1].is_embedded && sd_items[1].look_count == 67u);
     assert(sd_items[2].is_embedded && sd_items[2].look_count == 56u &&
            strcmp(sd_items[2].path, ZVP_LUT_EMBED_LEGACY_V1_PATH) == 0);
 #else
     assert(sd_cnt == 2u);
     assert(!sd_items[0].is_embedded && sd_items[0].look_count == 3u);
-    assert(sd_items[1].is_embedded && sd_items[1].look_count == 56u);
+    assert(sd_items[1].is_embedded && sd_items[1].look_count == 67u);
 #endif
 
     /* 8a. 损坏的 SD 卡包校验失败时不得破坏现行 SHM 与目录状态 */
@@ -1465,7 +1465,7 @@ static void test_lut_core_and_bundle(void)
     uint32_t old_gen = g_mock_color_shm.generation;
     g_mock_lut_sd_disk[ZVP_LUT_BUNDLE_HEADER + 120u] ^= 0x33u;
     assert(zvp_lut_hot_import_item(&ctx, &sd_items[0]) < 0);
-    assert(ctx.bundle_digest == old_digest && ctx.num_slots == 57u && ctx.active_sel == 4u);
+    assert(ctx.bundle_digest == old_digest && ctx.num_slots == 68u && ctx.active_sel == 4u);
     assert(g_mock_color_shm.generation == old_gen);
 
     /* 8b. 恢复有效 SD 包后正常热导入 3 款自定义包 -> 原子切至 Kodak2383 并刷新 SHM */
@@ -1479,9 +1479,9 @@ static void test_lut_core_and_bundle(void)
     assert(g_mock_color_shm.generation == old_gen + 1u);
     assert(g_mock_lut_bundle_disk_len == g_mock_lut_sd_disk_len);
 
-    /* 8c. 一键恢复内置默认 56 款 */
+    /* 8c. 一键恢复内置默认 67 款 */
     assert(zvp_lut_hot_import_item(&ctx, &sd_items[1]) == 0);
-    assert(ctx.bundle_from_embedded && ctx.num_slots == 57u && ctx.active_sel == 1u);
+    assert(ctx.bundle_from_embedded && ctx.num_slots == 68u && ctx.active_sel == 1u);
     assert(ctx.active_embed_kind == 1u);
 
     /* 8d. 可选附加扩展包（如外部测试包）：验证单默认包仅 1 项内置，挂载可选包后亦可正常热切 */
@@ -1517,7 +1517,7 @@ static void test_lut_core_and_bundle(void)
     const uint32_t opt_total = 5u;
     assert(sd_cnt == opt_total);
     assert(!sd_items[0].is_embedded && !sd_items[0].is_current);
-    assert(sd_items[1].is_embedded && sd_items[1].look_count == 56u && sd_items[1].is_current);
+    assert(sd_items[1].is_embedded && sd_items[1].look_count == 67u && sd_items[1].is_current);
     assert(sd_items[2].is_embedded && sd_items[2].look_count == 56u && !sd_items[2].is_current);
     assert(sd_items[opt1_idx].is_embedded && sd_items[opt1_idx].look_count == 2u && !sd_items[opt1_idx].is_current);
     assert(sd_items[opt2_idx].is_embedded && sd_items[opt2_idx].look_count == 1u && !sd_items[opt2_idx].is_current);
@@ -1527,7 +1527,7 @@ static void test_lut_core_and_bundle(void)
     const uint32_t opt_total = 4u;
     assert(sd_cnt == opt_total);
     assert(!sd_items[0].is_embedded && !sd_items[0].is_current);
-    assert(sd_items[1].is_embedded && sd_items[1].look_count == 56u && sd_items[1].is_current);
+    assert(sd_items[1].is_embedded && sd_items[1].look_count == 67u && sd_items[1].is_current);
     assert(sd_items[opt1_idx].is_embedded && sd_items[opt1_idx].look_count == 2u && !sd_items[opt1_idx].is_current);
     assert(sd_items[opt2_idx].is_embedded && sd_items[opt2_idx].look_count == 1u && !sd_items[opt2_idx].is_current);
 #endif
@@ -1558,17 +1558,37 @@ static void test_lut_core_and_bundle(void)
     zvp_lut_init(&ctx, &ops);
     assert(zvp_lut_boot_activate(&ctx) == 0);
     assert(ctx.bundle_from_embedded && ctx.active_embed_kind == 1u);
-    assert(ctx.num_slots == 57u);
+    assert(ctx.num_slots == 68u);
     assert(strcmp(ctx.look_ids[44], "arri-neutral") == 0 && strcmp(ctx.look_names[44], "Neutral") == 0);
     assert(strcmp(ctx.look_ids[53], "arri-visionteal") == 0 && strcmp(ctx.look_names[53], "VisionTeal") == 0);
     assert(strcmp(ctx.look_ids[54], "hasselblad-natural") == 0 && strcmp(ctx.look_short_names[54], "Hassel") == 0);
     assert(strcmp(ctx.look_ids[55], "hasselblad-x2d") == 0 && strcmp(ctx.look_short_names[55], "HNCS+") == 0);
     assert(strcmp(ctx.look_ids[56], "hasselblad-hncsf") == 0 && strcmp(ctx.look_names[56], "HNCS") == 0 && strcmp(ctx.look_short_names[56], "HNCS") == 0);
+    assert(strcmp(ctx.look_ids[57], "leica-classic") == 0 && strcmp(ctx.look_short_names[57], "L-Cls") == 0);
+    assert(strcmp(ctx.look_ids[63], "red-achromic") == 0 && strcmp(ctx.look_short_names[63], "RED-BW") == 0);
+    assert(strcmp(ctx.look_ids[64], "cineon-2383") == 0 && strcmp(ctx.look_short_names[64], "2383") == 0);
+    assert(strcmp(ctx.look_ids[66], "fuji-acros") == 0 && strcmp(ctx.look_short_names[66], "ACROS") == 0);
+    assert(strcmp(ctx.look_ids[67], "nikon-nlog709") == 0 && strcmp(ctx.look_short_names[67], "NLog") == 0);
     assert(memcmp(g_mock_lut_bundle_disk, g_zvp_zplook_default_blob, G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE) == 0);
     /* 二次冷启动时已持久化的新版默认包不得误触发 stale_builtin，须直接走闪存缓存并保持 embed_kind==1 */
     zvp_lut_init(&ctx, &ops);
     assert(zvp_lut_boot_activate(&ctx) == 0);
     assert(!ctx.bundle_from_embedded && ctx.active_embed_kind == 1u);
+
+    /* 8e1. 模拟旧版 56 款 V2 默认包升级：冷启动应自动识别 stale_builtin 并无缝迁移至 67 款新版 */
+    {
+        static uint8_t old_v2_56[ZVP_LUT_BUNDLE_HEADER + 56u * ZVP_LUT_BUNDLE_ENTRY_V2 + 4u];
+        memcpy(old_v2_56, g_zvp_zplook_default_blob, ZVP_LUT_BUNDLE_HEADER + 56u * ZVP_LUT_BUNDLE_ENTRY_V2);
+        wr_le32_test(old_v2_56 + 12u, 56u);
+        wr_le32_test(old_v2_56 + sizeof(old_v2_56) - 4u,
+                     zvp_lut_crc32(old_v2_56, sizeof(old_v2_56) - 4u));
+        memcpy(g_mock_lut_bundle_disk, old_v2_56, sizeof(old_v2_56));
+        g_mock_lut_bundle_disk_len = sizeof(old_v2_56);
+        zvp_lut_init(&ctx, &ops);
+        assert(zvp_lut_boot_activate(&ctx) == 0);
+        assert(ctx.bundle_from_embedded && ctx.num_slots == 68u);
+        assert(g_mock_lut_bundle_disk_len == G_ZVP_ZPLOOK_DEFAULT_BLOB_SIZE);
+    }
 
 #if ZVP_FEAT_LUT_LEGACY_V1
     /* 8e2. 内置 V1 / V2 双版本切换与持久化，及老用户无标志 V1 自动升 V2 */
@@ -1633,6 +1653,12 @@ static void test_lut_core_and_bundle(void)
     assert(strcmp(zvp_lut_short_display_name("g9m2-leica-mono", "G9_LeicaMono"), "G9LM") == 0);
     assert(strcmp(zvp_lut_short_display_name("pentax-vibrant", "PX_Vibrant"), "PXV") == 0);
     assert(strcmp(zvp_lut_short_display_name("leica-m8", "Leica_M8"), "M8") == 0);
+    assert(strcmp(zvp_lut_short_display_name("leica-classic", "Leica_Classic"), "L-Cls") == 0);
+    assert(strcmp(zvp_lut_short_display_name("cineon-2383", "Kodak_2383"), "2383") == 0);
+    assert(strcmp(zvp_lut_short_display_name("fuji-acros", "Acros"), "ACROS") == 0);
+    assert(strcmp(zvp_lut_short_display_name("red-achromic", "RED_Achromic"), "RED-BW") == 0);
+    assert(zvp_lut_look_is_monochrome("fuji-acros", NULL));
+    assert(zvp_lut_look_is_monochrome("red-achromic", NULL));
     assert(strcmp(zvp_lut_short_display_name("custom-new-id", "ClassicChrome"), "CC") == 0);
     assert(strcmp(zvp_lut_short_display_name("custom-2383", "Kodak2383"), "Kodak2383") == 0);
 
@@ -3091,7 +3117,7 @@ static void test_full_reset_completeness(void)
     assert(!ctx.hook_installed);
     assert(!ctx.pal_override_active);
     assert(ctx.bundle_from_embedded && ctx.active_embed_kind == 1u);
-    assert(ctx.num_slots == 57u);
+    assert(ctx.num_slots == 68u);
     assert(g_mock_color_shm.magic == 0u);
     for (uint32_t i = 0u; i < ZVP_COLOR_CAP_ACTIVE_SLOTS; i++) {
         uint32_t off_idx = (g_zvp_stock_cap_slot_vas[i] - ZVP_COLOR_VTABLE_A_VA) / 4u;
@@ -4710,6 +4736,34 @@ static void test_lut_strength_blend_coef8_sat_wb_split_v4_migration(void)
     zvp_lut_init(&ctx, &ops);
     assert(zvp_lut_boot_activate(&ctx) == 0);
     assert(ctx.ext_adjust[6].wb_gm == -4 && ctx.ext_adjust[6].split_hi == 5);
+
+    /* 验证 v5 (64槽) -> v6 (72槽) 配置平滑迁移，保留收藏、锐度与扩展微调不丢失 */
+    zvp_lut_cfg_disk_v5_t v5;
+    memset(&v5, 0, sizeof(v5));
+    v5.magic = ZVP_LUT_CFG_MAGIC;
+    v5.version = ZVP_LUT_CFG_VERSION_V5;
+    memcpy(v5.selected_id, ctx.look_ids[10], ZVP_LUT_ID_BYTES);
+    memcpy(v5.looks[0].id, ctx.look_ids[10], ZVP_LUT_ID_BYTES);
+    v5.looks[0].adjust = ctx.default_adjust[10];
+    v5.looks[0].adjust.fade = 3;
+    v5.sharpness[0] = -1;
+    v5.grain[0] = 2u;
+    v5.soft[0] = 1u;
+    v5.favorite_count = 1u;
+    memcpy(v5.favorite_ids[0], ctx.look_ids[10], ZVP_LUT_ID_BYTES);
+    v5.ext_looks[0].wb_ba = 2;
+    v5.ext_looks[0].split_hi = -3;
+    v5.crc32 = zvp_lut_crc32(&v5, sizeof(v5) - sizeof(v5.crc32));
+    memcpy(g_mock_lut_cfg_disk, &v5, sizeof(v5));
+    g_mock_lut_cfg_disk_len = sizeof(v5);
+
+    zvp_lut_init(&ctx, &ops);
+    assert(zvp_lut_boot_activate(&ctx) == 0);
+    assert(ctx.active_sel == 10u);
+    assert(ctx.adjust[10].fade == 3 && ctx.sharpness[10] == -1);
+    assert(ctx.grain[10] == 2u && ctx.soft[10] == 1u);
+    assert(ctx.ext_adjust[10].wb_ba == 2 && ctx.ext_adjust[10].split_hi == -3);
+    assert(zvp_lut_is_favorite(&ctx, 10u));
 }
 
 static void test_lut_p0_color_engine_upgrades(void)
@@ -7672,7 +7726,7 @@ static void test_film_bracket_temp_slot_zero_flash_wear(void)
     zvp_lut_ctx_t ctx;
     zvp_lut_init(&ctx, &ops);
     assert(zvp_lut_boot_activate(&ctx) == 0);
-    assert(ctx.num_slots == 57u);
+    assert(ctx.num_slots == 68u);
 
     /* 先持久化选中第 21 款，作为“进入武装前的原始滤镜” */
     assert(zvp_lut_select_slot(&ctx, 21u, true, true) == 0);
