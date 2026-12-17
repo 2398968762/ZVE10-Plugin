@@ -756,6 +756,7 @@ int zvp_bridge_init_color_cal_ops(zvp_color_cal_platform_ops_t *out_ops)
     out_ops->get_bright_level  = cal_get_bright_level;
     out_ops->set_bright_level  = cal_set_bright_level;
     out_ops->sync_hw_backup    = cal_sync_hw_backup;
+    out_ops->read_sd_file      = zvp_hal_read_sd_file;
     return 0;
 }
 #endif /* ZVP_FEAT_COLOR_CAL */

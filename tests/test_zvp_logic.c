@@ -2043,6 +2043,23 @@ static int mock_cal_remove_file(const char *path)
     return -2;
 }
 
+static const char *g_mock_fc_sd_text = NULL;
+static int mock_cal_read_sd_file(const char *path, void *buf, size_t cap, size_t *out_len)
+{
+    if (!path || strcmp(path, ZVP_CAL_FC_SD_PATH) != 0 || !g_mock_fc_sd_text) {
+        return -2;
+    }
+    size_t n = strlen(g_mock_fc_sd_text);
+    if (n > cap) {
+        return -7;
+    }
+    memcpy(buf, g_mock_fc_sd_text, n);
+    if (out_len) {
+        *out_len = n;
+    }
+    return 0;
+}
+
 static void init_mock_factory_slot0(void)
 {
     memset(g_mock_cal_slot0_lut, 0xAA, sizeof(g_mock_cal_slot0_lut));
@@ -5285,6 +5302,24 @@ static void test_color_cal_monitor_lut_slog(void)
         }
     }
 
+    /* 1b. 模式表与 PP 自带伽马一一对应：10 项（关闭 + 9 种还原），标签齐全 */
+    assert(ZVP_CAL_MON_COUNT == 10u);
+    for (uint8_t m = 0u; m < ZVP_CAL_MON_COUNT; ++m) {
+        const char *fn = zvp_cal_monitor_label(m, false);
+        const char *sn = zvp_cal_monitor_label(m, true);
+        assert(fn && fn[0] && sn && sn[0]);
+    }
+    {
+        zvp_cal_hw_payload_t out_c1, out_c4;
+        zvp_cal_params_t zp0;
+        zvp_cal_params_zero(&zp0);
+        zvp_cal_build_payload_ex(&linear_base, &zp0, false, ZVP_CAL_MON_CINE1, &out_c1);
+        zvp_cal_build_payload_ex(&linear_base, &zp0, false, ZVP_CAL_MON_CINE4, &out_c4);
+        /* Cine1 归一化提亮中灰、Cine4 压暗中灰 */
+        assert(out_c1.lut_ch[0][16] > 1050u);
+        assert(out_c4.lut_ch[0][16] < 1000u);
+    }
+
     /* 2. 验证不开启屏幕校色时可单独激活 S-Log 仅监看还原、对比原色与持久化复原 */
     zvp_color_cal_platform_ops_t ops = {
         .phys_read         = mock_cal_phys_read,
@@ -5343,6 +5378,118 @@ static void test_color_cal_monitor_lut_slog(void)
     assert(ctx2.enabled && ctx2.monitor_lut == ZVP_CAL_MON_OFF);
     assert(zvp_color_cal_shutdown_reset(&ctx2, true) == 0);
     assert(ctx2.monitor_lut == ZVP_CAL_MON_OFF);
+}
+
+static void test_color_cal_falsecolor(void)
+{
+    /* 1. 默认阈值与文本解析 */
+    zvp_cal_falsecolor_cfg_t cfg;
+    zvp_cal_falsecolor_defaults(&cfg);
+    assert(cfg.below_black == 2.0 && cfg.black == 10.0 && cfg.skin_low == 35.0 &&
+           cfg.skin_high == 55.0 && cfg.near_clip == 75.0 && cfg.clip == 90.0);
+
+    const char *txt =
+        "# False color thresholds (Rec.709 IRE)\n"
+        "below_black = 1.5\n"
+        "BLACK=8\n"
+        "unknown_key=123\n"
+        "skin_low=60.5\n"
+        "skin_high=72\n"
+        "near_clip=88 # comment\n"
+        "clip=97.25\n";
+    assert(zvp_cal_falsecolor_parse(txt, &cfg) == 0);
+    assert(cfg.below_black == 1.5 && cfg.black == 8.0 && cfg.skin_low == 60.5 &&
+           cfg.skin_high == 72.0 && cfg.near_clip == 88.0 && cfg.clip == 97.25);
+
+    zvp_cal_falsecolor_cfg_t bad = cfg;
+    assert(zvp_cal_falsecolor_parse("skin_low=80\nskin_high=70\n", &bad) == -EINVAL);
+    assert(bad.skin_low == 60.5); /* 解析失败不改动输出 */
+    assert(zvp_cal_falsecolor_parse("clip=120\n", &bad) == -EINVAL);
+    assert(zvp_cal_falsecolor_parse("black=abc\n", &bad) == -EINVAL);
+
+    /* 2. 面板 payload：MatrixA 三行亮度权重 + LUT 色带/灰度映射 */
+    zvp_cal_hw_payload_t linear_base;
+    memset(&linear_base, 0, sizeof(linear_base));
+    linear_base.mtx_a[0] = linear_base.mtx_a[4] = linear_base.mtx_a[8] = ZVP_CAL_MTX_UNIT_Q9;
+    for (uint32_t ch = 0u; ch < 3u; ch++) {
+        for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; i++) {
+            linear_base.lut_ch[ch][i] = (uint16_t)((i == 32u) ? ZVP_CAL_LUT_MAX_VAL : (i * 64u));
+        }
+    }
+    zvp_cal_falsecolor_defaults(&cfg);
+    zvp_cal_hw_payload_t out;
+    zvp_cal_params_t zp;
+    zvp_cal_params_zero(&zp);
+    zvp_cal_build_payload_falsecolor(&linear_base, &zp, true, ZVP_CAL_MON_OFF, &cfg, &out);
+    /* 硬件转置布局：mtx_a[c*3+r] = 权重 w[c]，三行均为 [109, 366, 37]（和=512） */
+    for (uint32_t r = 0u; r < 3u; ++r) {
+        assert(s11(out.mtx_a[0u * 3u + r]) == 109);
+        assert(s11(out.mtx_a[1u * 3u + r]) == 366);
+        assert(s11(out.mtx_a[2u * 3u + r]) == 37);
+    }
+    /* i=0 (0% < 2%) 紫：R≈0.55, G=0, B≈0.85 */
+    assert(out.lut_ch[0][0] >= 1050u && out.lut_ch[0][0] <= 1200u);
+    assert(out.lut_ch[1][0] <= 20u);
+    assert(out.lut_ch[2][0] >= 1650u && out.lut_ch[2][0] <= 1850u);
+    /* i=1 (3.125% ∈ [2,10)) 蓝 */
+    assert(out.lut_ch[0][1] <= 20u && out.lut_ch[1][1] <= 20u && out.lut_ch[2][1] >= 2000u);
+    /* i=4 (12.5% ∈ [10,35)) 灰度 R=G=B≈0.125 */
+    assert(out.lut_ch[0][4] == out.lut_ch[1][4] && out.lut_ch[1][4] == out.lut_ch[2][4]);
+    assert(out.lut_ch[0][4] >= 230u && out.lut_ch[0][4] <= 290u);
+    /* i=15 (46.875% ∈ [35,55)) 绿 */
+    assert(out.lut_ch[0][15] <= 20u && out.lut_ch[1][15] >= 2000u && out.lut_ch[2][15] <= 20u);
+    /* i=26 (81.25% ∈ [75,90)) 黄 */
+    assert(out.lut_ch[0][26] >= 2000u && out.lut_ch[1][26] >= 2000u && out.lut_ch[2][26] <= 20u);
+    /* i=31 (96.875% ≥ 90) 红 */
+    assert(out.lut_ch[0][31] >= 2000u && out.lut_ch[1][31] <= 20u && out.lut_ch[2][31] <= 20u);
+
+    /* 监看还原曲线白点归一化：HLG->709 白点 < 1.0，输入 100% 仍应映射到红带（IRE 100） */
+    zvp_cal_hw_payload_t out_hlg;
+    zvp_cal_build_payload_falsecolor(&linear_base, &zp, true, ZVP_CAL_MON_HLG, &cfg, &out_hlg);
+    assert(out_hlg.lut_ch[0][32] >= 2000u && out_hlg.lut_ch[1][32] <= 20u && out_hlg.lut_ch[2][32] <= 20u);
+
+    /* 3. 集成：SD 配置加载、开关、持久化与还原 */
+    init_mock_factory_slot0();
+    g_mock_cal_cfg_exists = false;
+    g_mock_cal_cfg_len = 0u;
+    g_mock_cal_dirty_flag = 0u;
+    g_mock_fc_sd_text = "skin_low=60\nskin_high=72\n";
+    zvp_color_cal_platform_ops_t ops = {
+        .phys_read         = mock_cal_phys_read,
+        .phys_write        = mock_cal_phys_write,
+        .read_file         = mock_cal_read_file,
+        .atomic_write_file = mock_cal_write_file,
+        .remove_file       = mock_cal_remove_file,
+        .read_sd_file      = mock_cal_read_sd_file,
+    };
+    zvp_color_cal_ctx_t ctx;
+    zvp_color_cal_init(&ctx, &ops);
+    assert(zvp_color_cal_boot_activate(&ctx) == 0);
+    assert(ctx.fc_cfg.skin_low == 60.0 && ctx.fc_cfg.skin_high == 72.0);
+    assert(!ctx.false_color && ctx.monitor_lut == ZVP_CAL_MON_OFF);
+
+    assert(zvp_color_cal_set_monitor_lut(&ctx, ZVP_CAL_MON_HLG, false, 1000u) == 0);
+    assert(zvp_color_cal_set_false_color(&ctx, true, true, 1100u) == 0);
+    assert(ctx.false_color && ctx.monitor_lut == ZVP_CAL_MON_HLG);
+    uint16_t cur_mtx[9];
+    memcpy(cur_mtx, g_mock_cal_slot0_mtxa, sizeof(cur_mtx));
+    assert(s11(cur_mtx[0]) == 109 && s11(cur_mtx[3]) == 366 && s11(cur_mtx[6]) == 37);
+    /* 关闭伪色后恢复为 HLG 监看还原 payload（矩阵不再是纯亮度权重） */
+    assert(zvp_color_cal_set_false_color(&ctx, false, true, 1200u) == 0);
+    memcpy(cur_mtx, g_mock_cal_slot0_mtxa, sizeof(cur_mtx));
+    assert(!(s11(cur_mtx[0]) == 109 && s11(cur_mtx[3]) == 366 && s11(cur_mtx[6]) == 37));
+
+    /* 再开启并持久化，重建 ctx（模拟重启后硬件恢复出厂槽位）验证 cal.cfg 恢复伪色开关 */
+    assert(zvp_color_cal_set_false_color(&ctx, true, true, 1300u) == 0);
+    assert(g_mock_cal_cfg_exists);
+    init_mock_factory_slot0();
+    zvp_color_cal_ctx_t ctx2;
+    zvp_color_cal_init(&ctx2, &ops);
+    assert(zvp_color_cal_boot_activate(&ctx2) == 0);
+    assert(ctx2.false_color && ctx2.monitor_lut == ZVP_CAL_MON_HLG);
+    assert(zvp_color_cal_shutdown_reset(&ctx2, false) == 0);
+    assert(!ctx2.false_color);
+    g_mock_fc_sd_text = NULL;
 }
 #endif /* ZVP_FEAT_COLOR_CAL */
 
@@ -10294,6 +10441,7 @@ int main(void)
     test_color_cal_sunny_persistence();
     test_color_cal_boot_reapply();
     test_color_cal_monitor_lut_slog();
+    test_color_cal_falsecolor();
 #endif
 #if ZVP_FEAT_SOUND
     test_shutter_burst_exposure_logic();
