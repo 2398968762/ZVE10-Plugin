@@ -425,7 +425,8 @@ class ProbeRuntimeTests(unittest.TestCase):
 
         try:
             with mock.patch.object(probe, "_CamRpcSession", side_effect=RuntimeError("unknown rpc")), \
-                 mock.patch.object(probe, "_run_cam_oneshot", side_effect=fake_oneshot):
+                 mock.patch.object(probe, "_run_cam_oneshot", side_effect=fake_oneshot), \
+                 mock.patch.object(probe, "wait_for_camera_mac"):
                 r1 = probe.run_cam(["info"], timeout=30.0)
                 r2 = probe.run_cam(["sh", "true"], timeout=30.0)
                 self.assertEqual(r1.stdout, "fallback\n")
