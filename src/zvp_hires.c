@@ -58,7 +58,7 @@
  *   - 0..10  : 4.9K 1080p/4K 核心位点 (SSYC 0x2d7 / AIC 仲裁优先级 / APL0 / IMOLA / row 0 / sub 0)
  *   - 11..16 : .bss SSYC HD 3 组缓冲槽 (0x295 -> 0x2d9, comp=1 -> 0，仅 HD 4:2:2 使用)
  *   - 17..25 : HD rows 12/13/14 (29.97p / 25p / 23.98p) 与副表
- *   - 26..31 : 4K rows 1/4 (25p / 23.98p) 与副表（在 HD 4:2:2 模式下防误录联动）
+ *   - 26..31 : 4K rows 1/4 (25p / 23.98p) 与副表（4.9K 全帧率 29.97p/25p/23.98p 及 HD 4:2:2 同步）
  *   - 32     : Sequence_Movie RecInfo+0x6EA/0x6EC 容器宽高钳位（宽==3840时写入 1920x1080，匹配 APL0=1 码流） */
 static const zvp_hires_site_t k_hires_sites[ZVP_HIRES_SITE_COUNT] = {
     /* 0. SSYC 0x2d7 4K 缓冲表 comp=1 -> comp=0（保持 7.92MiB 池大小） */
@@ -478,22 +478,35 @@ static const uint8_t *hires_want_bytes(const zvp_hires_site_t *s,
         return s->stock;
     }
 
-    /* 4.9K -> 4K 150M: 仅改 row 0 码率位点 7/8/9，其余全数保留原厂 */
+    /* 4.9K -> 4K 150M: 改写 4K rows 0/1/4 (29.97p/25p/23.98p) 码率位点 7/8/9/27/30，其余保留原厂 */
     if (!d.is_hd && d.is_4k_out) {
-        return (idx == 7u || idx == 8u || idx == 9u) ? s->patched : s->stock;
+        if (idx == 7u || idx == 8u || idx == 9u) {
+            return s->patched;
+        }
+        if (hires_site_is_4k_extra_rate20(idx)) {
+            return k_rate20_tiers[d.tier];
+        }
+        return s->stock;
     }
 
-    /* 4.9K -> 1080p 8/10-bit 4:2:2: 操作核心位点 0..10 与 MP4 容器宽高钳位位点 32 */
+    /* 4.9K -> 1080p 8/10-bit 4:2:2: 核心位点 0..10 + 4K rows 1/4 (25p/23.98p, 26..31) + MP4 容器宽高钳位 32 */
     if (!d.is_hd) {
-        if (idx >= ZVP_HIRES_CORE_SITE_COUNT && idx != ZVP_HIRES_MP4_DIM_SITE) {
-            return s->stock;
+        if (idx <= 5u || idx == ZVP_HIRES_MP4_DIM_SITE) {
+            return s->patched;
+        }
+        if (idx == 6u || hires_site_is_4k_extra_prof(idx)) {
+            return d.is_10b ? k_prof_10b422 : k_prof_8b422;
+        }
+        if (idx == 10u || hires_site_is_4k_extra_sub(idx)) {
+            return d.is_10b ? k_sub_10b422 : k_sub_8b422;
         }
         if (idx == 7u || idx == 8u || idx == 9u) {
             return hires_row0_rate_want(idx, d.tier, s);
         }
-        if (!d.is_10b && idx == 6u)  return k_prof_8b422;
-        if (!d.is_10b && idx == 10u) return k_sub_8b422;
-        return s->patched;
+        if (hires_site_is_4k_extra_rate20(idx)) {
+            return k_rate20_tiers[d.tier];
+        }
+        return s->stock;
     }
 
     /* HD 8-bit 4:2:0 (100/150/200M): 不碰 4K、AIC、APL0、IMOLA 与 SSYC .bss，仅改 HD rows 12..14 */
@@ -546,8 +559,8 @@ static void hires_format_status(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
     static const char *const k_rate_s[4] = { "50M", "100M", "150M", "200M" };
     if (!d.is_hd && d.is_4k_out) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("已开启 4K 8bit 420 150M (3/%u)", "Active 4K 8bit 420 150M (3/%u)", "Bật 4K 8b 420 150M (3/%u)", "有効 4K 8bit 420 150M (3/%u)", "เปิด 4K 8bit 420 150M (3/%u)"),
-                 (unsigned)ZVP_HIRES_CORE_SITE_COUNT);
+                 ZVP_TR("已开启 4K 8bit 420 150M (5/%u)", "Active 4K 8bit 420 150M (5/%u)", "Bật 4K 8b 420 150M (5/%u)", "有効 4K 8bit 420 150M (5/%u)", "เปิด 4K 8bit 420 150M (5/%u)"),
+                 (unsigned)ZVP_HIRES_SITE_COUNT);
         return;
     }
     const char *tag = d.is_hd ? "HD" : "1080p";

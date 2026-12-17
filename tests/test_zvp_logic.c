@@ -3865,25 +3865,27 @@ static void test_hires_49k_oversample_and_guards(void)
     assert(ctx.last_err_site == 6);
     assert(g_mock_hires.write_calls == 0u);
 
-    /* 4. 正常热切换 100M (写入 9 位点) -> 150M (补写 3 位点) -> 回切 100M (码率位点 7/8/9 退回 stock) -> 关闭全还原 */
+    /* 4. 正常热切换 100M (写入 13 位点，含 4K 29.97p/25p/23.98p) -> 150M (补写 5 码率位点) -> 回切 100M -> 关闭全还原 */
     mock_hires_reset();
     zvp_hires_init(&ctx, &ops);
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_100M) == 0);
     assert(zvp_hires_is_enabled(&ctx));
     assert(ctx.mode == ZVP_HIRES_MODE_49K_100M);
     assert(ctx.last_err == ZVP_HIRES_ERR_NONE);
-    assert(ctx.last_written == 9u);
+    assert(ctx.last_written == 13u);
     for (uint32_t i = 0u; i < cnt; i++) {
-        const uint8_t *exp = ((i < ZVP_HIRES_CORE_SITE_COUNT || i == ZVP_HIRES_MP4_DIM_SITE) && i != 7u && i != 8u && i != 9u)
-            ? sites[i].patched : sites[i].stock;
+        bool is_4k_site = (i < ZVP_HIRES_CORE_SITE_COUNT) || (i >= 26u && i <= 31u) || (i == ZVP_HIRES_MP4_DIM_SITE);
+        bool is_rate = (i == 7u || i == 8u || i == 9u || i == 27u || i == 30u);
+        const uint8_t *exp = (is_4k_site && !is_rate) ? sites[i].patched : sites[i].stock;
         assert(memcmp(g_mock_hires.site_buf[i], exp, sites[i].len) == 0);
     }
 
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_150M) == 0);
     assert(ctx.mode == ZVP_HIRES_MODE_49K_150M);
-    assert(ctx.last_written == 3u);
+    assert(ctx.last_written == 5u);
     for (uint32_t i = 0u; i < cnt; i++) {
-        const uint8_t *exp = (i < ZVP_HIRES_CORE_SITE_COUNT || i == ZVP_HIRES_MP4_DIM_SITE) ? sites[i].patched : sites[i].stock;
+        bool is_4k_site = (i < ZVP_HIRES_CORE_SITE_COUNT) || (i >= 26u && i <= 31u) || (i == ZVP_HIRES_MP4_DIM_SITE);
+        const uint8_t *exp = is_4k_site ? sites[i].patched : sites[i].stock;
         assert(memcmp(g_mock_hires.site_buf[i], exp, sites[i].len) == 0);
     }
 
@@ -3894,86 +3896,103 @@ static void test_hires_49k_oversample_and_guards(void)
 
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_100M) == 0);
     assert(ctx.mode == ZVP_HIRES_MODE_49K_100M);
-    assert(ctx.last_written == 3u);
+    assert(ctx.last_written == 5u);
     for (uint32_t i = 0u; i < cnt; i++) {
-        const uint8_t *exp = ((i < ZVP_HIRES_CORE_SITE_COUNT || i == ZVP_HIRES_MP4_DIM_SITE) && i != 7u && i != 8u && i != 9u)
-            ? sites[i].patched : sites[i].stock;
+        bool is_4k_site = (i < ZVP_HIRES_CORE_SITE_COUNT) || (i >= 26u && i <= 31u) || (i == ZVP_HIRES_MP4_DIM_SITE);
+        bool is_rate = (i == 7u || i == 8u || i == 9u || i == 27u || i == 30u);
+        const uint8_t *exp = (is_4k_site && !is_rate) ? sites[i].patched : sites[i].stock;
         assert(memcmp(g_mock_hires.site_buf[i], exp, sites[i].len) == 0);
     }
 
-    /* 4.5 切到 4.9K 超采 4K 8-bit 150M：9 个 1080p 位点（含 MP4 容器钳位）回退原厂，仅 3 个码率位点激活 */
+    /* 4.5 切到 4.9K 超采 4K 8-bit 150M：13 个 1080p 位点（含 MP4 容器钳位）回退原厂，5 个码率位点 (29.97p/25p/23.98p) 激活 */
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_4K_150M) == 0);
     assert(zvp_hires_is_enabled(&ctx));
     assert(ctx.mode == ZVP_HIRES_MODE_49K_4K_150M);
-    assert(ctx.last_written == 12u);
+    assert(ctx.last_written == 18u);
     for (uint32_t i = 0u; i < cnt; i++) {
-        const uint8_t *exp = (i == 7u || i == 8u || i == 9u) ? sites[i].patched : sites[i].stock;
+        const uint8_t *exp = (i == 7u || i == 8u || i == 9u || i == 27u || i == 30u) ? sites[i].patched : sites[i].stock;
         assert(memcmp(g_mock_hires.site_buf[i], exp, sites[i].len) == 0);
     }
 
-    /* 4.6 切到 4.9K 超采 1080p 10-bit 200M，验证 preflight 与切换回 150M / OFF */
+    /* 4.6 切到 4.9K 超采 1080p 10-bit 200M，验证 preflight、row 0/1/4 200M 字节与切回 150M */
     static const uint8_t r200_7[4] = { 0x11u, 0x41u, 0x2Eu, 0x00u };
     static const uint8_t r200_8[4] = { 0x5Du, 0x5Fu, 0x00u, 0x00u };
     static const uint8_t r200_9[4] = { 0xE9u, 0x32u, 0x06u, 0x00u };
+    static const uint8_t r200_w20[20] = {
+        0xD1u, 0x40u, 0x2Eu, 0x00u, 0x07u, 0x00u, 0x00u, 0x00u, 0x5Du, 0x5Fu, 0x00u, 0x00u,
+        0x05u, 0x00u, 0x00u, 0x00u, 0xE9u, 0x32u, 0x06u, 0x00u
+    };
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_200M) == 0);
     assert(zvp_hires_is_enabled(&ctx));
     assert(ctx.mode == ZVP_HIRES_MODE_49K_200M);
-    assert(ctx.last_written == 12u);
+    assert(ctx.last_written == 18u);
     assert(memcmp(g_mock_hires.site_buf[7], r200_7, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[8], r200_8, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[9], r200_9, 4u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[27], r200_w20, 20u) == 0); /* 4K 25p 200M */
+    assert(memcmp(g_mock_hires.site_buf[30], r200_w20, 20u) == 0); /* 4K 23.98p 200M */
 
-    /* 从 200M 切回 150M 必须通过 preflight 并改写位点 7/8/9 */
+    /* 从 200M 切回 150M 必须通过 preflight 并改写位点 7/8/9/27/30 */
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_150M) == 0);
-    assert(ctx.last_written == 3u);
+    assert(ctx.last_written == 5u);
     assert(memcmp(g_mock_hires.site_buf[7], sites[7].patched, 4u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[27], sites[27].patched, 20u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[30], sites[30].patched, 20u) == 0);
 
-    /* 4.7 切到 4.9K 超采 1080p 8-bit 4:2:2 三档码率 (100M/150M/200M)，并验证与 10-bit 4:2:2 互切 */
+    /* 4.7 切到 4.9K 超采 1080p 8-bit 4:2:2 三档码率 (100M/150M/200M)，并验证 row 0/1/4 与 10-bit 互切 */
     static const uint8_t b8_site6[6]  = { 0x7Au, 0x33u, 0x02u, 0x00u, 0x05u, 0x07u };
     static const uint8_t b8_site10[6] = { 0x00u, 0x02u, 0x01u, 0x03u, 0x05u, 0x07u };
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_8B_150M) == 0);
     assert(zvp_hires_is_enabled(&ctx));
     assert(ctx.mode == ZVP_HIRES_MODE_49K_8B_150M);
-    assert(ctx.last_written == 2u); /* 仅位点 6 与 10 从 10-bit 4:2:2 切为 8-bit 4:2:2 */
+    assert(ctx.last_written == 6u); /* 位点 6/10/26/28/29/31 从 10-bit 4:2:2 切为 8-bit 4:2:2 */
     assert(memcmp(g_mock_hires.site_buf[6], b8_site6, 6u) == 0);
     assert(memcmp(g_mock_hires.site_buf[10], b8_site10, 6u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[26], b8_site6, 6u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[28], b8_site10, 6u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[29], b8_site6, 6u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[31], b8_site10, 6u) == 0);
     assert(memcmp(g_mock_hires.site_buf[7], sites[7].patched, 4u) == 0);
 
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_8B_100M) == 0);
     assert(ctx.mode == ZVP_HIRES_MODE_49K_8B_100M);
-    assert(ctx.last_written == 3u);
+    assert(ctx.last_written == 5u);
     assert(memcmp(g_mock_hires.site_buf[6], b8_site6, 6u) == 0);
     assert(memcmp(g_mock_hires.site_buf[7], sites[7].stock, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[8], sites[8].stock, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[9], sites[9].stock, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[10], b8_site10, 6u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[27], sites[27].stock, 20u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[30], sites[30].stock, 20u) == 0);
 
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_8B_200M) == 0);
     assert(ctx.mode == ZVP_HIRES_MODE_49K_8B_200M);
-    assert(ctx.last_written == 3u);
+    assert(ctx.last_written == 5u);
     assert(memcmp(g_mock_hires.site_buf[6], b8_site6, 6u) == 0);
     assert(memcmp(g_mock_hires.site_buf[7], r200_7, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[8], r200_8, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[9], r200_9, 4u) == 0);
     assert(memcmp(g_mock_hires.site_buf[10], b8_site10, 6u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[27], r200_w20, 20u) == 0);
+    assert(memcmp(g_mock_hires.site_buf[30], r200_w20, 20u) == 0);
 
-    /* 8-bit 4:2:2 200M 直接切回 10-bit 4:2:2 100M (位点 6/7/8/9/10 共 5 处)，从 100M shutdown 应还原 9 处 */
+    /* 8-bit 4:2:2 200M 直接切回 10-bit 4:2:2 100M (位点 6/7/8/9/10/26..31 共 11 处)，从 100M shutdown 应还原 13 处 */
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_100M) == 0);
-    assert(ctx.last_written == 5u);
+    assert(ctx.last_written == 11u);
 
     assert(zvp_hires_shutdown(&ctx) == 0);
     assert(!zvp_hires_is_enabled(&ctx));
     assert(ctx.last_err == ZVP_HIRES_ERR_NONE);
-    assert(ctx.last_written == 9u);
+    assert(ctx.last_written == 13u);
     for (uint32_t i = 0u; i < cnt; i++) {
         assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
     }
 
-    /* 再验证从 8-bit 4:2:2 200M shutdown 应全量还原 12 处 */
+    /* 再验证从 8-bit 4:2:2 200M shutdown 应全量还原 18 处 */
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_8B_200M) == 0);
-    assert(ctx.last_written == 12u);
+    assert(ctx.last_written == 18u);
     assert(zvp_hires_shutdown(&ctx) == 0);
-    assert(ctx.last_written == 12u);
+    assert(ctx.last_written == 18u);
     for (uint32_t i = 0u; i < cnt; i++) {
         assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
     }
@@ -4002,13 +4021,16 @@ static void test_hires_49k_oversample_and_guards(void)
     assert(memcmp(g_mock_hires.site_buf[18], sites[18].stock, 20u) == 0);  /* HD 保持 50M */
     assert(memcmp(g_mock_hires.site_buf[26], sites[26].patched, 6u) == 0); /* 4K row 1 同步 10b422 */
 
-    /* 4.10 切到 HD 8-bit 4:2:2 200M 再直接切回 4.9K 10-bit 150M，校验 HD 与 SSYC .bss 还原，MP4 容器钳位位点保持激活 */
+    /* 4.10 切到 HD 8-bit 4:2:2 200M 再直接切回 4.9K 10-bit 150M，校验 HD 与 SSYC .bss 还原，4K rows 1/4 与 MP4 容器钳位位点保持激活 */
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_HD_8B_422_200M) == 0);
     assert(memcmp(g_mock_hires.site_buf[ZVP_HIRES_MP4_DIM_SITE], sites[ZVP_HIRES_MP4_DIM_SITE].patched, sites[ZVP_HIRES_MP4_DIM_SITE].len) == 0);
     assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_150M) == 0);
     assert(zvp_hires_is_49k_mode(ctx.mode));
-    for (uint32_t i = 11u; i < ZVP_HIRES_MP4_DIM_SITE; i++) {
+    for (uint32_t i = 11u; i < 26u; i++) {
         assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
+    }
+    for (uint32_t i = 26u; i <= 31u; i++) {
+        assert(memcmp(g_mock_hires.site_buf[i], sites[i].patched, sites[i].len) == 0);
     }
     assert(memcmp(g_mock_hires.site_buf[ZVP_HIRES_MP4_DIM_SITE], sites[ZVP_HIRES_MP4_DIM_SITE].patched, sites[ZVP_HIRES_MP4_DIM_SITE].len) == 0);
     assert(zvp_hires_shutdown(&ctx) == 0);
