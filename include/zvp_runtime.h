@@ -151,6 +151,8 @@ bool zvp_bridge_shoot_auto_available(void);
 bool zvp_bridge_shoot_iauto_read(uint8_t category, bool *out_iauto);
 int zvp_bridge_shoot_auto_commit(uint8_t category);
 bool zvp_bridge_shoot_category_read(uint8_t *out_category);
+/* 写入原厂拍摄类别备份 0x01071D27 (0=拍照 / 1=录像 / 2=S&Q)，用于模式键跳过 S&Q */
+int zvp_bridge_write_shoot_category(uint8_t raw_category);
 bool zvp_bridge_picture_profile_read(int *out_pp);
 bool zvp_bridge_picture_profile_apply(int pp);
 /* 按功能 ID 读取 PP 子项（影像元数据 sidecar 用）。 */

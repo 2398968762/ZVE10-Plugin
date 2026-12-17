@@ -39,7 +39,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 | **Image** | **Safety Shutter** | ✅ | Automatic minimum still shutter speed floor scaled by real-time equivalent focal length (isolated from movie mode) |
 | **Tools** | **Focus / Film Bracket & Double Exposure** | ✅ | Automated multi-step focus bracketing, 2/3-shot RAM film bracketing, and in-camera Double Exposure with ghost preview & EXIF |
 | **Tools** | **Custom Shutter Sound** | ✅ | Built-in sounds + SD `.WAV` import, per-frame burst trigger, and top-left quick switcher widget |
-| **Control** | **Virtual Mode Dial / Lever / Full Touch** | ✅ | 24 zoom-lever actions, on-screen Virtual Mode Dial (P/A/S/M & PP), edge-swipe toggles, and native MENU/Fn/Playback touch |
+| **Control** | **Mode Dial / Lever / Skip S&Q / Touch** | ✅ | 24 zoom-lever actions, Virtual Mode Dial (P/A/S/M & PP), **Skip S&Q Mode (direct Still/Movie toggle without stopping Timecode)**, edge-swipe toggles, and native MENU/Fn/Playback touch |
 | **System** | **Auto Flip / 5GHz Wi-Fi / Safe Reset** | ✅ | 180° flip-screen adaptation, one-tap China-standard 5GHz Wi-Fi toggle, and two-tap Safe Reset |
 | — | **Super Burst (`超级连拍`)** | 🚧 | Planned on the roadmap |
 | — | **[New UI](https://github.com/nolan2628/ZVE10-Astra-Public)** | 🚧 | In development with Creator App support |

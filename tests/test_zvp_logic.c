@@ -10190,6 +10190,46 @@ static void test_filter_log_pipeline(void)
 }
 #endif /* ZVP_FEAT_FILTER_LOG */
 
+static void test_skip_sq_mode_remap(void)
+{
+    zvp_input_state_t st;
+    zvp_input_init(&st, ZVP_KEY_C1_DEFAULT);
+    assert(!st.skip_sq_enabled);
+
+    uint8_t fix_cat = 0xFFu;
+    bool need_fixup = true;
+
+    /* 1. 关闭状态：拍照(0) / 录像(1) / S&Q(2) 均原样透传且不做备份修正 */
+    assert(zvp_input_remap_shooting_mode(false, 0u, &fix_cat, &need_fixup) == 0u);
+    assert(!need_fixup);
+    assert(zvp_input_remap_shooting_mode(false, 1u, &fix_cat, &need_fixup) == 1u);
+    assert(!need_fixup);
+    assert(zvp_input_remap_shooting_mode(false, 2u, &fix_cat, &need_fixup) == 2u);
+    assert(!need_fixup);
+
+    /* 2. 开启状态：拍照(0)->0(进录像)，录像(1)->2(直切拍照并修正0x01071d27=0)，S&Q(2)->2(安全退出回拍照) */
+    zvp_input_set_skip_sq_enabled(&st, true);
+    assert(st.skip_sq_enabled);
+
+    assert(zvp_input_remap_shooting_mode(st.skip_sq_enabled, 0u, &fix_cat, &need_fixup) == 0u);
+    assert(!need_fixup);
+
+    fix_cat = 0xFFu;
+    need_fixup = false;
+    assert(zvp_input_remap_shooting_mode(st.skip_sq_enabled, 1u, &fix_cat, &need_fixup) == 2u);
+    assert(need_fixup && fix_cat == 0u);
+
+    assert(zvp_input_remap_shooting_mode(st.skip_sq_enabled, 2u, &fix_cat, &need_fixup) == 2u);
+    assert(!need_fixup);
+
+    /* 空指针安全 */
+    assert(zvp_input_remap_shooting_mode(true, 1u, NULL, NULL) == 2u);
+
+    zvp_input_set_skip_sq_enabled(&st, false);
+    assert(!st.skip_sq_enabled);
+    printf("  [OK] test_skip_sq_mode_remap\n");
+}
+
 int main(void)
 {
     test_gate_logic();
@@ -10199,6 +10239,7 @@ int main(void)
     test_wifi5g_dirty_backup_self_heal();
 #endif
     test_input_c1_and_flip();
+    test_skip_sq_mode_remap();
     test_mini_widget_touch_isolation();
 #if ZVP_FEAT_SOUND
     test_sound_wav_and_f0_conversion();

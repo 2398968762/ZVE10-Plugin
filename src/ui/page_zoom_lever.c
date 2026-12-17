@@ -17,16 +17,17 @@ typedef enum {
     ZVP_CTRL_ROW_FN_LONG,
     ZVP_CTRL_ROW_DIAL_DIR,
     ZVP_CTRL_ROW_DIAL_CENTER,
+    ZVP_CTRL_ROW_SKIP_SQ,
 } zvp_ctrl_row_kind_t;
 
 typedef struct zvp_ctrl_ui_ctx {
     zvp_ctrl_sub_t submode;
     lv_obj_t      *home_box;
 
-    /* 动态行列表（按启用的模块收口：LITE 下仅显示 C1 按键唤醒） */
-    lv_obj_t           *row_btns[6];
-    lv_obj_t           *row_vals[6];
-    zvp_ctrl_row_kind_t row_kinds[6];
+    /* 动态行列表（按启用的模块收口：LITE 下显示 C1 按键唤醒 + 模式键跳过 S&Q） */
+    lv_obj_t           *row_btns[7];
+    lv_obj_t           *row_vals[7];
+    zvp_ctrl_row_kind_t row_kinds[7];
     int                 row_cnt;
 
     /* 动态底排开关卡列表（最多 3 卡：左滑滤镜 / 右滑姿势 / 原厂触控） */
@@ -155,6 +156,16 @@ static void trigger_c1_mode_toggle(zvp_runtime_t *rt, const char *src)
     zvp_ui_refresh(&rt->ui);
 }
 
+static void trigger_skip_sq_toggle(zvp_runtime_t *rt, const char *src)
+{
+    if (!rt) return;
+    bool next = !rt->input.skip_sq_enabled;
+    zvp_input_set_skip_sq_enabled(&rt->input, next);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui skip_sq(%s) -> %d", src ? src : "?", next ? 1 : 0);
+    zvp_ui_refresh(&rt->ui);
+}
+
 #if ZVP_FEAT_PALETTE
 static void trigger_fn_long_toggle(zvp_runtime_t *rt, const char *src)
 {
@@ -252,6 +263,9 @@ static void trigger_row_kind(zvp_ui_t *ui, zvp_runtime_t *rt, zvp_ctrl_row_kind_
     case ZVP_CTRL_ROW_C1:
         trigger_c1_mode_toggle(rt, src);
         break;
+    case ZVP_CTRL_ROW_SKIP_SQ:
+        trigger_skip_sq_toggle(rt, src);
+        break;
 #if ZVP_FEAT_PALETTE
     case ZVP_CTRL_ROW_FN_LONG:
         trigger_fn_long_toggle(rt, src);
@@ -335,7 +349,7 @@ static void add_ctrl_row(zvp_ctrl_row_kind_t kind, const char *title,
                          int32_t y, int32_t h, int32_t txt_y)
 {
     int idx = s_ctrl.row_cnt;
-    if (idx >= 6) return;
+    if (idx >= 7) return;
 
     lv_obj_t *r = lv_button_create(s_ctrl.home_box);
     lv_obj_set_pos(r, 16, y);
@@ -373,15 +387,16 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_style_pad_all(s_ctrl.home_box, 0, 0);
     lv_obj_clear_flag(s_ctrl.home_box, LV_OBJ_FLAG_SCROLLABLE);
 
-    const int expected_rows = (ZVP_FEAT_ZOOM_LEVER ? 4 : 0) + 1 + (ZVP_FEAT_PALETTE ? 1 : 0);
+    const int expected_rows = (ZVP_FEAT_ZOOM_LEVER ? 4 : 0) + 2 + (ZVP_FEAT_PALETTE ? 1 : 0);
     const int expected_bots = (ZVP_FEAT_LUT ? 1 : 0) +
                               (ZVP_FEAT_POSE_GUIDE ? 1 : 0) +
                               (ZVP_FEAT_NATIVE_TOUCH ? 1 : 0);
+    const bool dense   = (expected_rows >= 7);
     const bool compact = (expected_rows >= 5);
     const int32_t row_y0   = compact ? 4 : 12;
-    const int32_t row_h    = compact ? 40 : 60;
-    const int32_t row_step = compact ? 44 : 70;
-    const int32_t row_ty   = (row_h - 26) / 2;
+    const int32_t row_h    = dense ? 35 : (compact ? 40 : 60);
+    const int32_t row_step = dense ? 38 : (compact ? 44 : 70);
+    const int32_t row_ty   = (row_h - 24) / 2;
 
 #if ZVP_FEAT_ZOOM_LEVER
     add_ctrl_row(ZVP_CTRL_ROW_ZOOM_W, ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W"),
@@ -401,12 +416,14 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     add_ctrl_row(ZVP_CTRL_ROW_DIAL_CENTER, ZVP_TR("长按中央键", "Hold Center", "Giữ nút giữa"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 #endif
+    add_ctrl_row(ZVP_CTRL_ROW_SKIP_SQ, ZVP_TR("模式键跳过 S&Q", "Skip S&Q Mode", "Bỏ qua S&Q"),
+                 row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 
     const int32_t bot_w = (expected_bots == 3) ? 196 : ((expected_bots == 2) ? 299 : 608);
-    const int32_t bot_y = compact ? 268 : (row_y0 + s_ctrl.row_cnt * row_step + 8);
-    const int32_t bot_h = compact ? 96 : 168;
-    const int32_t bot_badge_y = compact ? 40 : 60;
-    const int32_t bot_sub_y = compact ? 68 : 118;
+    const int32_t bot_y = dense ? 272 : (compact ? 268 : (row_y0 + s_ctrl.row_cnt * row_step + 8));
+    const int32_t bot_h = dense ? 94 : (compact ? 96 : 168);
+    const int32_t bot_badge_y = dense ? 38 : (compact ? 40 : 60);
+    const int32_t bot_sub_y = dense ? 66 : (compact ? 68 : 118);
     int bot_col = 0;
     (void)bot_w;
     (void)bot_y;
@@ -638,6 +655,14 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
             lv_obj_set_style_text_color(lv, ZVP_COLOR_WHITE, 0);
             break;
         }
+        case ZVP_CTRL_ROW_SKIP_SQ:
+            zvp_ui_set_label_if_changed(lv,
+                                        rt->input.skip_sq_enabled
+                                            ? ZVP_TR("已启用 (拍照↔录像)", "Enabled (Still/Movie)", "Bật (Ảnh/Video)")
+                                            : ZVP_TR("已关闭 (原厂三档)", "Disabled (Stock 3-Way)", "Tắt (Gốc 3 chế độ)"));
+            lv_obj_set_style_text_color(lv,
+                                        rt->input.skip_sq_enabled ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
+            break;
 #if ZVP_FEAT_PALETTE
         case ZVP_CTRL_ROW_FN_LONG:
             zvp_ui_set_label_if_changed(lv,

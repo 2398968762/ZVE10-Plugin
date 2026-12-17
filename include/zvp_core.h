@@ -346,6 +346,7 @@ typedef struct zvp_input_state {
     bool edge_swipe_enabled;
     bool pose_edge_swipe_enabled;
     bool fn_long_enabled;
+    bool skip_sq_enabled;
     bool lut_ruler_active;
     bool auto_flip;
     bool hw_flipped;
@@ -471,6 +472,12 @@ bool zvp_input_is_ui_rotated_180(const zvp_input_state_t *st);
 void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_pose_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable);
+void zvp_input_set_skip_sq_enabled(zvp_input_state_t *st, bool enable);
+/* 机顶模式键跳过 S&Q 映射：cur_mode(0=拍照/1=录像/2=S&Q) 在录像态开启跳过时直切拍照(2)并修正 0x01071d27 为 0 */
+uint8_t zvp_input_remap_shooting_mode(bool skip_sq_enabled,
+                                      uint8_t cur_mode,
+                                      uint8_t *out_category_fixup,
+                                      bool *out_need_fixup);
 void zvp_input_set_lut_drawer_open(zvp_input_state_t *st, bool open);
 void zvp_input_set_lut_ruler_active(zvp_input_state_t *st, bool active);
 bool zvp_input_can_open_lut_drawer(const zvp_input_state_t *st);

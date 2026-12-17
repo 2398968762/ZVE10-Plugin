@@ -19,6 +19,7 @@
 
 #if defined(__arm__) && !defined(ZVP_HOST_TEST)
 __asm__(".symver dlsym, dlsym@GLIBC_2.4");
+__asm__(".symver dlopen, dlopen@GLIBC_2.4");
 #endif
 
 static zvp_runtime_t g_rt;
@@ -715,6 +716,7 @@ void zvp_runtime_save_prefs(void)
 #if ZVP_FEAT_PALETTE
     cfg.pb_reserved[1] = g_rt.input.fn_long_enabled ? 0u : 1u;
 #endif
+    cfg.pb_reserved[2] = g_rt.input.skip_sq_enabled ? 1u : 0u;
 #if ZVP_FEAT_ASPECT
     cfg.aspect_enabled = g_rt.aspect.enabled ? 1u : 0u;
     cfg.aspect_preset = g_rt.aspect.preset_idx;
@@ -1295,6 +1297,7 @@ static void load_prefs_and_apply(void)
 #else
         zvp_input_set_fn_long_enabled(&g_rt.input, false);
 #endif
+        zvp_input_set_skip_sq_enabled(&g_rt.input, cfg.pb_reserved[2] == 1u);
     } else {
         zvp_input_set_edge_swipe_enabled(&g_rt.input, true);
 #if ZVP_FEAT_PALETTE
@@ -1302,6 +1305,7 @@ static void load_prefs_and_apply(void)
 #else
         zvp_input_set_fn_long_enabled(&g_rt.input, false);
 #endif
+        zvp_input_set_skip_sq_enabled(&g_rt.input, false);
     }
     if (cfg.version >= ZVP_PREFS_VERSION_V3) {
 #if ZVP_FEAT_ASPECT
@@ -3988,6 +3992,57 @@ void _ZN12InputService16setViewCoordR180Eb(void *self, bool r180)
         g_rt.flip_dirty = true;
         __sync_synchronize();
     }
+}
+
+/* ============================================================================
+ * 机顶模式键跳过 S&Q 钩子 (Issue #103):
+ *   viewUnified8.so ViewModeButton (0x38250) 与 viewUnified2.so ViewMovieExpMode (0x1c4338)
+ *   均通过 PLT 调用 CmnViewExpMode::changeShootingMode(this, cur_mode)。
+ *   在录像态 (cur_mode == 1) 开启跳过时，先将 0x01071D27 类别备份修正回 0 (拍照)，
+ *   再将参数改写为 2 (S&Q->拍照分支)，直接一步从录像切回拍照，全程不进入 S&Q、不中断 Timecode。
+ * ========================================================================== */
+
+typedef void (*fn_change_shooting_mode_t)(void *self, uint8_t cur_mode);
+
+void _ZN14CmnViewExpMode18changeShootingModeEh(void *self, uint8_t cur_mode)
+{
+    static fn_change_shooting_mode_t real_fn = NULL;
+    fn_change_shooting_mode_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_change_shooting_mode_t)dlsym(RTLD_NEXT, "_ZN14CmnViewExpMode18changeShootingModeEh");
+        if (!fn) {
+            void *vu2 = dlopen("/usr/lib/viewUnified2.so", RTLD_NOLOAD | RTLD_LAZY);
+            if (vu2) {
+                fn = (fn_change_shooting_mode_t)dlsym(vu2, "_ZN14CmnViewExpMode18changeShootingModeEh");
+            }
+        }
+        if (fn) {
+            __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+        }
+    }
+    if (!fn) {
+        return;
+    }
+    if (should_bypass_all() || !g_rt.input.skip_sq_enabled) {
+        fn(self, cur_mode);
+        return;
+    }
+
+    uint8_t fix_cat = 0u;
+    bool need_fixup = false;
+    uint8_t eff_mode = zvp_input_remap_shooting_mode(true, cur_mode, &fix_cat, &need_fixup);
+    if (need_fixup) {
+        int rc = zvp_bridge_write_shoot_category(fix_cat);
+        if (rc == 0) {
+            zvp_logf("[skip_sq] mode %u -> %u (bk 0x01071d27 -> %u)",
+                     (unsigned)cur_mode, (unsigned)eff_mode, (unsigned)fix_cat);
+            fn(self, eff_mode);
+            return;
+        }
+        zvp_logf("[skip_sq] bk write failed rc=%d, fallback stock mode=%u",
+                 rc, (unsigned)cur_mode);
+    }
+    fn(self, cur_mode);
 }
 
 /* ============================================================================

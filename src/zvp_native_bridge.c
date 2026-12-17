@@ -2108,6 +2108,17 @@ void zvp_bridge_read_shoot_state(zvp_shoot_state_t *out)
 }
 #endif /* ZVP_FEAT_ZOOM_LEVER */
 
+int zvp_bridge_write_shoot_category(uint8_t raw_category)
+{
+    uint32_t tmp = (uint32_t)raw_category;
+    int rc = zvp_hal_mwrap_bk_write(0x01071D27, &tmp);
+    uint32_t rb = UINT32_MAX;
+    if (zvp_hal_mwrap_bk_read(0x01071D27, &rb) == 0 && (rb & 0xFFu) == raw_category) {
+        return 0;
+    }
+    return (rc == 0) ? 0 : rc;
+}
+
 #if ZVP_FEAT_FILTER_LOG
 static void flog_plat_log(const char *msg)
 {

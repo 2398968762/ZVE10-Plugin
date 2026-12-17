@@ -20,6 +20,7 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
 #else
     st->fn_long_enabled = false;
 #endif
+    st->skip_sq_enabled = false;
     st->lut_ruler_active = false;
     st->auto_flip = true;
     st->hw_flipped = false;
@@ -515,6 +516,36 @@ void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable)
     if (st) {
         st->fn_long_enabled = enable;
     }
+}
+
+void zvp_input_set_skip_sq_enabled(zvp_input_state_t *st, bool enable)
+{
+    if (st) {
+        st->skip_sq_enabled = enable;
+    }
+}
+
+uint8_t zvp_input_remap_shooting_mode(bool skip_sq_enabled,
+                                      uint8_t cur_mode,
+                                      uint8_t *out_category_fixup,
+                                      bool *out_need_fixup)
+{
+    if (out_need_fixup) {
+        *out_need_fixup = false;
+    }
+    if (out_category_fixup) {
+        *out_category_fixup = 0u;
+    }
+    if (skip_sq_enabled && cur_mode == 1u) {
+        if (out_category_fixup) {
+            *out_category_fixup = 0u; /* 0 = Still (拍照) */
+        }
+        if (out_need_fixup) {
+            *out_need_fixup = true;
+        }
+        return 2u; /* 让 changeShootingMode 走 S&Q->拍照 分支，直接一步切回拍照 */
+    }
+    return cur_mode;
 }
 
 void zvp_input_set_lut_drawer_open(zvp_input_state_t *st, bool open)

@@ -967,6 +967,7 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_auto_flip(&rt->input, true);
     zvp_input_set_edge_swipe_enabled(&rt->input, true);
     zvp_input_set_pose_edge_swipe_enabled(&rt->input, true);
+    zvp_input_set_skip_sq_enabled(&rt->input, false);
 #if ZVP_FEAT_PALETTE
     zvp_input_set_fn_long_enabled(&rt->input, true);
 #else

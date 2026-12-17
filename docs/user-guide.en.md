@@ -103,6 +103,7 @@ Open **Image -> Video Sampling & Bitrate** to switch readout and encoding pipeli
 ## 6. Virtual Mode Dial, Shooting Tools & Native Enhancements
 
 - **Virtual Mode Dial** (details in [virtual-mode-dial.md](virtual-mode-dial.md)): Assign **Zoom Lever W/T** or **Hold Center** under **Control** to switch P/A/S/M/Auto/Scene/Movie/S&Q and Picture Profiles on-screen.
+- **Skip S&Q Mode**: Enable **Control -> Skip S&Q Mode** so the top mode button cycles directly between **Still and Movie** without ever entering S&Q (preventing S&Q from stopping Free Run Timecode; if already in S&Q, pressing the mode button still returns cleanly to Still).
 - **Focus Bracket / Film Bracket / Double Exposure** (under **Tools**):
   - **Focus Bracket**: Automated multi-step focus sequence with lens telemetry.
   - **Film Bracket**: Automatic 2/3-shot multi-look film bracketing in RAM (zero flash wear).
