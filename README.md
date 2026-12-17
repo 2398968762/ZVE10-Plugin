@@ -16,7 +16,7 @@
   <a href="#赞助支持"><img src="https://img.shields.io/badge/赞助-Token%20支持-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="赞助支持"></a>
 </p>
 
-[English](README.en.md) · **简体中文** · [Tiếng Việt](README.vi.md)
+[English](README.en.md) · **简体中文** · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [ภาษาไทย](README.th.md)
 
 [功能一览](#-功能一览) · [快速开始](#-快速开始) · [常用快捷操作](#-常用快捷操作) · [文档与创作指南](#-文档与创作指南) · [在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) · [社区交流](#-社区交流) · [赞助支持](#赞助支持)
 
@@ -53,11 +53,11 @@
 - **全局守则与路由**：[`AGENTS.md`](AGENTS.md)
 - **安装与排错 Skill**：[`.agents/skills/zve10-plugin-install/SKILL.md`](.agents/skills/zve10-plugin-install/SKILL.md)
 
-Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** 自动获取 **完整版（`full`）** 或 **精简版（`lite`）** 三语预编译包（支持中文 / English / Tiếng Việt，亦可直接在仓库 **Actions -> Custom Plugin Build** 网页勾选 16 项模块在线自定义打包），并严格串行完成校验、体检、推机、启用与日志验收。
+Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** 自动获取 **完整版（`full`）** 或 **精简版（`lite`）** 多语言预编译包（支持简体中文 / English / Tiếng Việt / 日本語 / ภาษาไทย，亦可直接在仓库 **Actions -> Custom Plugin Build** 网页勾选模块在线自定义打包），并严格串行完成校验、体检、推机、启用与日志验收。
 
 ### 方式二：手动 USB 安装与自行编译
 - **Windows 首次连机须知**：下载 [`zadig-2.9.exe`](https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe) 为大容量存储（`054C:0D95`）与服务模式（`054C:0336`）安装 **`libusbK`** 驱动；通信时相机弹出 **「请检查所连接的设备」** 属正常现象，**切勿拔线**。
-- 完整安装命令、卸载步骤、主机单测与三语交叉编译请见 **[安装与开发者说明](docs/developer-guide.md)**。
+- 完整安装命令、卸载步骤、主机单测与多语言交叉编译请见 **[安装与开发者说明](docs/developer-guide.md)**。
 
 ### 安全与回退保障
 1. **拔卡即停**：未插 SD 卡开机时插件保持休眠，100% 原厂启动。

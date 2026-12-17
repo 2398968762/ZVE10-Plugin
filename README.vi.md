@@ -1,6 +1,6 @@
 # ZVE10-Plugin cho Sony ZV-E10 đời đầu
 
-[English](README.en.md) · [简体中文](README.md) · **Tiếng Việt**
+[English](README.en.md) · [简体中文](README.md) · **Tiếng Việt** · [日本語](README.ja.md) · [ภาษาไทย](README.th.md)
 
 Plugin bổ sung bảng chỉnh màu, điều khiển cảm ứng, khung bố cục và âm màn trập cho Sony ZV-E10 đời đầu (`ILCE-ZV-E10`). Bản Việt hóa dịch các menu và thông báo của plugin. Menu gốc của Sony dùng ngôn ngữ đã chọn trên máy.
 

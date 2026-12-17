@@ -54,27 +54,43 @@ jobs:
           - profile: FULL
             slug: full
             lang: zh
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
           - profile: FULL
             slug: full
             lang: en
-            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF"
+            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
           - profile: FULL
             slug: full
             lang: vi
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+          - profile: FULL
+            slug: full
+            lang: ja
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF"
+          - profile: FULL
+            slug: full
+            lang: th
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON"
           - profile: LITE
             slug: lite
             lang: zh
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
           - profile: LITE
             slug: lite
             lang: en
-            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF"
+            lang_flags: "-DZVP_LANG_EN=ON -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
           - profile: LITE
             slug: lite
             lang: vi
-            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON"
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=ON -DZVP_LANG_JA=OFF -DZVP_LANG_TH=OFF"
+          - profile: LITE
+            slug: lite
+            lang: ja
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=ON -DZVP_LANG_TH=OFF"
+          - profile: LITE
+            slug: lite
+            lang: th
+            lang_flags: "-DZVP_LANG_EN=OFF -DZVP_LANG_VI=OFF -DZVP_LANG_JA=OFF -DZVP_LANG_TH=ON"
 
     steps:
       - name: Checkout repository
@@ -181,7 +197,7 @@ jobs:
           | :---: | :---: | ---: | :--- |
           EOF
 
-          for key in full-zh full-en full-vi lite-zh lite-en lite-vi; do
+          for key in full-zh full-en full-vi full-ja full-th lite-zh lite-en lite-vi lite-ja lite-th; do
             if [ -f "row-${key}.md" ]; then
               cat "row-${key}.md" >> ../release-notes.md
             fi

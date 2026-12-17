@@ -54,9 +54,9 @@ static void fbrk_format_slot(const zvp_runtime_t *rt, int sel, char *buf, size_t
         return;
     }
     if (sel == ZVP_FBRK_SLOT_NONE) {
-        snprintf(buf, cap, "%s", ZVP_TR("无 (2 张模式)", "None (2 shots)", "Không (2 tấm)"));
+        snprintf(buf, cap, "%s", ZVP_TR("无 (2 张模式)", "None (2 shots)", "Không (2 tấm)", "なし (2枚モード)", "ไม่มี (โหมด 2 ภาพ)"));
     } else if (sel == 0) {
-        snprintf(buf, cap, "%s", ZVP_TR("原厂 ST", "Stock ST", "Gốc ST"));
+        snprintf(buf, cap, "%s", ZVP_TR("原厂 ST", "Stock ST", "Gốc ST", "純正 ST", "เดิม ST"));
     } else if (rt && (uint32_t)sel < rt->lut.num_slots && rt->lut.look_names[sel][0]) {
         snprintf(buf, cap, "%d %s", sel, rt->lut.look_names[sel]);
     } else {
@@ -232,7 +232,7 @@ void zvp_ui_fbrk_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     s_fbrk.on_exit = on_exit;
 
     (void)zvp_ui_make_m1_subhead(parent,
-                                 ZVP_TR("胶片包围配置", "Film Bracket Config", "Cấu hình bao phim"),
+                                 ZVP_TR("胶片包围配置", "Film Bracket Config", "Cấu hình bao phim", "フィルムブラケット設定", "ตั้งค่าคร่อมฟิล์ม"),
                                  on_fbrk_back_clicked, NULL,
                                  &s_fbrk.btn_back, &s_fbrk.lbl_head_info);
 
@@ -264,11 +264,11 @@ void zvp_ui_fbrk_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
 
     static const char *const k_titles[ZVP_FBRK_SUB_ROW_COUNT] = {
-        ZVP_TR("槽位 A (首张)", "Slot A (1st)", "Khe A (ảnh 1)"),
-        ZVP_TR("槽位 B (第 2 张)", "Slot B (2nd)", "Khe B (ảnh 2)"),
-        ZVP_TR("槽位 C (第 3 张)", "Slot C (3rd)", "Khe C (ảnh 3)"),
-        ZVP_TR("载入收藏前 3 款", "Load Top 3 Favorites", "Lấy 3 yêu thích"),
-        ZVP_TR("武装开关", "Arm / Disarm", "Bật / Tắt"),
+        ZVP_TR("槽位 A (首张)", "Slot A (1st)", "Khe A (ảnh 1)", "スロット A (1枚目)", "ช่อง A (ใบที่ 1)"),
+        ZVP_TR("槽位 B (第 2 张)", "Slot B (2nd)", "Khe B (ảnh 2)", "スロット B (2枚目)", "ช่อง B (ใบที่ 2)"),
+        ZVP_TR("槽位 C (第 3 张)", "Slot C (3rd)", "Khe C (ảnh 3)", "スロット C (3枚目)", "ช่อง C (ใบที่ 3)"),
+        ZVP_TR("载入收藏前 3 款", "Load Top 3 Favorites", "Lấy 3 yêu thích", "お気に入り上位3件を読込", "โหลดรายการโปรด 3 อันดับ"),
+        ZVP_TR("武装开关", "Arm / Disarm", "Bật / Tắt", "待機スイッチ", "เปิด / ปิดใช้งาน"),
     };
 
     for (uint32_t i = 0u; i < ZVP_FBRK_SUB_ROW_COUNT; ++i) {
@@ -308,10 +308,10 @@ void zvp_ui_fbrk_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         char hb[64];
         if (active) {
             uint8_t total = fb->shots_total ? fb->shots_total : 2u;
-            snprintf(hb, sizeof(hb), ZVP_TR("武装中 %u/%u", "Armed %u/%u", "Đã bật %u/%u"),
+            snprintf(hb, sizeof(hb), ZVP_TR("武装中 %u/%u", "Armed %u/%u", "Đã bật %u/%u", "待機中 %u/%u", "พร้อม %u/%u"),
                      (unsigned)fb->progress, (unsigned)total);
         } else {
-            snprintf(hb, sizeof(hb), ZVP_TR("%u 张", "%u-shot", "%u tấm"),
+            snprintf(hb, sizeof(hb), ZVP_TR("%u 张", "%u-shot", "%u tấm", "%u 枚", "%u ภาพ"),
                      (fb->cfg.slot_c >= 0) ? 3u : 2u);
         }
         zvp_ui_set_label_if_changed(s_fbrk.lbl_head_info, hb);
@@ -324,32 +324,42 @@ void zvp_ui_fbrk_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
             snprintf(sb, sizeof(sb), "%s",
                      ZVP_TR("对焦包围正在运行，胶片包围已锁定（互斥）",
                             "Focus bracketing running; film bracket locked",
-                            "Focus bracketing đang chạy, bao phim bị khóa"));
+                            "Focus bracketing đang chạy, bao phim bị khóa",
+                            "フォーカスブラケット動作中のためロック",
+                            "ล็อกคร่อมฟิล์มระหว่างถ่ายคร่อมโฟกัส"));
             col = ZVP_COLOR_FOCUS_AMBER;
         } else if (active) {
             snprintf(sb, sizeof(sb), "%s",
                      ZVP_TR("已武装：按物理快门拍下 A，随后自动补拍 B/C",
                             "Armed: press physical shutter for A, B/C auto-follow",
-                            "Đã bật: bấm màn trập vật lý cho A, tự chụp B/C"));
+                            "Đã bật: bấm màn trập vật lý cho A, tự chụp B/C",
+                            "待機中: シャッターでA撮影後、B/C自動連写",
+                            "พร้อม: กดชัตเตอร์ถ่าย A แล้วถ่าย B/C อัตโนมัติ"));
             col = ZVP_COLOR_EDIT_GREEN;
         } else if (fb->last_err == ZVP_FBRK_ERR_FB_RUNNING) {
             snprintf(sb, sizeof(sb), "%s",
                      ZVP_TR("对焦包围运行中，无法开启胶片包围",
                             "Focus bracket running, cannot arm",
-                            "Focus bracket đang chạy, không thể bật"));
+                            "Focus bracket đang chạy, không thể bật",
+                            "フォーカスブラケット中は開始不可",
+                            "ถ่ายคร่อมโฟกัสอยู่ เปิดไม่ได้"));
             col = ZVP_COLOR_FOCUS_AMBER;
         } else if (fb->last_err == ZVP_FBRK_ERR_IN_PLAYBACK ||
                    fb->last_err == ZVP_FBRK_ERR_RECORDING) {
             snprintf(sb, sizeof(sb), "%s",
                      ZVP_TR("当前处于回放/录像状态，无法开启",
                             "Playback/recording active, cannot arm",
-                            "Đang phát lại/quay, không thể bật"));
+                            "Đang phát lại/quay, không thể bật",
+                            "再生/録画中は開始できません",
+                            "ไม่สามารถเปิดขณะดูภาพหรืออัดวิดีโอ"));
             col = ZVP_COLOR_FOCUS_AMBER;
         } else {
             snprintf(sb, sizeof(sb), "%s",
                      ZVP_TR("选择 A/B/C 滤镜槽位，点击「开启武装」后按物理快门",
                             "Pick slots A/B/C, tap Arm, then press physical shutter",
-                            "Chọn khe A/B/C, bật rồi bấm màn trập vật lý"));
+                            "Chọn khe A/B/C, bật rồi bấm màn trập vật lý",
+                            "A/B/Cを選び「待機開始」後にシャッターを押す",
+                            "เลือกช่อง A/B/C กดเปิด แล้วกดชัตเตอร์"));
         }
         zvp_ui_set_label_if_changed(s_fbrk.lbl_status, sb);
         lv_obj_set_style_text_color(s_fbrk.lbl_status, col, 0);
@@ -370,16 +380,16 @@ void zvp_ui_fbrk_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                 (fb->cfg.slot_c < 0) ? ZVP_COLOR_TEXT_SUB : ZVP_COLOR_FOCUS_AMBER, 0);
 
     zvp_ui_set_label_if_changed(s_fbrk.rows[3].lbl_val,
-                                ZVP_TR("一键填充 >", "Fill >", "Điền >"));
+                                ZVP_TR("一键填充 >", "Fill >", "Điền >", "一括読込 >", "เติมเลย >"));
     lv_obj_set_style_text_color(s_fbrk.rows[3].lbl_val, ZVP_COLOR_EDIT_GREEN, 0);
 
     if (active) {
         zvp_ui_set_label_if_changed(s_fbrk.rows[4].lbl_val,
-                                    ZVP_TR("退出武装 >", "Disarm >", "Tắt >"));
+                                    ZVP_TR("退出武装 >", "Disarm >", "Tắt >", "待機解除 >", "ปิดใช้งาน >"));
         lv_obj_set_style_text_color(s_fbrk.rows[4].lbl_val, ZVP_COLOR_DANGER_RED, 0);
     } else {
         zvp_ui_set_label_if_changed(s_fbrk.rows[4].lbl_val,
-                                    ZVP_TR("开启武装 >", "Arm >", "Bật >"));
+                                    ZVP_TR("开启武装 >", "Arm >", "Bật >", "待機開始 >", "เปิดใช้งาน >"));
         lv_obj_set_style_text_color(s_fbrk.rows[4].lbl_val,
                                     fb_running ? ZVP_COLOR_TEXT_DIS : ZVP_COLOR_EDIT_GREEN, 0);
     }
@@ -514,7 +524,7 @@ void zvp_ui_fbrk_hud_build(zvp_ui_t *ui, lv_obj_t *scr)
     zvp_ui_style_frameless_item(s_fbrk_hud.btn_exit);
     lv_obj_add_event_cb(s_fbrk_hud.btn_exit, on_fbrk_hud_exit_clicked, LV_EVENT_CLICKED, NULL);
     s_fbrk_hud.lbl_exit = zvp_ui_make_label(s_fbrk_hud.btn_exit,
-                                            ZVP_TR("退出(OK)", "Exit(OK)", "Thoát"),
+                                            ZVP_TR("退出(OK)", "Exit(OK)", "Thoát", "終了(OK)", "ออก(OK)"),
                                             &zvp_font_zh18, ZVP_COLOR_DANGER_RED);
     lv_obj_center(s_fbrk_hud.lbl_exit);
 
@@ -531,7 +541,7 @@ void zvp_ui_fbrk_hud_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                      : ((fb->cur_slot_idx == 1u) ? 'B' : 'C');
     uint8_t total = fb->shots_total ? fb->shots_total : 2u;
     uint8_t shown = (uint8_t)((fb->progress < total) ? (fb->progress + 1u) : total);
-    snprintf(pbuf, sizeof(pbuf), ZVP_TR("胶片包围 %c %u/%u", "Film %c %u/%u", "Phim %c %u/%u"),
+    snprintf(pbuf, sizeof(pbuf), ZVP_TR("胶片包围 %c %u/%u", "Film %c %u/%u", "Phim %c %u/%u", "フィルム %c %u/%u", "ฟิล์ม %c %u/%u"),
              slot_letter, (unsigned)shown, (unsigned)total);
     zvp_ui_set_label_if_changed(s_fbrk_hud.lbl_progress, pbuf);
 }
@@ -576,13 +586,17 @@ void zvp_ui_fbrk_format_summary(const zvp_runtime_t *rt, char *buf, size_t cap, 
         snprintf(buf, cap,
                  ZVP_TR("已武装: A %s · B %s · C %s",
                         "Armed: A %s · B %s · C %s",
-                        "Đã bật: A %s · B %s · C %s"),
+                        "Đã bật: A %s · B %s · C %s",
+                        "待機中: A %s · B %s · C %s",
+                        "พร้อม: A %s · B %s · C %s"),
                  sa, sb, sc);
     } else {
         snprintf(buf, cap,
                  ZVP_TR("未启用 · A %s · B %s · C %s",
                         "Idle · A %s · B %s · C %s",
-                        "Tắt · A %s · B %s · C %s"),
+                        "Tắt · A %s · B %s · C %s",
+                        "停止 · A %s · B %s · C %s",
+                        "ปิด · A %s · B %s · C %s"),
                  sa, sb, sc);
     }
 }

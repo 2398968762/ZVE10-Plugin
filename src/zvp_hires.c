@@ -446,7 +446,7 @@ void zvp_hires_init(zvp_hires_ctx_t *ctx, const zvp_hires_platform_ops_t *ops)
     ctx->last_err = ZVP_HIRES_ERR_NONE;
     ctx->last_err_site = -1;
     snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-             ZVP_TR("未开启 · 保持原厂状态", "Off · Stock", "Tắt · Gốc"));
+             ZVP_TR("未开启 · 保持原厂状态", "Off · Stock", "Tắt · Gốc", "切 · 純正設定を維持", "ปิด · ใช้ค่าเดิม"));
     ctx->initialized = true;
     __atomic_store_n(&s_active_hires_ctx, ctx, __ATOMIC_RELEASE);
     if (ctx->ops.find_module_base && ctx->ops.read_mem && ctx->ops.write_mem) {
@@ -536,7 +536,7 @@ static void hires_format_status(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
 {
     if (mode == ZVP_HIRES_MODE_OFF) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("已关闭 · 已恢复原厂参数", "Off · Stock restored", "Tắt · Khôi phục gốc"));
+                 ZVP_TR("已关闭 · 已恢复原厂参数", "Off · Stock restored", "Tắt · Khôi phục gốc", "切 · 純正パラメータ復元済", "ปิด · คืนค่าเดิมแล้ว"));
         return;
     }
     hires_mode_desc_t d;
@@ -546,13 +546,13 @@ static void hires_format_status(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
     static const char *const k_rate_s[4] = { "50M", "100M", "150M", "200M" };
     if (!d.is_hd && d.is_4k_out) {
         snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                 ZVP_TR("已开启 4K 8bit 420 150M (3/%u)", "Active 4K 8bit 420 150M (3/%u)", "Bật 4K 8b 420 150M (3/%u)"),
+                 ZVP_TR("已开启 4K 8bit 420 150M (3/%u)", "Active 4K 8bit 420 150M (3/%u)", "Bật 4K 8b 420 150M (3/%u)", "有効 4K 8bit 420 150M (3/%u)", "เปิด 4K 8bit 420 150M (3/%u)"),
                  (unsigned)ZVP_HIRES_CORE_SITE_COUNT);
         return;
     }
     const char *tag = d.is_hd ? "HD" : "1080p";
     snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-             ZVP_TR("已开启 %s %ubit %s %s", "Active %s %ubit %s %s", "Bật %s %ub %s %s"),
+             ZVP_TR("已开启 %s %ubit %s %s", "Active %s %ubit %s %s", "Bật %s %ub %s %s", "有効 %s %ubit %s %s", "เปิด %s %ubit %s %s"),
              tag,
              d.is_10b ? 10u : 8u,
              d.is_422 ? "422" : "420",
@@ -568,7 +568,7 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
         ctx->last_err = ZVP_HIRES_ERR_NO_OPS;
         ctx->last_err_site = -1;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-                 ZVP_TR("内存读写接口未就绪", "Phys I/O not ready", "I/O vật lý chưa sẵn sàng"));
+                 ZVP_TR("内存读写接口未就绪", "Phys I/O not ready", "I/O vật lý chưa sẵn sàng", "物理メモリI/O未準備", "I/O หน่วยความจำไม่พร้อม"));
         return -ENODEV;
     }
 
@@ -576,7 +576,7 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
         ctx->last_err = ZVP_HIRES_ERR_ORIL_HDR;
         ctx->last_err_site = -1;
         snprintf(ctx->status_msg, sizeof(ctx->status_msg), "%s",
-                 ZVP_TR("ORIL 版本指纹不匹配，已拒写", "ORIL mismatch, aborted", "Sai ORIL, đã dừng"));
+                 ZVP_TR("ORIL 版本指纹不匹配，已拒写", "ORIL mismatch, aborted", "Sai ORIL, đã dừng", "ORIL 不一致のため中止", "ORIL ไม่ตรง ยกเลิก"));
         return -EINVAL;
     }
 
@@ -597,7 +597,7 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
             ctx->last_err = ZVP_HIRES_ERR_PREFLIGHT;
             ctx->last_err_site = (int32_t)i;
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     ZVP_TR("预检字节不匹配 (#%d)，已拒写", "Preflight mismatch (#%d)", "Sai dữ liệu ban đầu (#%d)"),
+                     ZVP_TR("预检字节不匹配 (#%d)，已拒写", "Preflight mismatch (#%d)", "Sai dữ liệu ban đầu (#%d)", "事前検証不一致 (#%d)", "ตรวจสอบไม่ผ่าน (#%d)"),
                      (int)i);
             return -EFAULT;
         }
@@ -627,8 +627,8 @@ int zvp_hires_set_mode(zvp_hires_ctx_t *ctx, zvp_hires_mode_t mode)
             ctx->last_err_site = (int32_t)i;
             ctx->last_written = written;
             snprintf(ctx->status_msg, sizeof(ctx->status_msg),
-                     rb_ok ? ZVP_TR("写入校验失败 (#%u)，已回滚", "Write fail (#%u), rolled back", "Lỗi ghi (#%u), đã hoàn tác")
-                           : ZVP_TR("写入与回滚失败 (#%u)", "Write & rollback fail (#%u)", "Lỗi ghi và hoàn tác (#%u)"),
+                     rb_ok ? ZVP_TR("写入校验失败 (#%u)，已回滚", "Write fail (#%u), rolled back", "Lỗi ghi (#%u), đã hoàn tác", "書込検証失敗 (#%u)・復元済", "เขียนพลาด (#%u) คืนค่าแล้ว")
+                           : ZVP_TR("写入与回滚失败 (#%u)", "Write & rollback fail (#%u)", "Lỗi ghi và hoàn tác (#%u)", "書込および復元失敗 (#%u)", "เขียนและคืนค่าพลาด (#%u)"),
                      (unsigned)i);
             return wrc;
         }

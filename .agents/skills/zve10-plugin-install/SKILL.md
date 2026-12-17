@@ -60,16 +60,16 @@ description: >-
 ### Step 1：从 GitHub Releases 选择版本包（或按需本地编译）
 
 1. **自动确定预设规格与界面语言（AI Agent 必选）**：
-   - 仓库不再随 Git 源码附带 `prebuilt/` 二进制；官方在 **GitHub Releases** 提供 `full` / `lite` × `zh` / `en` / `vi` 共 **6 套** 预编译产物（以及统一 `SHA256SUMS.txt`）：
-     - **`full`（完整版）**：启用全部 16 项功能模块；
+   - 仓库不再随 Git 源码附带 `prebuilt/` 二进制；官方在 **GitHub Releases** 提供 `full` / `lite` × `zh` / `en` / `vi` / `ja` / `th` 共 **10 套** 预编译产物（以及统一 `SHA256SUMS.txt`）：
+     - **`full`（完整版）**：启用全部 18 项功能模块；
      - **`lite`（精简版）**：仅保留核心底座 + 滤镜抽屉（V2/V1 双包，不接管 `Fn` 物理键）+ 屏幕校色 + 原厂菜单/Fn 触控；
-     - **三语后缀**：`-zh`（简体中文）、`-en`（英文轻量版，裁剪 CJK 字库）、`-vi`（越南语版）。
+     - **五语后缀**：`-zh`（简体中文）、`-en`（英文轻量版，裁剪 CJK 字库）、`-vi`（越南语版）、`-ja`（日语版）、`-th`（泰语版）。
    - **选包规则**：
-     - 语言默认跟随当前用户对话语言（中文用 `zh`，英文/其他语言用 `en`，越南语用 `vi`，不确定时简短询问）；
-     - 规格在用户未指定时，向用户简短确认选用 **完整版 (`full`)** 还是 **精简版 (`lite`)**（如需自定义裁剪，可引导用户前往仓库 **Actions -> Custom Plugin Build** 网页勾选 16 项开关在线构建，或本地通过 `-DZVP_PROFILE=CUSTOM` 编译）。
+     - 语言默认跟随当前用户对话语言（中文用 `zh`，英文/其他语言用 `en`，越南语用 `vi`，日语用 `ja`，泰语用 `th`，不确定时简短询问）；
+     - 规格在用户未指定时，向用户简短确认选用 **完整版 (`full`)** 还是 **精简版 (`lite`)**（如需自定义裁剪，可引导用户前往仓库 **Actions -> Custom Plugin Build** 网页勾选开关在线构建，或本地通过 `-DZVP_PROFILE=CUSTOM` 编译）。
 
 2. **优先从 GitHub Releases 获取预编译产物**（推荐，普通用户无需安装交叉编译工具链）：
-   - 前往 `https://github.com/nolan2628/ZVE10-Plugin/releases`（默认取最新正式版 `Latest`；仅当用户明确要求测试预览版时取 `Pre-release`），下载目标文件 `libzve10plugin-{full|lite}-{zh|en|vi}.so`（或同名 `.zip`）与 `SHA256SUMS.txt` 至本地 `build-release/` 目录：
+   - 前往 `https://github.com/nolan2628/ZVE10-Plugin/releases`（默认取最新正式版 `Latest`；仅当用户明确要求测试预览版时取 `Pre-release`），下载目标文件 `libzve10plugin-{full|lite}-{zh|en|vi|ja|th}.so`（或同名 `.zip`）与 `SHA256SUMS.txt` 至本地 `build-release/` 目录：
      ```powershell
      mkdir -Force build-release | Out-Null
      # 若本机已安装 GitHub CLI (gh)：
@@ -83,7 +83,7 @@ description: >-
      Get-FileHash build-release\libzve10plugin-full-zh.so -Algorithm SHA256
      uv run --with pyelftools python tools/verify_elf_abi.py build-release/libzve10plugin-full-zh.so
      ```
-     > 若下载自 GitHub Release 或 Actions Custom Build 且已通过上述 SHA256 与 ABI 校验，可直接跳至 **Step 2**，在 **Step 3** 传入 `--so build-release/<下载的文件>.so --stage-tmp` 推送（`probe_zve10_runtime.py --lang <zh|en|vi>` 也会依次自动探测本地 `build-arm*` 与 `build-release/` 目录）。
+     > 若下载自 GitHub Release 或 Actions Custom Build 且已通过上述 SHA256 与 ABI 校验，可直接跳至 **Step 2**，在 **Step 3** 传入 `--so build-release/<下载的文件>.so --stage-tmp` 推送（`probe_zve10_runtime.py --lang <zh|en|vi|ja|th>` 也会依次自动探测本地 `build-arm*` 与 `build-release/` 目录）。
 
 3. **如用户修改了源码或需本地从零编译**：
    先确认已拉取 LVGL 子模块；**若改动了 UI 文案须先执行 `uv run --with pillow python tools/gen_zh_font.py` 重生成字库**，再在 Linux / WSL2 中运行主机单测与 ARM 交叉编译（支持 `-DZVP_PROFILE=FULL|LITE|CUSTOM` 与各项 `-DZVP_FEAT_*=ON|OFF`）：
@@ -105,13 +105,23 @@ description: >-
    # 越南语版 (-DZVP_LANG_VI=ON，可选):
    cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
    cmake --build build-arm-vi -j
+
+   # 日语版 (-DZVP_LANG_JA=ON，可选):
+   cmake -S . -B build-arm-ja -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_JA=ON
+   cmake --build build-arm-ja -j
+
+   # 泰语版 (-DZVP_LANG_TH=ON，可选):
+   cmake -S . -B build-arm-th -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_TH=ON
+   cmake --build build-arm-th -j
    ```
    然后对对应构建产物执行校验：
    ```powershell
    uv run --with pyelftools python tools/verify_elf_abi.py build-arm/libzve10plugin.so
-   # 或英文 / 越南语版：
+   # 或英文 / 越南语 / 日语 / 泰语版：
    uv run --with pyelftools python tools/verify_elf_abi.py build-arm-en/libzve10plugin.so
    uv run --with pyelftools python tools/verify_elf_abi.py build-arm-vi/libzve10plugin.so
+   uv run --with pyelftools python tools/verify_elf_abi.py build-arm-ja/libzve10plugin.so
+   uv run --with pyelftools python tools/verify_elf_abi.py build-arm-th/libzve10plugin.so
    ```
 
 > 仅在看到 `[通过] libzve10plugin.so ELF/ABI/GLIBC 约束全部校验通过！` 后方可继续下一步。

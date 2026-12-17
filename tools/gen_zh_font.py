@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """
-从 Windows 系统字体自动生成 ZV-E10 UI 专用精简 LVGL v9.2 4bpp 中文字体 C 文件。
-自动递归扫描 src/**/*.c、src/**/*.h 与 include/*.h 中的所有字符，保证运行时零缺字方框。
+从 Windows 系统字体自动生成 ZV-E10 UI 专用精简 LVGL v9.2 4bpp 多语言字体 C 文件。
+支持：
+  - 简体中文 (zh): msyhbd.ttc / msyh.ttc -> src/zvp_font_zh{18,20,24}.c
+  - 英文轻量 (en): ASCII + 符号 -> src/zvp_font_en{18,20,24}.c
+  - 越南语   (vi): --vi-font BarlowSemiCondensed-Regular.ttf -> src/zvp_font_vi{18,20,24}.c
+  - 日语     (ja): YuGothB.ttc / meiryob.ttc -> src/zvp_font_ja{18,20,24}.c
+  - 泰语     (th): LeelaUIb.ttf / LeelawUI.ttf -> src/zvp_font_th{18,20,24}.c (含零宽组合音标排版回调)
 """
 from __future__ import annotations
 
@@ -12,13 +17,36 @@ import os
 import unicodedata
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-FONT_CANDIDATES = [
+FONT_CANDIDATES_ZH = [
     r"C:\Windows\Fonts\msyhbd.ttc",
     r"C:\Windows\Fonts\msyh.ttc",
     r"C:\Windows\Fonts\msyh.ttf",
     r"C:\Windows\Fonts\simhei.ttf",
     r"C:\Windows\Fonts\simsun.ttc",
 ]
+
+FONT_CANDIDATES_JA = [
+    r"C:\Windows\Fonts\YuGothB.ttc",
+    r"C:\Windows\Fonts\meiryob.ttc",
+    r"C:\Windows\Fonts\YuGothM.ttc",
+    r"C:\Windows\Fonts\msgothic.ttc",
+    r"C:\Windows\Fonts\YuGothR.ttc",
+]
+
+FONT_CANDIDATES_TH = [
+    r"C:\Windows\Fonts\LeelaUIb.ttf",
+    r"C:\Windows\Fonts\LeelawUI.ttf",
+    r"C:\Windows\Fonts\tahomabd.ttf",
+    r"C:\Windows\Fonts\tahoma.ttf",
+]
+
+COMMON_EXTRA_SYMBOLS = (0x00B0, 0x00B7, 0x00D7, 0x2014, 0x2192, 0x2194, 0x2265, 0x25BC)
+
+THAI_COMBINING_MARKS = (
+    {0x0E31}
+    | set(range(0x0E34, 0x0E3B))
+    | set(range(0x0E47, 0x0E4F))
+)
 
 EXTRA_FALLBACK_TEXT = (
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -32,45 +60,242 @@ EXTRA_FALLBACK_TEXT = (
 )
 
 
-def pick_font_path() -> str:
-    for p in FONT_CANDIDATES:
+def pick_font_path(candidates: list[str], label: str) -> str:
+    for p in candidates:
         if os.path.exists(p):
             return p
-    raise FileNotFoundError("未找到 Windows 中文字体文件 (msyh / simhei / simsun)")
+    raise FileNotFoundError(f"未找到 Windows {label} 字体文件: {candidates}")
 
 
-def collect_codepoints(root: str, en_only: bool = False) -> list[int]:
+def extract_zvp_tr_args(text: str) -> list[list[str]]:
+    """解析源码中所有 ZVP_TR(...) 调用的参数片段列表（跳过注释与字符串内部）。"""
+    res: list[list[str]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        if text[i:i + 2] == "//":
+            nl = text.find("\n", i)
+            i = n if nl == -1 else nl + 1
+            continue
+        if text[i:i + 2] == "/*":
+            end = text.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+            continue
+        if text[i] == '"':
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                elif text[i] == '"':
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if text[i:i + 6] == "ZVP_TR" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            j = i + 6
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j < n and text[j] == "(":
+                k = j + 1
+                depth = 1
+                args: list[str] = []
+                arg_start = k
+                while k < n and depth > 0:
+                    c = text[k]
+                    if text[k:k + 2] == "//":
+                        nl = text.find("\n", k)
+                        k = n if nl == -1 else nl + 1
+                        continue
+                    if text[k:k + 2] == "/*":
+                        end = text.find("*/", k + 2)
+                        k = n if end == -1 else end + 2
+                        continue
+                    if c == '"':
+                        k += 1
+                        while k < n:
+                            if text[k] == "\\":
+                                k += 2
+                            elif text[k] == '"':
+                                k += 1
+                                break
+                            else:
+                                k += 1
+                        continue
+                    if c == "(":
+                        depth += 1
+                    elif c == ")":
+                        depth -= 1
+                        if depth == 0:
+                            args.append(text[arg_start:k].strip())
+                            break
+                    elif c == "," and depth == 1:
+                        args.append(text[arg_start:k].strip())
+                        arg_start = k + 1
+                    k += 1
+                res.append(args)
+                i = k + 1
+                continue
+        i += 1
+    return res
+
+
+def _iter_source_files(root: str) -> list[str]:
+    paths: list[str] = []
+    for pat in (
+        os.path.join(root, "src", "**", "*.c"),
+        os.path.join(root, "src", "**", "*.h"),
+        os.path.join(root, "include", "**", "*.h"),
+    ):
+        for p in glob.glob(pat, recursive=True):
+            base = os.path.basename(p)
+            if base.startswith("zvp_font_") or base == "zvp_i18n.h":
+                continue
+            paths.append(p)
+    return sorted(set(paths))
+
+
+def _is_thai(cp: int) -> bool:
+    return 0x0E00 <= cp <= 0x0E7F
+
+
+def _is_kana(cp: int) -> bool:
+    return (0x3040 <= cp <= 0x309F) or (0x30A0 <= cp <= 0x30FF) or (0xFF65 <= cp <= 0xFF9F)
+
+
+def collect_codepoints(root: str, lang: str = "zh") -> list[int]:
     cps = set(range(0x20, 0x7F))
-    for cp in (0x00B0, 0x00B7, 0x00D7, 0x2014, 0x2192, 0x2265, 0x25BC):
+    for cp in COMMON_EXTRA_SYMBOLS:
         cps.add(cp)
-    if en_only:
+
+    if lang == "en":
         return sorted(cps)
 
+    if lang == "th":
+        # 完整收录泰语 Unicode 基本块（U+0E01..U+0E3A, U+0E3F..U+0E5B），仅 87 字形，确保 UI 与 SD 文件名零缺字
+        for cp in range(0x0E01, 0x0E3B):
+            cps.add(cp)
+        for cp in range(0x0E3F, 0x0E5C):
+            cps.add(cp)
+        return sorted(cps)
+
+    if lang == "ja":
+        # 收录常用全角标点、全部平假名与片假名，再加上源码中实际使用的全部日语汉字与符号
+        for cp in (0x3001, 0x3002, 0x300C, 0x300D, 0x30FB, 0x30FC, 0xFF01, 0xFF1A):
+            cps.add(cp)
+        for cp in range(0x3041, 0x3097):
+            cps.add(cp)
+        for cp in range(0x30A1, 0x30FD):
+            cps.add(cp)
+        for path in _iter_source_files(root):
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                text = f.read()
+            for args in extract_zvp_tr_args(text):
+                if len(args) >= 4:
+                    for ch in args[3]:
+                        cp = ord(ch)
+                        if cp > 0x7E and not (0xE000 <= cp <= 0xF8FF) and not _is_thai(cp) and ch not in ("\r", "\n", "\t"):
+                            cps.add(cp)
+            base = os.path.basename(path)
+            if base in ("zvp_input_hook.c", "zvp_safety_shutter.c"):
+                for ch in text:
+                    cp = ord(ch)
+                    if (0x4E00 <= cp <= 0x9FFF) or _is_kana(cp):
+                        cps.add(cp)
+        return sorted(cps)
+
+    # 默认 zh：仅收录中文字符与常规符号，剔除泰语/假名/越语专用拉丁变音符防止字库膨胀
     for ch in EXTRA_FALLBACK_TEXT:
         if ord(ch) >= 0x20:
             cps.add(ord(ch))
 
-    patterns = [
-        os.path.join(root, "src", "**", "*.c"),
-        os.path.join(root, "src", "**", "*.h"),
-        os.path.join(root, "include", "**", "*.h"),
-    ]
-    for pat in patterns:
-        for path in glob.glob(pat, recursive=True):
-            base = os.path.basename(path)
-            if base.startswith("zvp_font_"):
-                continue
-            with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                text = f.read()
+    for path in _iter_source_files(root):
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            text = f.read()
+        for args in extract_zvp_tr_args(text):
+            if len(args) >= 1:
+                for ch in args[0]:
+                    cp = ord(ch)
+                    if cp > 0x7E and not (0xE000 <= cp <= 0xF8FF) and not _is_thai(cp) and not _is_kana(cp) and ch not in ("\r", "\n", "\t"):
+                        cps.add(cp)
+        base = os.path.basename(path)
+        if base in ("zvp_input_hook.c", "zvp_safety_shutter.c"):
             for ch in text:
                 cp = ord(ch)
-                if cp > 0x7E and not (0xE000 <= cp <= 0xF8FF) and ch not in ("\r", "\n", "\t"):
+                if 0x4E00 <= cp <= 0x9FFF:
                     cps.add(cp)
 
     return sorted(cps)
 
 
-def render_font_c(font_path: str, px_size: int, sym_name: str, out_path: str, cps: list[int], notice: str | None = None) -> None:
+def _thai_shaping_helper_c(px_size: int) -> str:
+    tone_lift = 4 if px_size <= 18 else (5 if px_size <= 20 else 6)
+    tall_shift = 2 if px_size <= 20 else 3
+    return f"""
+/* 泰语零宽组合音标轻量级排版回调（零堆分配）：
+ *  - 紧跟上元音 (ั ิ ี ึ ื ็) 或位于 ำ (U+0E33) 前的声调符自动上移 +{tone_lift}px，避免双层重叠；
+ *  - 紧跟高竖笔辅音 (ป ฝ ฟ ฬ) 的上标符号自动左移 -{tall_shift}px，避让右侧长竖笔。 */
+static bool zvp_thai_get_glyph_dsc_{px_size}(const lv_font_t *font,
+                                             lv_font_glyph_dsc_t *dsc_out,
+                                             uint32_t unicode_letter,
+                                             uint32_t unicode_letter_next)
+{{
+    static bool s_tall_base = false;
+    static bool s_has_upper = false;
+    static bool s_next_is_am = false;
+
+    if (!lv_font_get_glyph_dsc_fmt_txt(font, dsc_out, unicode_letter, unicode_letter_next)) {{
+        return false;
+    }}
+
+    const bool is_upper_vowel =
+        (unicode_letter == 0x0E31u) ||
+        (unicode_letter >= 0x0E34u && unicode_letter <= 0x0E37u) ||
+        (unicode_letter == 0x0E47u);
+    const bool is_lower_vowel =
+        (unicode_letter >= 0x0E38u && unicode_letter <= 0x0E3Au);
+    const bool is_tone_mark =
+        (unicode_letter >= 0x0E48u && unicode_letter <= 0x0E4Du);
+
+    if (is_upper_vowel) {{
+        s_has_upper = true;
+        s_next_is_am = false;
+        if (s_tall_base) {{
+            dsc_out->ofs_x = (int8_t)(dsc_out->ofs_x - {tall_shift});
+        }}
+    }} else if (is_tone_mark) {{
+        if (unicode_letter_next == 0x0E33u) {{
+            s_next_is_am = true;
+        }}
+        if (s_has_upper || s_next_is_am) {{
+            dsc_out->ofs_y = (int8_t)(dsc_out->ofs_y + {tone_lift});
+        }}
+        if (s_tall_base) {{
+            dsc_out->ofs_x = (int8_t)(dsc_out->ofs_x - {tall_shift});
+        }}
+        if (unicode_letter_next == 0u) {{
+            s_next_is_am = false;
+        }}
+    }} else if (!is_lower_vowel) {{
+        s_tall_base = (unicode_letter == 0x0E1Bu || unicode_letter == 0x0E1Du ||
+                       unicode_letter == 0x0E1Fu || unicode_letter == 0x0E2Cu);
+        s_has_upper = false;
+        s_next_is_am = false;
+    }}
+    return true;
+}}
+"""
+
+
+def render_font_c(
+    font_path: str,
+    px_size: int,
+    sym_name: str,
+    out_path: str,
+    cps: list[int],
+    notice: str | None = None,
+    thai_shaping: bool = False,
+) -> None:
     font = ImageFont.truetype(font_path, px_size)
     ascent, descent = font.getmetrics()
     line_height = ascent + descent
@@ -86,7 +311,8 @@ def render_font_c(font_path: str, px_size: int, sym_name: str, out_path: str, cp
     for cp in ordered_cps:
         ch = chr(cp)
         adv = font.getlength(ch)
-        adv_w = max(1, int(round(adv * 16)))
+        is_zero_adv = thai_shaping and (cp in THAI_COMBINING_MARKS)
+        adv_w = 0 if is_zero_adv else max(1, int(round(adv * 16)))
 
         if cp == 0x20:
             glyph_entries.append((cp, len(bitmap_bytes), adv_w, 0, 0, 0, 0))
@@ -107,6 +333,21 @@ def render_font_c(font_path: str, px_size: int, sym_name: str, out_path: str, cp
         img = Image.new("L", (w, h), 0)
         draw = ImageDraw.Draw(img)
         draw.text((-x0, -y0), ch, fill=255, font=font, anchor="ls")
+
+        # 泰语组合音标紧致裁剪空白行/列，确保 ofs_y 与 box_h 精确反映墨迹位置
+        if is_zero_adv:
+            nz = img.getbbox()
+            if not nz:
+                glyph_entries.append((cp, len(bitmap_bytes), 0, 0, 0, 0, 0))
+                continue
+            cx0, cy0, cx1, cy1 = nz
+            img = img.crop(nz)
+            x0 += cx0
+            y1 = y0 + cy1
+            y0 += cy0
+            w = cx1 - cx0
+            h = cy1 - cy0
+
         px = img.tobytes()
 
         nibbles = [min(15, (b + 8) // 17) for b in px]
@@ -124,7 +365,7 @@ def render_font_c(font_path: str, px_size: int, sym_name: str, out_path: str, cp
         if notice:
             f.write(notice + "\n")
         else:
-            f.write("/* 自动生成的 ZV-E10 UI 精简 4bpp 中文字体 (由 tools/gen_zh_font.py 生成) */\n")
+            f.write("/* 自动生成的 ZV-E10 UI 精简 4bpp 字体 (由 tools/gen_zh_font.py 生成) */\n")
         f.write('#include "lvgl.h"\n\n')
 
         f.write("static LV_ATTRIBUTE_LARGE_CONST const uint8_t glyph_bitmap[] = {\n")
@@ -189,8 +430,12 @@ def render_font_c(font_path: str, px_size: int, sym_name: str, out_path: str, cp
         f.write("    .bitmap_format = 0,\n")
         f.write("};\n\n")
 
+        dsc_fn = f"zvp_thai_get_glyph_dsc_{px_size}" if thai_shaping else "lv_font_get_glyph_dsc_fmt_txt"
+        if thai_shaping:
+            f.write(_thai_shaping_helper_c(px_size) + "\n")
+
         f.write(f"const lv_font_t {sym_name} = {{\n")
-        f.write("    .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,\n")
+        f.write(f"    .get_glyph_dsc = {dsc_fn},\n")
         f.write("    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,\n")
         f.write(f"    .line_height = {line_height},\n")
         f.write(f"    .base_line = {base_line},\n")
@@ -218,50 +463,39 @@ def draw_lut_icon_20(idx: int) -> Image.Image:
     img = Image.new("L", (80, 80), 0)
     d = ImageDraw.Draw(img)
     if idx == 0:
-        # 强度：双圆重叠混合（左实心满白 + 右半透中灰 53%）
         layer_r = Image.new("L", (80, 80), 0)
         ImageDraw.Draw(layer_r).ellipse((30, 20, 70, 60), fill=136)
         layer_l = Image.new("L", (80, 80), 0)
         ImageDraw.Draw(layer_l).ellipse((10, 20, 50, 60), fill=255)
         img = ImageChops.lighter(layer_r, layer_l)
     elif idx == 1:
-        # 对比：经典左实心白 + 右空心圆
         d.pieslice((12, 12, 68, 68), start=90, end=270, fill=255)
         d.ellipse((12, 12, 68, 68), outline=255, width=6)
     elif idx == 2:
-        # 高光：圆环上半实心亮白 + 顶部柔和辉光短线
         d.ellipse((19, 24, 61, 66), outline=136, width=6)
         d.pieslice((19, 24, 61, 66), start=180, end=360, fill=255)
         d.line([(40, 7), (40, 16)], fill=255, width=6)
         d.line([(20, 14), (25, 21)], fill=187, width=5)
         d.line([(60, 14), (55, 21)], fill=187, width=5)
     elif idx == 3:
-        # 阴影：圆环下半暗灰填充 + 底部月牙加粗轮廓
         d.ellipse((19, 16, 61, 58), outline=204, width=6)
         d.pieslice((19, 16, 61, 58), start=0, end=180, fill=119)
         d.arc((12, 16, 68, 68), start=15, end=165, fill=255, width=7)
     elif idx == 4:
-        # 褪色：三道由白到淡灰的竖阶渐隐色块 (100% / 53% / 27%)
         d.rectangle((12, 16, 27, 64), fill=255)
         d.rectangle((32, 16, 47, 64), fill=136)
         d.rectangle((52, 16, 67, 64), fill=68)
     elif idx == 5:
-        # 饱和：经典实心水滴 + 左侧反光月牙
-        # 下半圆形 (cx=40, cy=50, r=23) + 上方光滑三角衔接至顶点 (40, 10)
         d.polygon([(40, 10), (19, 41), (61, 41)], fill=255)
         d.ellipse((17, 27, 63, 73), fill=255)
-        # 左侧内部擦出镂空反光月牙
         d.arc((24, 30, 48, 62), start=125, end=230, fill=0, width=6)
     elif idx == 6:
-        # 锐度：左半实心白 + 右半空心的锐利等腰三角形
         d.polygon([(40, 12), (40, 66), (12, 66)], fill=255)
         d.line([(40, 12), (68, 66), (12, 66), (40, 12)], fill=255, width=6)
     elif idx == 7:
-        # 重置：逆时针环形复位箭头
         d.arc((12, 12, 68, 68), start=210, end=135, fill=255, width=7)
         d.polygon([(9, 36), (15, 14), (33, 28)], fill=255)
     elif idx == 8:
-        # 颗粒：6 颗非对称错落的大/中/小胶片银盐微粒
         for cx, cy, r, val in (
             (21.0, 22.0, 8.0, 255),
             (54.0, 17.5, 5.0, 153),
@@ -272,7 +506,6 @@ def draw_lut_icon_20(idx: int) -> Image.Image:
         ):
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=val)
     elif idx == 9:
-        # 黑柔：中心实心亮核 + 外圈柔和弥散光晕环 (4bpp 多级灰度 Bloom)
         l_outer = Image.new("L", (80, 80), 0)
         ImageDraw.Draw(l_outer).ellipse((9, 9, 71, 71), fill=51)
         l_mid = Image.new("L", (80, 80), 0)
@@ -281,10 +514,8 @@ def draw_lut_icon_20(idx: int) -> Image.Image:
         ImageDraw.Draw(l_core).ellipse((28, 28, 52, 52), fill=255)
         img = ImageChops.lighter(l_outer, ImageChops.lighter(l_mid, l_core))
     elif idx == 10:
-        # 收藏：U+E00A 实心正五角星 (20x20)
         d.polygon(_star_polygon(40.0, 42.0, 31.0, 13.0), fill=255)
     elif idx == 11:
-        # WB-AB：U+E00B
         d.rounded_rectangle((30, 10, 50, 52), radius=10, outline=255, width=6)
         d.ellipse((22, 42, 58, 72), outline=255, width=6)
         d.ellipse((30, 50, 50, 65), fill=255)
@@ -292,17 +523,14 @@ def draw_lut_icon_20(idx: int) -> Image.Image:
         d.line([(55, 20), (67, 20)], fill=255, width=5)
         d.line([(55, 32), (65, 32)], fill=255, width=5)
     elif idx == 12:
-        # WB-GM：U+E00C
         d.ellipse((15, 15, 65, 65), outline=255, width=6)
         d.line([(40, 10), (40, 70)], fill=255, width=5)
         d.line([(10, 40), (70, 40)], fill=255, width=5)
         d.ellipse((30, 30, 50, 50), fill=255)
     elif idx == 13:
-        # 阴影分离色调：U+E00D
         d.rounded_rectangle((12, 12, 68, 68), radius=7, outline=255, width=6)
         d.polygon([(15, 17), (15, 65), (63, 65)], fill=255)
     elif idx == 14:
-        # 高光分离色调：U+E00E
         d.rounded_rectangle((12, 12, 68, 68), radius=7, outline=255, width=6)
         d.polygon([(17, 15), (65, 15), (65, 63)], fill=255)
     return img.resize((20, 20), Image.Resampling.LANCZOS)
@@ -312,11 +540,9 @@ def draw_lut_top_icon_20(idx: int) -> Image.Image:
     img = Image.new("L", (80, 80), 0)
     d = ImageDraw.Draw(img)
     if idx == 0:
-        # U+E008 关闭：经典圆形斜杠禁用符号
         d.ellipse((12, 12, 68, 68), outline=255, width=8)
         d.line([(21, 59), (59, 21)], fill=255, width=8)
     elif idx == 1:
-        # U+E009 SD卡导入：斜切角SD卡轮廓 + 金手指 + 向下导入箭头
         d.line([(16, 10), (49, 10), (64, 25), (64, 70), (16, 70), (16, 10)],
                fill=255, width=7, joint="curve")
         for kx in (27, 36, 45):
@@ -324,7 +550,6 @@ def draw_lut_top_icon_20(idx: int) -> Image.Image:
         d.rectangle((36, 33, 44, 49), fill=255)
         d.polygon([(26, 46), (54, 46), (40, 62)], fill=255)
     elif idx == 2:
-        # U+E00A 收藏夹：实心正五角星 (20x20)
         d.polygon(_star_polygon(40.0, 42.0, 29.0, 12.2), fill=255)
     return img.resize((20, 20), Image.Resampling.LANCZOS)
 
@@ -443,8 +668,7 @@ def append_lut_icons_c(out_path: str) -> None:
 
 
 def generate_vietnamese(root: str, font_path: str) -> None:
-    # NFC Vietnamese vowels with all six tones, including uppercase for filenames.
-    chars = set("đĐ°·×—≥▼")
+    chars = set("đĐ°·×—→↔≥▼")
     for vowel in "aăâeêioôơuưyAĂÂEÊIOÔƠUƯY":
         for tone in ("", "\u0300", "\u0301", "\u0309", "\u0303", "\u0323"):
             chars.add(unicodedata.normalize("NFC", vowel + tone))
@@ -455,6 +679,28 @@ def generate_vietnamese(root: str, font_path: str) -> None:
     for size in (18, 20, 24):
         path = os.path.join(root, "src", f"zvp_font_vi{size}.c")
         render_font_c(font_path, size, f"zvp_font_zh{size}", path, cps, notice)
+        if size == 18:
+            append_lut_icons_c(path)
+
+
+def generate_japanese(root: str, font_path: str | None = None) -> None:
+    fp = font_path or pick_font_path(FONT_CANDIDATES_JA, "日语 (YuGothic/Meiryo)")
+    cps = collect_codepoints(root, lang="ja")
+    notice = "/* 自动生成的 ZV-E10 UI 精简 4bpp 日语字体 (由 tools/gen_zh_font.py 生成) */"
+    for size in (24, 20, 18):
+        path = os.path.join(root, "src", f"zvp_font_ja{size}.c")
+        render_font_c(fp, size, f"zvp_font_zh{size}", path, cps, notice)
+        if size == 18:
+            append_lut_icons_c(path)
+
+
+def generate_thai(root: str, font_path: str | None = None) -> None:
+    fp = font_path or pick_font_path(FONT_CANDIDATES_TH, "泰语 (Leelawadee UI/Tahoma)")
+    cps = collect_codepoints(root, lang="th")
+    notice = "/* 自动生成的 ZV-E10 UI 精简 4bpp 泰语字体，含组合音标排版回调 (由 tools/gen_zh_font.py 生成) */"
+    for size in (24, 20, 18):
+        path = os.path.join(root, "src", f"zvp_font_th{size}.c")
+        render_font_c(fp, size, f"zvp_font_zh{size}", path, cps, notice, thai_shaping=True)
         if size == 18:
             append_lut_icons_c(path)
 
@@ -478,6 +724,14 @@ def main() -> None:
         help="Generate only the Vietnamese fonts from Barlow Semi Condensed Regular",
     )
     parser.add_argument(
+        "--ja-font", metavar="TTF",
+        help="Generate only the Japanese fonts from the specified font file",
+    )
+    parser.add_argument(
+        "--th-font", metavar="TTF",
+        help="Generate only the Thai fonts from the specified font file",
+    )
+    parser.add_argument(
         "--refresh-icons-in", metavar="C_FILE",
         help="Only refresh embedded LUT icons at the bottom of an existing font C file",
     )
@@ -489,20 +743,30 @@ def main() -> None:
     if args.vi_font:
         generate_vietnamese(root, args.vi_font)
         return
-    fp = pick_font_path()
-    cps = collect_codepoints(root, en_only=False)
-    render_font_c(fp, 24, "zvp_font_zh24", os.path.join(root, "src", "zvp_font_zh24.c"), cps)
-    render_font_c(fp, 20, "zvp_font_zh20", os.path.join(root, "src", "zvp_font_zh20.c"), cps)
-    zh18_path = os.path.join(root, "src", "zvp_font_zh18.c")
-    render_font_c(fp, 18, "zvp_font_zh18", zh18_path, cps)
-    append_lut_icons_c(zh18_path)
+    if args.ja_font:
+        generate_japanese(root, args.ja_font)
+        return
+    if args.th_font:
+        generate_thai(root, args.th_font)
+        return
 
-    en_cps = collect_codepoints(root, en_only=True)
-    render_font_c(fp, 24, "zvp_font_zh24", os.path.join(root, "src", "zvp_font_en24.c"), en_cps)
-    render_font_c(fp, 20, "zvp_font_zh20", os.path.join(root, "src", "zvp_font_en20.c"), en_cps)
-    en18_path = os.path.join(root, "src", "zvp_font_en18.c")
-    render_font_c(fp, 18, "zvp_font_zh18", en18_path, en_cps)
-    append_lut_icons_c(en18_path)
+    fp_zh = pick_font_path(FONT_CANDIDATES_ZH, "中文 (msyh/simhei)")
+    zh_cps = collect_codepoints(root, lang="zh")
+    for size in (24, 20, 18):
+        p = os.path.join(root, "src", f"zvp_font_zh{size}.c")
+        render_font_c(fp_zh, size, f"zvp_font_zh{size}", p, zh_cps)
+        if size == 18:
+            append_lut_icons_c(p)
+
+    en_cps = collect_codepoints(root, lang="en")
+    for size in (24, 20, 18):
+        p = os.path.join(root, "src", f"zvp_font_en{size}.c")
+        render_font_c(fp_zh, size, f"zvp_font_zh{size}", p, en_cps)
+        if size == 18:
+            append_lut_icons_c(p)
+
+    generate_japanese(root)
+    generate_thai(root)
 
 
 if __name__ == "__main__":

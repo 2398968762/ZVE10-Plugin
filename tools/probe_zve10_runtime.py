@@ -35,6 +35,8 @@ RELEASES_URL = f"{REPO_URL}/releases"
 BUILD_SO = os.path.join(REPO_ROOT, "build-arm", "libzve10plugin.so")
 BUILD_SO_EN = os.path.join(REPO_ROOT, "build-arm-en", "libzve10plugin.so")
 BUILD_SO_VI = os.path.join(REPO_ROOT, "build-arm-vi", "libzve10plugin.so")
+BUILD_SO_JA = os.path.join(REPO_ROOT, "build-arm-ja", "libzve10plugin.so")
+BUILD_SO_TH = os.path.join(REPO_ROOT, "build-arm-th", "libzve10plugin.so")
 RELEASE_CACHE_DIR = os.path.join(REPO_ROOT, "build-release")
 DEFAULT_SO = BUILD_SO
 
@@ -42,6 +44,10 @@ DEFAULT_SO = BUILD_SO
 def resolve_default_so(lang: str = "zh") -> str:
     if lang == "vi":
         local_build = BUILD_SO_VI
+    elif lang == "ja":
+        local_build = BUILD_SO_JA
+    elif lang == "th":
+        local_build = BUILD_SO_TH
     elif lang == "en":
         local_build = BUILD_SO_EN
     else:
@@ -899,9 +905,9 @@ def cmd_reboot(wait_sec: int = 30) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="ZV-E10 真机运行时探测与安装工具 (2.02 / 2.03)")
-    parser.add_argument("--lang", choices=["zh", "en", "vi"], default="zh",
-                        help="选择默认 UI 语言版本 (zh=中文, en=英文, vi=越南语；未传 --so 时按顺序查找 build-arm* 与 build-release/)")
-    parser.add_argument("--so", default=None, help="显式指定 .so 路径（例如从 GitHub Releases 下载的 libzve10plugin-{full,lite}-{zh,en,vi}.so）")
+    parser.add_argument("--lang", choices=["zh", "en", "vi", "ja", "th"], default="zh",
+                        help="选择默认 UI 语言版本 (zh=中文, en=英文, vi=越南语, ja=日语, th=泰语；未传 --so 时按顺序查找 build-arm* 与 build-release/)")
+    parser.add_argument("--so", default=None, help="显式指定 .so 路径（例如从 GitHub Releases 下载的 libzve10plugin-{full,lite}-{zh,en,vi,ja,th}.so）")
     parser.add_argument("--cam-py", default=None, help="显式指定 camtool cam.py 路径 (默认自动查找)")
     parser.add_argument("--check", action="store_true", help="检查 USB 通道、warm.mode 与固件校验字节")
     parser.add_argument("--preload-status", action="store_true", help="查看 dmode/preload/kemco/boot_guard 状态")

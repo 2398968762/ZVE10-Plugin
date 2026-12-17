@@ -15,8 +15,8 @@
 ## 1. 环境准备
 
 - **直接下载官方预编译包推机（无需编译器）**：安装 [`uv`](https://docs.astral.sh/uv/)，并使用 `git clone --recursive`（或 `git submodule update --init third_party/camtool third_party/pmca`）获取内置调试与认证子模块；随后从 **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** 下载对应产物（或从 **Actions -> Custom Plugin Build** 网页勾选 16 项开关定制构建）：
-  - **完整版（`full`）**：`libzve10plugin-full-{zh,en,vi}.so`（全 16 项功能开启，`.zip` 包内文件名为 `libzve10plugin.so`）
-  - **精简版（`lite`）**：`libzve10plugin-lite-{zh,en,vi}.so`（核心底座 + LUT V2/V1 双包 + 屏幕校色 + 原厂菜单/Fn 触控，不接管 `Fn` 物理键）
+  - **完整版（`full`）**：`libzve10plugin-full-{zh,en,vi,ja,th}.so`（全功能模块开启，`.zip` 包内文件名为 `libzve10plugin.so`）
+  - **精简版（`lite`）**：`libzve10plugin-lite-{zh,en,vi,ja,th}.so`（核心底座 + LUT V2/V1 双包 + 屏幕校色 + 原厂菜单/Fn 触控，不接管 `Fn` 物理键）
 - **自行修改源码并编译**（可选）：
   - 主机单测：Linux / WSL2（`cmake`、`gcc`）
   - 交叉编译：`arm-linux-gnueabi-gcc` / `arm-linux-gnueabi-g++`
@@ -47,10 +47,18 @@ cmake --build build-arm-en -j
 # 越南语版:
 cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
 cmake --build build-arm-vi -j
+
+# 日语版:
+cmake -S . -B build-arm-ja -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_JA=ON
+cmake --build build-arm-ja -j
+
+# 泰语版:
+cmake -S . -B build-arm-th -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_TH=ON
+cmake --build build-arm-th -j
 ```
 
 ```powershell
-# 若修改了 UI 文案，先重新生成中英文字库子集
+# 若修改了 UI 文案，先重新生成多语言字库子集（zh/en/ja/th）
 uv run --with pillow python tools/gen_zh_font.py
 
 # 校验 ELF 与 glibc 2.11.2 兼容性（推机前必跑）
@@ -62,7 +70,7 @@ uv run --with pyelftools python tools/verify_elf_abi.py build-arm-en/libzve10plu
 
 ## 3. 通过电脑 USB 连接相机部署与卸载
 
-部署脚本支持 `--so <文件路径>`（推荐直接指定从 GitHub Releases / Actions 下载并校验通过的 `.so`），也支持 `--lang zh`（中文默认）、`--lang en`（英文）与 `--lang vi`（越南语），自动按顺序探测本地 `build-arm*` 与 `build-release/` 目录，并自动调用 `third_party/camtool/cam.py`（可用 `--cam-py` / `ZVP_CAM_PY` 覆盖）。
+部署脚本支持 `--so <文件路径>`（推荐直接指定从 GitHub Releases / Actions 下载并校验通过的 `.so`），也支持 `--lang zh`（中文默认）、`--lang en`（英文）、`--lang vi`（越南语）、`--lang ja`（日语）与 `--lang th`（泰语），自动按顺序探测本地 `build-arm*` 与 `build-release/` 目录，并自动调用 `third_party/camtool/cam.py`（可用 `--cam-py` / `ZVP_CAM_PY` 覆盖）。
 
 > **重要**：严禁同时并发运行多个 `camtool` / USB 命令，推送、重启与拉取日志必须严格串行执行。若 Windows 下 `uv` 报 `os error 448`（装入点错误），先设置 `$env:UV_PYTHON` 指向实际小版本 `cpython-3.12.x\python.exe`。
 

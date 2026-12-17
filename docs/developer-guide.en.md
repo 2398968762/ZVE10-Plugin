@@ -15,8 +15,8 @@
 ## 1. Prerequisites
 
 - **Direct Camera Loading via Releases (No Compiler Needed)**: Install [`uv`](https://docs.astral.sh/uv/) and clone with `--recursive` (or run `git submodule update --init third_party/camtool third_party/pmca`), then download a prebuilt binary from **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (or build a customized 16-toggle bundle via **Actions -> Custom Plugin Build**):
-  - **Full Edition (`full`)**: `libzve10plugin-full-{zh,en,vi}.so` (all 16 feature modules enabled; `.zip` bundles contain `libzve10plugin.so`)
-  - **Lite Edition (`lite`)**: `libzve10plugin-lite-{zh,en,vi}.so` (core + LUT V2/V1 drawer + LCD calibration + native touch, `Fn` stock passthrough)
+  - **Full Edition (`full`)**: `libzve10plugin-full-{zh,en,vi,ja,th}.so` (all feature modules enabled; `.zip` bundles contain `libzve10plugin.so`)
+  - **Lite Edition (`lite`)**: `libzve10plugin-lite-{zh,en,vi,ja,th}.so` (core + LUT V2/V1 drawer + LCD calibration + native touch, `Fn` stock passthrough)
 - **Building from Source (Optional)**:
   - Host unit tests: Linux / WSL2 (`cmake`, `gcc`)
   - ARM cross-build: `arm-linux-gnueabi-gcc` / `arm-linux-gnueabi-g++`
@@ -47,10 +47,18 @@ cmake --build build-arm -j
 # Vietnamese UI:
 cmake -S . -B build-arm-vi -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_VI=ON
 cmake --build build-arm-vi -j
+
+# Japanese UI:
+cmake -S . -B build-arm-ja -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_JA=ON
+cmake --build build-arm-ja -j
+
+# Thai UI:
+cmake -S . -B build-arm-th -DCMAKE_TOOLCHAIN_FILE=cmake/zve10_arm_soft.cmake -DZVP_LANG_TH=ON
+cmake --build build-arm-th -j
 ```
 
 ```powershell
-# Regenerate ZH & EN subset fonts whenever UI strings are modified
+# Regenerate ZH, EN, JA & TH subset fonts whenever UI strings are modified
 uv run --with pillow python tools/gen_zh_font.py
 
 # Mandatory ELF & glibc 2.11.2 ABI check before staging
@@ -64,7 +72,7 @@ uv run --with pyelftools python tools/verify_elf_abi.py build-arm/libzve10plugin
 
 ## 3. Load onto Camera via USB
 
-The helper script supports `--so <path>` (recommended for binaries downloaded from GitHub Releases / Actions) as well as `--lang en`, `--lang zh` (default), and `--lang vi`, probing local `build-arm*` outputs and `build-release/` automatically via `third_party/camtool/cam.py` (overridable with `--cam-py` / `ZVP_CAM_PY`).
+The helper script supports `--so <path>` (recommended for binaries downloaded from GitHub Releases / Actions) as well as `--lang en`, `--lang zh` (default), `--lang vi`, `--lang ja`, and `--lang th`, probing local `build-arm*` outputs and `build-release/` automatically via `third_party/camtool/cam.py` (overridable with `--cam-py` / `ZVP_CAM_PY`).
 
 > **Important**: Never run multiple `camtool` / USB commands concurrently. Always serialize stage, reboot, and log commands. On Windows, if `uv` fails with `os error 448` on a junction, point `$env:UV_PYTHON` to the concrete managed `cpython-3.12.x\python.exe`.
 

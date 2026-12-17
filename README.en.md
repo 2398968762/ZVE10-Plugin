@@ -16,7 +16,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
   <a href="#sponsor"><img src="https://img.shields.io/badge/Sponsor-Token%20Support-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="Sponsor"></a>
 </p>
 
-**English** · [简体中文](README.md) · [Tiếng Việt](README.vi.md)
+**English** · [简体中文](README.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [ภาษาไทย](README.th.md)
 
 [Features](#-features) · [Quick Start](#-quick-start) · [Quick Controls](#-quick-controls) · [Docs & Creator Guides](#-docs--creator-guides) · [Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/) · [Community](#-community) · [Sponsor](#sponsor)
 
@@ -53,7 +53,7 @@ Connect your ZV-E10 over USB (**Mass Storage** mode) and ask your AI coding assi
 - **Global routing & guardrails**: [`AGENTS.md`](AGENTS.md)
 - **Install & troubleshooting Skill**: [`.agents/skills/zve10-plugin-install/SKILL.md`](.agents/skills/zve10-plugin-install/SKILL.md)
 
-The Agent automatically fetches the matching **`full`** or **`lite`** release binary (`zh` / `en` / `vi`) from **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (or builds a tailored 16-toggle bundle via **Actions -> Custom Plugin Build**), then runs serialized SHA256/ABI checks, camera health checks, staging, preload setup, and log verification step by step.
+The Agent automatically fetches the matching **`full`** or **`lite`** release binary (`zh` / `en` / `vi` / `ja` / `th`) from **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases)** (or builds a tailored bundle via **Actions -> Custom Plugin Build**), then runs serialized SHA256/ABI checks, camera health checks, staging, preload setup, and log verification step by step.
 
 ### Option 2: Manual USB Install & Building from Source
 - **Windows First-Time Driver Note**: Download [`zadig-2.9.exe`](https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe) and install **`libusbK`** for both Mass Storage (`054C:0D95`) and Service Mode (`054C:0336`). Seeing **"Check the connected device"** on the LCD during USB communication is normal — **do NOT unplug the cable**.

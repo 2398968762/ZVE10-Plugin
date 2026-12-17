@@ -462,7 +462,9 @@ uint32_t zvp_zoom_func_target_keycode(const zvp_input_state_t *st, bool is_w);
 typedef enum {
     ZVP_LABEL_EN = 0,
     ZVP_LABEL_ZH = 1,
-    ZVP_LABEL_VI
+    ZVP_LABEL_VI = 2,
+    ZVP_LABEL_JA = 3,
+    ZVP_LABEL_TH = 4
 } zvp_label_lang_t;
 
 const char *zvp_zoom_func_label(zvp_zoom_func_t func, zvp_label_lang_t lang);

@@ -90,7 +90,7 @@ static bool zoom_func_visible(zvp_zoom_func_t func)
 
 static const char *zoom_func_ui_label(zvp_zoom_func_t func)
 {
-    return zvp_zoom_func_label(func, ZVP_TR(ZVP_LABEL_ZH, ZVP_LABEL_EN, ZVP_LABEL_VI));
+    return zvp_zoom_func_label(func, ZVP_TR(ZVP_LABEL_ZH, ZVP_LABEL_EN, ZVP_LABEL_VI, ZVP_LABEL_JA, ZVP_LABEL_TH));
 }
 
 static void toggle_dial_option(zvp_runtime_t *rt, int which);
@@ -105,8 +105,8 @@ static void ctrl_enter_picker(zvp_ui_t *ui, uint8_t target)
     if (s_ctrl.lbl_pk_title) {
         zvp_ui_set_label_if_changed(s_ctrl.lbl_pk_title,
                                     (target == 0u)
-                                        ? ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W")
-                                        : ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T"));
+                                        ? ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W", "ズームレバー W側", "ก้านซูมฝั่ง W")
+                                        : ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T", "ズームレバー T側", "ก้านซูมฝั่ง T"));
     }
 
     zvp_ui_shell_set_submode(ui, true);
@@ -399,24 +399,24 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     const int32_t row_ty   = (row_h - 24) / 2;
 
 #if ZVP_FEAT_ZOOM_LEVER
-    add_ctrl_row(ZVP_CTRL_ROW_ZOOM_W, ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W"),
+    add_ctrl_row(ZVP_CTRL_ROW_ZOOM_W, ZVP_TR("变焦拨杆 W 端", "Zoom Lever W", "Cần zoom W", "ズームレバー W側", "ก้านซูมฝั่ง W"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
-    add_ctrl_row(ZVP_CTRL_ROW_ZOOM_T, ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T"),
+    add_ctrl_row(ZVP_CTRL_ROW_ZOOM_T, ZVP_TR("变焦拨杆 T 端", "Zoom Lever T", "Cần zoom T", "ズームレバー T側", "ก้านซูมฝั่ง T"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 #endif
-    add_ctrl_row(ZVP_CTRL_ROW_C1, ZVP_TR("C1 按键唤醒", "C1 Hotkey", "Phím C1"),
+    add_ctrl_row(ZVP_CTRL_ROW_C1, ZVP_TR("C1 按键唤醒", "C1 Hotkey", "Phím C1", "C1 キー起動", "ปุ่มลัด C1"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 #if ZVP_FEAT_PALETTE
-    add_ctrl_row(ZVP_CTRL_ROW_FN_LONG, ZVP_TR("Fn 键长按", "Fn Long Press", "Giữ Fn"),
+    add_ctrl_row(ZVP_CTRL_ROW_FN_LONG, ZVP_TR("Fn 键长按", "Fn Long Press", "Giữ Fn", "Fn キー長押し", "กด Fn ค้าง"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 #endif
 #if ZVP_FEAT_ZOOM_LEVER
-    add_ctrl_row(ZVP_CTRL_ROW_DIAL_DIR, ZVP_TR("拨盘转向", "Dial Direction", "Chiều xoay"),
+    add_ctrl_row(ZVP_CTRL_ROW_DIAL_DIR, ZVP_TR("拨盘转向", "Dial Direction", "Chiều xoay", "ダイヤル回転方向", "ทิศทางวงแหวน"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
-    add_ctrl_row(ZVP_CTRL_ROW_DIAL_CENTER, ZVP_TR("长按中央键", "Hold Center", "Giữ nút giữa"),
+    add_ctrl_row(ZVP_CTRL_ROW_DIAL_CENTER, ZVP_TR("长按中央键", "Hold Center", "Giữ nút giữa", "中央ボタン長押し", "กดปุ่มกลางค้าง"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 #endif
-    add_ctrl_row(ZVP_CTRL_ROW_SKIP_SQ, ZVP_TR("模式键跳过 S&Q", "Skip S&Q Mode", "Bỏ qua S&Q"),
+    add_ctrl_row(ZVP_CTRL_ROW_SKIP_SQ, ZVP_TR("模式键跳过 S&Q", "Skip S&Q Mode", "Bỏ qua S&Q", "モード切替でS&Qスキップ", "ข้ามโหมด S&Q"),
                  row_y0 + s_ctrl.row_cnt * row_step, row_h, row_ty);
 
     const int32_t bot_w = (expected_bots == 3) ? 196 : ((expected_bots == 2) ? 299 : 608);
@@ -441,7 +441,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         zvp_ui_style_m1_card(s_ctrl.card_edge, false);
         lv_obj_add_event_cb(s_ctrl.card_edge, on_edge_card_clicked, LV_EVENT_CLICKED, NULL);
         lv_obj_t *lt_ed = zvp_ui_make_label(s_ctrl.card_edge,
-                                            ZVP_TR("左滑滤镜抽屉", "Left Swipe LUT", "Vuốt trái LUT"),
+                                            ZVP_TR("左滑滤镜抽屉", "Left Swipe LUT", "Vuốt trái LUT", "左スワイプでフィルタ", "ปัดซ้ายเปิดฟิลเตอร์"),
                                             &zvp_font_zh20, ZVP_COLOR_WHITE);
         lv_obj_set_pos(lt_ed, 12, compact ? 8 : 16);
         lv_obj_set_width(lt_ed, bot_w - 20);
@@ -449,7 +449,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         s_ctrl.badge_edge = zvp_ui_make_m1_badge(s_ctrl.card_edge, &s_ctrl.lbl_edge_badge);
         lv_obj_set_pos(s_ctrl.badge_edge, 12, bot_badge_y);
         lv_obj_t *ed_sub = zvp_ui_make_label(s_ctrl.card_edge,
-                                             ZVP_TR("左缘内滑呼出滤镜", "Swipe from left", "Vuốt từ trái"),
+                                             ZVP_TR("左缘内滑呼出滤镜", "Swipe from left", "Vuốt từ trái", "左端から内へスワイプ", "ปัดจากขอบซ้าย"),
                                              &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
         lv_obj_set_pos(ed_sub, 12, bot_sub_y);
         lv_obj_set_width(ed_sub, bot_w - 20);
@@ -468,7 +468,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         zvp_ui_style_m1_card(s_ctrl.card_pose_edge, false);
         lv_obj_add_event_cb(s_ctrl.card_pose_edge, on_pose_edge_card_clicked, LV_EVENT_CLICKED, NULL);
         lv_obj_t *lt_pe = zvp_ui_make_label(s_ctrl.card_pose_edge,
-                                            ZVP_TR("右滑姿势引导", "Right Swipe Pose", "Vuốt phải Dáng"),
+                                            ZVP_TR("右滑姿势引导", "Right Swipe Pose", "Vuốt phải Dáng", "右スワイプでポーズ", "ปัดขวาเปิดท่าโพส"),
                                             &zvp_font_zh20, ZVP_COLOR_WHITE);
         lv_obj_set_pos(lt_pe, 12, compact ? 8 : 16);
         lv_obj_set_width(lt_pe, bot_w - 20);
@@ -476,7 +476,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         s_ctrl.badge_pose_edge = zvp_ui_make_m1_badge(s_ctrl.card_pose_edge, &s_ctrl.lbl_pose_edge_badge);
         lv_obj_set_pos(s_ctrl.badge_pose_edge, 12, bot_badge_y);
         lv_obj_t *pe_sub = zvp_ui_make_label(s_ctrl.card_pose_edge,
-                                             ZVP_TR("右缘内滑开关姿势", "Swipe from right", "Vuốt từ phải"),
+                                             ZVP_TR("右缘内滑开关姿势", "Swipe from right", "Vuốt từ phải", "右端から内へスワイプ", "ปัดจากขอบขวา"),
                                              &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
         lv_obj_set_pos(pe_sub, 12, bot_sub_y);
         lv_obj_set_width(pe_sub, bot_w - 20);
@@ -495,7 +495,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         zvp_ui_style_m1_card(s_ctrl.card_mtouch, false);
         lv_obj_add_event_cb(s_ctrl.card_mtouch, on_mtouch_card_clicked, LV_EVENT_CLICKED, NULL);
         lv_obj_t *lt_mt = zvp_ui_make_label(s_ctrl.card_mtouch,
-                                            ZVP_TR("原厂菜单触控", "Menu/Fn Touch", "Chạm Menu gốc"),
+                                            ZVP_TR("原厂菜单触控", "Menu/Fn Touch", "Chạm Menu gốc", "純正メニュータッチ", "แตะเมนูกล้อง"),
                                             &zvp_font_zh20, ZVP_COLOR_WHITE);
         lv_obj_set_pos(lt_mt, 12, compact ? 8 : 16);
         lv_obj_set_width(lt_mt, bot_w - 20);
@@ -503,7 +503,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         s_ctrl.badge_mtouch = zvp_ui_make_m1_badge(s_ctrl.card_mtouch, &s_ctrl.lbl_mtouch_badge);
         lv_obj_set_pos(s_ctrl.badge_mtouch, 12, bot_badge_y);
         s_ctrl.lbl_mtouch_desc = zvp_ui_make_label(s_ctrl.card_mtouch,
-                                                   ZVP_TR("点滑操作原厂菜单", "Touch native menu", "Chạm menu gốc"),
+                                                   ZVP_TR("点滑操作原厂菜单", "Touch native menu", "Chạm menu gốc", "純正メニューをタッチ操作", "แตะเมนูเดิมได้"),
                                                    &zvp_font_zh18, ZVP_COLOR_TEXT_DIS);
         lv_obj_set_pos(s_ctrl.lbl_mtouch_desc, 12, bot_sub_y);
         lv_obj_set_width(s_ctrl.lbl_mtouch_desc, bot_w - 20);
@@ -525,7 +525,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_add_flag(s_ctrl.sub_picker, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *hdr = zvp_ui_make_m1_subhead(s_ctrl.sub_picker,
-                                           ZVP_TR("变焦拨杆功能", "Zoom Lever", "Cần zoom"),
+                                           ZVP_TR("变焦拨杆功能", "Zoom Lever", "Cần zoom", "ズームレバー割当", "ฟังก์ชันก้านซูม"),
                                            on_pk_back_clicked, NULL,
                                            &s_ctrl.btn_pk_back, &s_ctrl.lbl_pk_info);
     s_ctrl.lbl_pk_title = lv_obj_get_child(hdr, 2);
@@ -626,18 +626,18 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         case ZVP_CTRL_ROW_DIAL_DIR:
             zvp_ui_set_label_if_changed(lv,
                                         rt->input.dial_reverse
-                                            ? ZVP_TR("W 右转 / T 左转", "W right / T left", "W phải / T trái")
-                                            : ZVP_TR("W 左转 / T 右转", "W left / T right", "W trái / T phải"));
+                                            ? ZVP_TR("W 右转 / T 左转", "W right / T left", "W phải / T trái", "W 右 / T 左", "W ขวา / T ซ้าย")
+                                            : ZVP_TR("W 左转 / T 右转", "W left / T right", "W trái / T phải", "W 左 / T 右", "W ซ้าย / T ขวา"));
             lv_obj_set_style_text_color(lv, ZVP_COLOR_WHITE, 0);
             break;
         case ZVP_CTRL_ROW_DIAL_CENTER: {
             bool center_supported = zvp_bridge_center_replay_available();
             zvp_ui_set_label_if_changed(lv,
                                         !center_supported
-                                            ? ZVP_TR("不可用", "Unavailable", "Không có")
+                                            ? ZVP_TR("不可用", "Unavailable", "Không có", "利用不可", "ไม่พร้อมใช้")
                                             : rt->input.dial_center_enabled
                                                   ? zoom_func_ui_label(ZVP_ZOOM_FUNC_MODE_DIAL)
-                                                  : ZVP_TR("原厂功能", "Camera default", "Mặc định"));
+                                                  : ZVP_TR("原厂功能", "Camera default", "Mặc định", "カメラ標準", "ค่าเดิมกล้อง"));
             lv_obj_set_style_text_color(lv,
                                         !center_supported ? ZVP_COLOR_TEXT_SUB
                                                           : rt->input.dial_center_enabled
@@ -650,16 +650,16 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         case ZVP_CTRL_ROW_C1: {
             bool c1_excl = (rt->input.c1_mode == ZVP_C1_MODE_SHORT_EXCLUSIVE);
             zvp_ui_set_label_if_changed(lv,
-                                        c1_excl ? ZVP_TR("短按独占开关", "Short Tap", "Nhấn ngắn")
-                                                : ZVP_TR("长按 1s 呼出", "Hold 1s", "Giữ 1s"));
+                                        c1_excl ? ZVP_TR("短按独占开关", "Short Tap", "Nhấn ngắn", "短押し専有", "กดสั้น")
+                                                : ZVP_TR("长按 1s 呼出", "Hold 1s", "Giữ 1s", "1秒長押し", "กดค้าง 1 วิ"));
             lv_obj_set_style_text_color(lv, ZVP_COLOR_WHITE, 0);
             break;
         }
         case ZVP_CTRL_ROW_SKIP_SQ:
             zvp_ui_set_label_if_changed(lv,
                                         rt->input.skip_sq_enabled
-                                            ? ZVP_TR("已启用 (拍照↔录像)", "Enabled (Still/Movie)", "Bật (Ảnh/Video)")
-                                            : ZVP_TR("已关闭 (原厂三档)", "Disabled (Stock 3-Way)", "Tắt (Gốc 3 chế độ)"));
+                                            ? ZVP_TR("已启用 (拍照↔录像)", "Enabled (Still/Movie)", "Bật (Ảnh/Video)", "有効 (静止画↔動画)", "เปิด (ภาพนิ่ง↔วิดีโอ)")
+                                            : ZVP_TR("已关闭 (原厂三档)", "Disabled (Stock 3-Way)", "Tắt (Gốc 3 chế độ)", "無効 (純正3モード)", "ปิด (3 โหมดเดิม)"));
             lv_obj_set_style_text_color(lv,
                                         rt->input.skip_sq_enabled ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
             break;
@@ -667,8 +667,8 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         case ZVP_CTRL_ROW_FN_LONG:
             zvp_ui_set_label_if_changed(lv,
                                         rt->input.fn_long_enabled
-                                            ? ZVP_TR("已启用 (长按开调色盘)", "Enabled (Hold=Pad)", "Bật (Giữ=Bảng)")
-                                            : ZVP_TR("已关闭 (原厂 Fn)", "Disabled (Stock Fn)", "Tắt (Fn gốc)"));
+                                            ? ZVP_TR("已启用 (长按开调色盘)", "Enabled (Hold=Pad)", "Bật (Giữ=Bảng)", "有効 (長押し=パレット)", "เปิด (ค้าง=พาเลตต์)")
+                                            : ZVP_TR("已关闭 (原厂 Fn)", "Disabled (Stock Fn)", "Tắt (Fn gốc)", "無効 (純正 Fn)", "ปิด (Fn เดิม)"));
             lv_obj_set_style_text_color(lv,
                                         rt->input.fn_long_enabled ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
             break;
@@ -681,16 +681,16 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 #if ZVP_FEAT_LUT
     zvp_ui_set_m1_card_active(s_ctrl.card_edge, rt->input.edge_swipe_enabled);
     zvp_ui_set_m1_badge(s_ctrl.badge_edge, s_ctrl.lbl_edge_badge,
-                        rt->input.edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật")
-                                                     : ZVP_TR("已关闭", "OFF", "Tắt"),
+                        rt->input.edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด")
+                                                     : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด"),
                         rt->input.edge_swipe_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
 #endif
 
 #if ZVP_FEAT_POSE_GUIDE
     zvp_ui_set_m1_card_active(s_ctrl.card_pose_edge, rt->input.pose_edge_swipe_enabled);
     zvp_ui_set_m1_badge(s_ctrl.badge_pose_edge, s_ctrl.lbl_pose_edge_badge,
-                        rt->input.pose_edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật")
-                                                          : ZVP_TR("已关闭", "OFF", "Tắt"),
+                        rt->input.pose_edge_swipe_enabled ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด")
+                                                          : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด"),
                         rt->input.pose_edge_swipe_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
 #endif
 
@@ -699,15 +699,15 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     zvp_menu_touch_get_stats(&mtf);
     zvp_ui_set_m1_card_active(s_ctrl.card_mtouch, rt->native_menu_touch_enabled);
     zvp_ui_set_m1_badge(s_ctrl.badge_mtouch, s_ctrl.lbl_mtouch_badge,
-                        rt->native_menu_touch_enabled ? ZVP_TR("已开启", "ON", "Bật")
-                                                      : ZVP_TR("已关闭", "OFF", "Tắt"),
+                        rt->native_menu_touch_enabled ? ZVP_TR("已开启", "ON", "Bật", "有効", "เปิด")
+                                                      : ZVP_TR("已关闭", "OFF", "Tắt", "無効", "ปิด"),
                         rt->native_menu_touch_enabled ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_NEUTRAL);
     if (s_ctrl.lbl_mtouch_desc) {
         char mtbuf[64];
         snprintf(mtbuf, sizeof(mtbuf),
                  rt->native_menu_touch_enabled
-                     ? ZVP_TR("已激活 · 触摸 %u 次", "Active · %u hits", "Bật · %u lần")
-                     : ZVP_TR("恢复原厂无触控逻辑", "Stock non-touch menu", "Menu gốc"),
+                     ? ZVP_TR("已激活 · 触摸 %u 次", "Active · %u hits", "Bật · %u lần", "有効 · タッチ %u 回", "ทำงาน · แตะ %u ครั้ง")
+                     : ZVP_TR("恢复原厂无触控逻辑", "Stock non-touch menu", "Menu gốc", "純正非タッチへ戻す", "ใช้เมนูเดิมไม่แตะ"),
                  (unsigned)mtf.events_handled);
         zvp_ui_set_label_if_changed(s_ctrl.lbl_mtouch_desc, mtbuf);
     }
