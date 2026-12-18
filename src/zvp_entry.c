@@ -5,6 +5,9 @@
 #if ZVP_FEAT_PB_FOCUS
 #include "zvp_pb_focus.h"
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+#include "zvp_raw14_patch.h"
+#endif
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -148,7 +151,8 @@ static const zvp_boot_guard_ops_t s_bg_ops = {
 #define ZVP_PREFS_VERSION_V14 14u
 #define ZVP_PREFS_VERSION_V15 15u
 #define ZVP_PREFS_VERSION_V16 16u
-#define ZVP_PREFS_VERSION     16u
+#define ZVP_PREFS_VERSION_V17 17u
+#define ZVP_PREFS_VERSION     17u
 
 #ifndef ZVP_SOUND_NAME_LEN
 #define ZVP_SOUND_NAME_LEN 64u
@@ -625,11 +629,19 @@ typedef struct zvp_prefs_disk {
     uint8_t  pose_outline;
     uint8_t  pose_sel_idx;
     uint8_t  pose_reserved[2];
+    /* --- v17 追加区：RAW 位深六路开关（0=12bit / 1=14bit；reserved[0]: 0=启用, 1=关闭） --- */
+    uint8_t  raw14_mech_single;
+    uint8_t  raw14_mech_burst;
+    uint8_t  raw14_mech_bracket;
+    uint8_t  raw14_silent_single;
+    uint8_t  raw14_silent_burst;
+    uint8_t  raw14_silent_bracket;
+    uint8_t  raw14_reserved[2];
 } zvp_prefs_disk_t;
 
-/* v14=v13+8B, v15=v14+4B, v16=v15+8B */
-_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 20u,
-               "v16 prefs must only append 8 bytes after the v15 layout");
+/* v14=v13+8B, v15=v14+4B, v16=v15+8B, v17=v16+8B */
+_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 28u,
+               "v17 prefs must only append 8 bytes after the v16 layout");
 
 static size_t prefs_expected_size_for_version(uint32_t version)
 {
@@ -647,8 +659,9 @@ static size_t prefs_expected_size_for_version(uint32_t version)
         case ZVP_PREFS_VERSION_V11: return sizeof(zvp_prefs_disk_v11_t);
         case ZVP_PREFS_VERSION_V12: return sizeof(zvp_prefs_disk_v12_t);
         case ZVP_PREFS_VERSION_V13: return sizeof(zvp_prefs_disk_v13_t);
-        case ZVP_PREFS_VERSION_V14: return sizeof(zvp_prefs_disk_t) - 12u;
-        case ZVP_PREFS_VERSION_V15: return sizeof(zvp_prefs_disk_t) - 8u;
+        case ZVP_PREFS_VERSION_V14: return sizeof(zvp_prefs_disk_t) - 20u;
+        case ZVP_PREFS_VERSION_V15: return sizeof(zvp_prefs_disk_t) - 16u;
+        case ZVP_PREFS_VERSION_V16: return sizeof(zvp_prefs_disk_t) - 8u;
         case ZVP_PREFS_VERSION:     return sizeof(zvp_prefs_disk_t);
         default:                   return 0u;
     }
@@ -798,6 +811,16 @@ void zvp_runtime_save_prefs(void)
     cfg.pose_sel_idx = g_rt.pose.cfg.sel_idx;
     cfg.pose_reserved[0] = g_rt.input.pose_edge_swipe_enabled ? 0u : 1u;
     cfg.pose_reserved[1] = 0u;
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+    cfg.raw14_mech_single   = g_rt.raw14.mech_single ? 1u : 0u;
+    cfg.raw14_mech_burst    = g_rt.raw14.mech_burst ? 1u : 0u;
+    cfg.raw14_mech_bracket  = g_rt.raw14.mech_bracket ? 1u : 0u;
+    cfg.raw14_silent_single = g_rt.raw14.silent_single ? 1u : 0u;
+    cfg.raw14_silent_burst  = g_rt.raw14.silent_burst ? 1u : 0u;
+    cfg.raw14_silent_bracket = g_rt.raw14.silent_bracket ? 1u : 0u;
+    cfg.raw14_reserved[0] = g_rt.raw14.enabled ? 0u : 1u;
+    cfg.raw14_reserved[1] = 0u;
 #endif
 
     int fd = open(ZVP_PREFS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -1467,6 +1490,19 @@ static void load_prefs_and_apply(void)
         zvp_input_set_pose_edge_swipe_enabled(&g_rt.input, true);
     }
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+    /* RAW 位深：v17 之前无该配置，沿用发布版的全 14-bit 默认值 */
+    if (cfg.version >= ZVP_PREFS_VERSION_V17) {
+        g_rt.raw14.enabled        = (cfg.raw14_reserved[0] == 0u) ? 1u : 0u;
+        g_rt.raw14.mech_single    = cfg.raw14_mech_single;
+        g_rt.raw14.mech_burst     = cfg.raw14_mech_burst;
+        g_rt.raw14.mech_bracket   = cfg.raw14_mech_bracket;
+        g_rt.raw14.silent_single  = cfg.raw14_silent_single;
+        g_rt.raw14.silent_burst   = cfg.raw14_silent_burst;
+        g_rt.raw14.silent_bracket = cfg.raw14_silent_bracket;
+    }
+    zvp_raw14_patch_sanitize(&g_rt.raw14);
+#endif
 #if ZVP_FEAT_SOUND
     if ((g_rt.shutter_sound_enabled || g_rt.mini_widget_enabled) && !g_rt.sound.prepared) {
         (void)zvp_sound_prepare_current(&g_rt.sound);
@@ -1729,7 +1765,17 @@ static void ensure_boot_evaluated_ui_thread(uint64_t now)
      * 「关闭」，把功能永久关掉。 */
     g_rt.pb_focus_enabled = true;
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+    /* RAW 位深默认全 14-bit（与 Issue #113 发布版一致），旧版配置不覆盖 */
+    zvp_raw14_patch_defaults(&g_rt.raw14);
+#endif
     load_prefs_and_apply();
+#if ZVP_ENABLE_RAW14_PATCH
+    /* 模块 init 早于 prefs 载入，故补丁在配置就绪后才真正写入 RAM；关闭态保持纯原厂零写入 */
+    if (g_rt.raw14.enabled) {
+        (void)zvp_raw14_patch_apply(&g_rt.raw14);
+    }
+#endif
     (void)zvp_runtime_sync_zoom_backup();
 #if ZVP_FEAT_PALETTE
     if (!zvp_palette_is_neutral(&g_rt.palette)) {

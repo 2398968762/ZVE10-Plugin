@@ -3,6 +3,9 @@
 #if ZVP_FEAT_PB_FOCUS
 #include "zvp_pb_focus.h"
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+#include "zvp_raw14_patch.h"
+#endif
 
 /* ============================================================================
  * 统一模块生命周期注册表 k_modules[] (zvp_module_t)
@@ -989,6 +992,36 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     return zoom_rc;
 }
 
+#if ZVP_ENABLE_RAW14_PATCH
+static int mod_raw14_patch_reset_factory(zvp_runtime_t *rt)
+{
+    zvp_raw14_config_t factory = {
+        .enabled        = 0u,
+        .mech_single    = 1u,
+        .mech_burst     = 0u,
+        .mech_bracket   = 0u,
+        .silent_single  = 0u,
+        .silent_burst   = 0u,
+        .silent_bracket = 0u,
+    };
+    rt->raw14 = factory;
+    (void)zvp_raw14_patch_restore();
+    return 0;
+}
+
+static void mod_raw14_patch_shutdown(zvp_runtime_t *rt)
+{
+    (void)rt;
+    (void)zvp_raw14_patch_restore();
+}
+
+static const zvp_module_t k_mod_raw14_patch = {
+    .name          = "raw14patch",
+    .reset_factory = mod_raw14_patch_reset_factory,
+    .shutdown      = mod_raw14_patch_shutdown,
+};
+#endif /* ZVP_ENABLE_RAW14_PATCH */
+
 static const zvp_module_t k_mod_input = {
     .name            = "input",
     .init            = mod_input_init,
@@ -1037,6 +1070,9 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_FEAT_COLOR_CAL
     &k_mod_color_cal,
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+    &k_mod_raw14_patch,
 #endif
     &k_mod_input,
 };

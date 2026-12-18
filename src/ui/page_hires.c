@@ -12,6 +12,9 @@
 #if ZVP_FEAT_FILTER_LOG
 #include "zvp_filter_log.h"
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+#include "zvp_raw14_patch.h"
+#endif
 
 #include <errno.h>
 
@@ -22,6 +25,9 @@ typedef enum {
 #endif
 #if ZVP_FEAT_SAFETY_SHUTTER
     ZVP_IMG_SUB_SAFETY,
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+    ZVP_IMG_SUB_RAW,
 #endif
 } zvp_img_sub_t;
 
@@ -85,6 +91,22 @@ typedef struct zvp_imaging_ui_ctx {
 #if ZVP_FEAT_SAFETY_SHUTTER
     lv_obj_t *sub_safety;
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+    lv_obj_t *card_raw;
+    lv_obj_t *btn_raw_badge;
+    lv_obj_t *lbl_raw_badge;
+    lv_obj_t *lbl_raw_desc;
+    lv_obj_t *sub_raw;
+    lv_obj_t *btn_raw_back;
+    lv_obj_t *lbl_raw_head_summary;
+    lv_obj_t *btn_raw_enable;
+    lv_obj_t *btn_raw_disable;
+    lv_obj_t *raw_btns[6][2];
+    lv_obj_t *raw_lbls[6][2];
+    lv_obj_t *lbl_raw_status;
+#endif
+    lv_obj_t *bot_cards[3];
+    int       bot_cnt;
 } zvp_imaging_ui_ctx_t;
 
 static zvp_imaging_ui_ctx_t s_img;
@@ -377,6 +399,9 @@ static lv_obj_t *imaging_first_card(void)
 #if ZVP_FEAT_FILTER_LOG
     if (s_img.card_flog) return s_img.card_flog;
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+    if (s_img.card_raw) return s_img.card_raw;
+#endif
     return NULL;
 }
 
@@ -409,6 +434,12 @@ static void imaging_enter_subpage(zvp_ui_t *ui, zvp_img_sub_t sub)
         else lv_obj_add_flag(s_img.sub_safety, LV_OBJ_FLAG_HIDDEN);
     }
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+    if (s_img.sub_raw) {
+        if (sub == ZVP_IMG_SUB_RAW) lv_obj_clear_flag(s_img.sub_raw, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(s_img.sub_raw, LV_OBJ_FLAG_HIDDEN);
+    }
+#endif
 
     zvp_ui_shell_set_submode(ui, in_sub);
     zvp_ui_refresh(ui);
@@ -430,6 +461,11 @@ static void imaging_enter_subpage(zvp_ui_t *ui, zvp_img_sub_t sub)
     } else if (sub == ZVP_IMG_SUB_SAFETY) {
         zvp_ui_set_focus_obj(ui, zvp_ui_safety_subpage_initial_focus());
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+    } else if (sub == ZVP_IMG_SUB_RAW) {
+        lv_obj_t *target = (rt && !rt->raw14.enabled) ? s_img.btn_raw_disable : s_img.btn_raw_enable;
+        zvp_ui_set_focus_obj(ui, target ? target : s_img.raw_btns[0][0]);
+#endif
     }
 }
 
@@ -440,6 +476,12 @@ static void imaging_exit_to_bento(zvp_ui_t *ui)
 #if ZVP_FEAT_SAFETY_SHUTTER
     if (prev == ZVP_IMG_SUB_SAFETY && s_img.card_safety) {
         zvp_ui_set_focus_obj(ui, s_img.card_safety);
+        return;
+    }
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+    if (prev == ZVP_IMG_SUB_RAW && s_img.card_raw) {
+        zvp_ui_set_focus_obj(ui, s_img.card_raw);
         return;
     }
 #endif
@@ -457,6 +499,108 @@ static void on_bento_card_clicked(lv_event_t *e)
     if (!rt) return;
     imaging_enter_subpage(&rt->ui, sub);
 }
+
+#if ZVP_ENABLE_RAW14_PATCH
+/* 行序：0/1/2 = 机械单拍/连拍/包围，3/4/5 = 静音单拍/连拍/包围 */
+static uint8_t *raw14_slot(zvp_raw14_config_t *cfg, uint8_t row)
+{
+    switch (row) {
+    case 0: return &cfg->mech_single;
+    case 1: return &cfg->mech_burst;
+    case 2: return &cfg->mech_bracket;
+    case 3: return &cfg->silent_single;
+    case 4: return &cfg->silent_burst;
+    case 5: return &cfg->silent_bracket;
+    default: return NULL;
+    }
+}
+
+static uint8_t raw14_bit_ro(const zvp_raw14_config_t *cfg, uint8_t row)
+{
+    switch (row) {
+    case 0: return cfg->mech_single ? 1u : 0u;
+    case 1: return cfg->mech_burst ? 1u : 0u;
+    case 2: return cfg->mech_bracket ? 1u : 0u;
+    case 3: return cfg->silent_single ? 1u : 0u;
+    case 4: return cfg->silent_burst ? 1u : 0u;
+    case 5: return cfg->silent_bracket ? 1u : 0u;
+    default: return 0u;
+    }
+}
+
+static void raw14_set_enabled(zvp_runtime_t *rt, bool enable, const char *src)
+{
+    if (!rt) return;
+    rt->raw14.enabled = enable ? 1u : 0u;
+    if (enable) {
+        (void)zvp_raw14_patch_apply(&rt->raw14);
+    } else {
+        (void)zvp_raw14_patch_restore();
+    }
+    zvp_runtime_save_prefs();
+    zvp_logf("[raw14] %s enabled=%u applied=%d",
+             src ? src : "ui", (unsigned)rt->raw14.enabled,
+             zvp_raw14_patch_is_applied() ? 1 : 0);
+    zvp_ui_refresh(&rt->ui);
+}
+
+static void raw14_apply(zvp_runtime_t *rt, uint8_t row, uint8_t bit, const char *src)
+{
+    if (!rt || row >= 6u) return;
+    uint8_t *slot = raw14_slot(&rt->raw14, row);
+    if (!slot) return;
+    rt->raw14.enabled = 1u;
+    *slot = bit ? 1u : 0u;
+    /* 相机侧连拍与包围共用同一 img_mode 路径，两项保持同步以免产生歧义 */
+    if (row == 1u || row == 2u) {
+        rt->raw14.mech_burst = rt->raw14.mech_bracket = *slot;
+    } else if (row == 4u || row == 5u) {
+        rt->raw14.silent_burst = rt->raw14.silent_bracket = *slot;
+    }
+    (void)zvp_raw14_patch_apply(&rt->raw14);
+    zvp_runtime_save_prefs();
+    zvp_logf("[raw14] %s row=%u -> %u-bit applied=%d",
+             src ? src : "ui", (unsigned)row, bit ? 14u : 12u,
+             zvp_raw14_patch_is_applied() ? 1 : 0);
+    zvp_ui_refresh(&rt->ui);
+}
+
+static void on_raw_badge_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return;
+    zvp_ui_set_focus_obj(&rt->ui, s_img.card_raw);
+    raw14_set_enabled(rt, rt->raw14.enabled == 0u, "bento_badge");
+}
+
+static void on_raw_master_clicked(lv_event_t *e)
+{
+    bool enable = ((uintptr_t)lv_event_get_user_data(e)) != 0u;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return;
+    zvp_ui_set_focus_obj(&rt->ui, enable ? s_img.btn_raw_enable : s_img.btn_raw_disable);
+    raw14_set_enabled(rt, enable, "sub_master");
+}
+
+static void on_raw_back_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt) imaging_exit_to_bento(&rt->ui);
+}
+
+static void on_raw_opt_clicked(lv_event_t *e)
+{
+    uint32_t code = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    uint8_t row = (uint8_t)((code >> 8u) & 0xFFu);
+    uint8_t col = (uint8_t)(code & 0xFFu);
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt || row >= 6u || col >= 2u) return;
+    zvp_ui_set_focus_obj(&rt->ui, s_img.raw_btns[row][col]);
+    raw14_apply(rt, row, col, "touch");
+}
+#endif /* ZVP_ENABLE_RAW14_PATCH */
 
 #if ZVP_FEAT_HIRES
 static void on_hires_badge_clicked(lv_event_t *e)
@@ -594,6 +738,149 @@ static lv_obj_t *make_matrix_btn(lv_obj_t *row, int32_t x, int32_t w,
 }
 #endif /* ZVP_FEAT_HIRES */
 
+#if ZVP_ENABLE_RAW14_PATCH
+static lv_obj_t *make_raw_row(lv_obj_t *parent, int32_t y, const char *label)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_set_pos(row, 10, y);
+    lv_obj_set_size(row, 588, 34);
+    lv_obj_set_style_bg_opa(row, 0, 0);
+    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_pad_all(row, 0, 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *lbl = zvp_ui_make_label(row, label, &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+    lv_obj_set_pos(lbl, 0, 7);
+    lv_obj_set_width(lbl, 150);
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_CLIP);
+    return row;
+}
+
+static lv_obj_t *make_raw_btn(lv_obj_t *row, int32_t x, uint32_t code,
+                              const char *txt, lv_obj_t **out_lbl)
+{
+    lv_obj_t *btn = lv_button_create(row);
+    lv_obj_set_pos(btn, x, 0);
+    lv_obj_set_size(btn, 160, 32);
+    zvp_ui_style_m1_mini_btn(btn, ZVP_UI_TONE_NEUTRAL);
+    lv_obj_add_event_cb(btn, on_raw_opt_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)code);
+    lv_obj_t *lbl = zvp_ui_make_label(btn, txt, &zvp_font_zh18, ZVP_COLOR_WHITE);
+    lv_obj_center(lbl);
+    if (out_lbl) *out_lbl = lbl;
+    return btn;
+}
+
+static void raw14_format_summary(const zvp_raw14_config_t *cfg, char *buf, size_t cap)
+{
+    snprintf(buf, cap,
+             ZVP_TR("机械 %u/%u/%u bit · 静音 %u/%u/%u bit",
+                    "Mech %u/%u/%u bit · Silent %u/%u/%u bit",
+                    "Cơ %u/%u/%u bit · Tĩnh %u/%u/%u bit",
+                    "機械 %u/%u/%u bit · 静音 %u/%u/%u bit",
+                    "กลไก %u/%u/%u bit · เงียบ %u/%u/%u bit"),
+             cfg->mech_single ? 14u : 12u,
+             cfg->mech_burst ? 14u : 12u,
+             cfg->mech_bracket ? 14u : 12u,
+             cfg->silent_single ? 14u : 12u,
+             cfg->silent_burst ? 14u : 12u,
+             cfg->silent_bracket ? 14u : 12u);
+}
+
+static void raw14_format_card_summary(const zvp_raw14_config_t *cfg, char *buf, size_t cap)
+{
+    snprintf(buf, cap,
+             ZVP_TR("机械 %u/%u/%u\n静音 %u/%u/%u",
+                    "Mech %u/%u/%u\nSilent %u/%u/%u",
+                    "Cơ %u/%u/%u\nTĩnh %u/%u/%u",
+                    "機械 %u/%u/%u\n静音 %u/%u/%u",
+                    "กลไก %u/%u/%u\nเงียบ %u/%u/%u"),
+             cfg->mech_single ? 14u : 12u,
+             cfg->mech_burst ? 14u : 12u,
+             cfg->mech_bracket ? 14u : 12u,
+             cfg->silent_single ? 14u : 12u,
+             cfg->silent_burst ? 14u : 12u,
+             cfg->silent_bracket ? 14u : 12u);
+}
+
+static bool raw_subpage_on_key(zvp_ui_t *ui, uint32_t act_mask)
+{
+    lv_obj_t *cur = ui->focused_obj;
+    if (cur == s_img.btn_raw_back) {
+        if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_LEFT)) {
+            imaging_exit_to_bento(ui);
+        } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT | ZVP_ACT_NAV_RIGHT)) {
+            zvp_ui_set_focus_obj(ui, s_img.btn_raw_enable);
+        }
+        return true;
+    }
+
+    if (cur == s_img.btn_raw_enable || cur == s_img.btn_raw_disable) {
+        bool is_en = (cur == s_img.btn_raw_enable);
+        if (act_mask & ZVP_ACT_NAV_ENTER) {
+            zvp_runtime_t *rt = zvp_runtime_get();
+            if (rt) raw14_set_enabled(rt, is_en, "key_master");
+        } else if (act_mask & ZVP_ACT_NAV_UP) {
+            zvp_ui_set_focus_obj(ui, s_img.btn_raw_back);
+        } else if (act_mask & ZVP_ACT_NAV_DOWN) {
+            zvp_ui_set_focus_obj(ui, s_img.raw_btns[0][is_en ? 0 : 1]);
+        } else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) {
+            zvp_ui_set_focus_obj(ui, is_en ? s_img.btn_raw_back : s_img.btn_raw_enable);
+        } else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) {
+            zvp_ui_set_focus_obj(ui, is_en ? s_img.btn_raw_disable : s_img.raw_btns[0][0]);
+        }
+        return true;
+    }
+
+    int row = -1, col = 0;
+    for (int r = 0; r < 6; ++r) {
+        for (int c = 0; c < 2; ++c) {
+            if (cur == s_img.raw_btns[r][c]) {
+                row = r;
+                col = c;
+            }
+        }
+    }
+    if (row < 0) {
+        row = 0;
+        col = 0;
+    }
+
+    if (act_mask & ZVP_ACT_NAV_ENTER) {
+        zvp_runtime_t *rt = zvp_runtime_get();
+        if (rt) raw14_apply(rt, (uint8_t)row, (uint8_t)col, "key");
+        return true;
+    }
+    if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) {
+        if (col > 0) {
+            zvp_ui_set_focus_obj(ui, s_img.raw_btns[row][col - 1]);
+        } else if (row > 0) {
+            zvp_ui_set_focus_obj(ui, s_img.raw_btns[row - 1][1]);
+        } else {
+            zvp_ui_set_focus_obj(ui, s_img.btn_raw_disable);
+        }
+        return true;
+    }
+    if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) {
+        if (col == 0) {
+            zvp_ui_set_focus_obj(ui, s_img.raw_btns[row][1]);
+        } else if (row < 5) {
+            zvp_ui_set_focus_obj(ui, s_img.raw_btns[row + 1][0]);
+        }
+        return true;
+    }
+    if (act_mask & ZVP_ACT_NAV_UP) {
+        if (row > 0) zvp_ui_set_focus_obj(ui, s_img.raw_btns[row - 1][col]);
+        else zvp_ui_set_focus_obj(ui, col == 0 ? s_img.btn_raw_enable : s_img.btn_raw_disable);
+        return true;
+    }
+    if (act_mask & ZVP_ACT_NAV_DOWN) {
+        if (row < 5) zvp_ui_set_focus_obj(ui, s_img.raw_btns[row + 1][col]);
+        return true;
+    }
+    return false;
+}
+#endif /* ZVP_ENABLE_RAW14_PATCH */
+
 static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
 {
     (void)ui;
@@ -694,10 +981,14 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_set_pos(saf_go, 16, 86);
 #endif
 
-    /* 底排开关卡：录像元数据 Sidecar + 滤镜记录（双开时 299x100 并排，单开时 608x100 通栏） */
-#if ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG
-    const int32_t bot_cnt = (ZVP_FEAT_VIDEO_META ? 1 : 0) + (ZVP_FEAT_FILTER_LOG ? 1 : 0);
-    const int32_t bot_w   = (bot_cnt >= 2) ? 299 : 608;
+    /* 底排开关卡：录像元数据 / 滤镜记录 / RAW 位深（按启用数量等分 608 宽，间距 10px） */
+#if ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_ENABLE_RAW14_PATCH
+    const int32_t bot_cnt = (ZVP_FEAT_VIDEO_META ? 1 : 0) + (ZVP_FEAT_FILTER_LOG ? 1 : 0) +
+                            (ZVP_ENABLE_RAW14_PATCH ? 1 : 0);
+    const int32_t bot_w   = (bot_cnt >= 3) ? 196 : (bot_cnt >= 2) ? 299 : 608;
+    const int32_t pad_x   = (bot_cnt >= 3) ? 10 : 14;
+    const int32_t badge_r = (bot_cnt >= 3) ? -8 : -12;
+    const int32_t title_w = bot_w - ZVP_TR(84, 62, 62, 68, 66);
     int32_t       bot_x   = 16;
 
 #if ZVP_FEAT_VIDEO_META
@@ -708,16 +999,19 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_add_event_cb(s_img.card_vmeta, on_vmeta_badge_clicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *lt_vm = zvp_ui_make_label(s_img.card_vmeta,
-                                        ZVP_TR("录像元数据 Sidecar", "Video Metadata", "Siêu dữ liệu", "動画メタデータ Sidecar", "เมทาดาทาวิดีโอ"),
+                                        ZVP_TR("录像元数据", "Video Metadata", "Siêu dữ liệu", "動画メタデータ", "เมทาดาทาวิดีโอ"),
                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_set_pos(lt_vm, 14, 10);
+    lv_obj_set_pos(lt_vm, pad_x, 10);
+    lv_obj_set_width(lt_vm, title_w);
+    lv_label_set_long_mode(lt_vm, LV_LABEL_LONG_CLIP);
     s_img.badge_vmeta = zvp_ui_make_m1_badge(s_img.card_vmeta, &s_img.lbl_vmeta_badge);
-    lv_obj_align(s_img.badge_vmeta, LV_ALIGN_TOP_RIGHT, -12, 10);
+    lv_obj_align(s_img.badge_vmeta, LV_ALIGN_TOP_RIGHT, badge_r, 10);
 
     s_img.lbl_vmeta_desc = zvp_ui_make_label(s_img.card_vmeta, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_img.lbl_vmeta_desc, 14, 44);
-    lv_obj_set_width(s_img.lbl_vmeta_desc, bot_w - 28);
+    lv_obj_set_pos(s_img.lbl_vmeta_desc, pad_x, 40);
+    lv_obj_set_width(s_img.lbl_vmeta_desc, bot_w - pad_x * 2);
     lv_label_set_long_mode(s_img.lbl_vmeta_desc, LV_LABEL_LONG_WRAP);
+    s_img.bot_cards[s_img.bot_cnt++] = s_img.card_vmeta;
     bot_x += bot_w + 10;
 #endif
 
@@ -731,14 +1025,51 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_t *lt_fg = zvp_ui_make_label(s_img.card_flog,
                                         ZVP_TR("滤镜记录", "Filter Record", "Nhật ký lọc", "フィルタ記録", "บันทึกฟิลเตอร์"),
                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
-    lv_obj_set_pos(lt_fg, 14, 10);
+    lv_obj_set_pos(lt_fg, pad_x, 10);
+    lv_obj_set_width(lt_fg, title_w);
+    lv_label_set_long_mode(lt_fg, LV_LABEL_LONG_CLIP);
     s_img.badge_flog = zvp_ui_make_m1_badge(s_img.card_flog, &s_img.lbl_flog_badge);
-    lv_obj_align(s_img.badge_flog, LV_ALIGN_TOP_RIGHT, -12, 10);
+    lv_obj_align(s_img.badge_flog, LV_ALIGN_TOP_RIGHT, badge_r, 10);
 
     s_img.lbl_flog_desc = zvp_ui_make_label(s_img.card_flog, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_img.lbl_flog_desc, 14, 44);
-    lv_obj_set_width(s_img.lbl_flog_desc, bot_w - 28);
+    lv_obj_set_pos(s_img.lbl_flog_desc, pad_x, 40);
+    lv_obj_set_width(s_img.lbl_flog_desc, bot_w - pad_x * 2);
     lv_label_set_long_mode(s_img.lbl_flog_desc, LV_LABEL_LONG_WRAP);
+    s_img.bot_cards[s_img.bot_cnt++] = s_img.card_flog;
+    bot_x += bot_w + 10;
+#endif
+
+#if ZVP_ENABLE_RAW14_PATCH
+    s_img.card_raw = lv_button_create(s_img.bento_box);
+    lv_obj_set_pos(s_img.card_raw, bot_x, next_y);
+    lv_obj_set_size(s_img.card_raw, bot_w, 100);
+    zvp_ui_style_m1_card(s_img.card_raw, false);
+    lv_obj_add_event_cb(s_img.card_raw, on_bento_card_clicked, LV_EVENT_CLICKED,
+                        (void *)(uintptr_t)ZVP_IMG_SUB_RAW);
+
+    lv_obj_t *lt_raw = zvp_ui_make_label(s_img.card_raw,
+                                         ZVP_TR("RAW 位深", "RAW Bit Depth", "Độ sâu RAW", "RAWビット深度", "ความลึกบิต RAW"),
+                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
+    lv_obj_set_pos(lt_raw, pad_x, 10);
+    lv_obj_set_width(lt_raw, title_w);
+    lv_label_set_long_mode(lt_raw, LV_LABEL_LONG_CLIP);
+
+    s_img.btn_raw_badge = lv_button_create(s_img.card_raw);
+    lv_obj_set_size(s_img.btn_raw_badge, (bot_cnt >= 3) ? 68 : 84, 28);
+    lv_obj_align(s_img.btn_raw_badge, LV_ALIGN_TOP_RIGHT, badge_r, 8);
+    zvp_ui_style_m1_mini_btn(s_img.btn_raw_badge, ZVP_UI_TONE_NEUTRAL);
+    lv_obj_add_event_cb(s_img.btn_raw_badge, on_raw_badge_clicked, LV_EVENT_CLICKED, NULL);
+    s_img.lbl_raw_badge = zvp_ui_make_label(s_img.btn_raw_badge,
+                                            ZVP_TR("已启用", "ON", "Bật", "有効", "เปิด"),
+                                            &zvp_font_zh18, ZVP_COLOR_WHITE);
+    lv_obj_center(s_img.lbl_raw_badge);
+
+    s_img.lbl_raw_desc = zvp_ui_make_label(s_img.card_raw, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+    lv_obj_set_pos(s_img.lbl_raw_desc, pad_x, 42);
+    lv_obj_set_width(s_img.lbl_raw_desc, bot_w - pad_x * 2);
+    lv_label_set_long_mode(s_img.lbl_raw_desc, LV_LABEL_LONG_WRAP);
+    s_img.bot_cards[s_img.bot_cnt++] = s_img.card_raw;
+    bot_x += bot_w + 10;
 #endif
     (void)bot_x;
 #endif
@@ -818,6 +1149,78 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_clear_flag(s_img.sub_safety, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_img.sub_safety, LV_OBJ_FLAG_HIDDEN);
     zvp_ui_safety_subpage_build(ui, s_img.sub_safety, imaging_exit_to_bento);
+#endif
+
+#if ZVP_ENABLE_RAW14_PATCH
+    /* 4. 二级子页：RAW 位深 2×3 矩阵 */
+    s_img.sub_raw = lv_obj_create(page);
+    lv_obj_set_pos(s_img.sub_raw, 0, 0);
+    lv_obj_set_size(s_img.sub_raw, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_opa(s_img.sub_raw, 0, 0);
+    lv_obj_set_style_border_width(s_img.sub_raw, 0, 0);
+    lv_obj_set_style_pad_all(s_img.sub_raw, 0, 0);
+    lv_obj_clear_flag(s_img.sub_raw, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_img.sub_raw, LV_OBJ_FLAG_HIDDEN);
+
+    (void)zvp_ui_make_m1_subhead(s_img.sub_raw,
+                                 ZVP_TR("RAW 位深", "RAW Bit Depth", "Độ sâu RAW", "RAWビット深度", "ความลึกบิต RAW"),
+                                 on_raw_back_clicked, NULL,
+                                 &s_img.btn_raw_back, &s_img.lbl_raw_head_summary);
+
+    s_img.btn_raw_enable = lv_button_create(s_img.sub_raw);
+    lv_obj_set_pos(s_img.btn_raw_enable, 16, 60);
+    lv_obj_set_size(s_img.btn_raw_enable, 299, 36);
+    zvp_ui_style_m1_mini_btn(s_img.btn_raw_enable, ZVP_UI_TONE_NEUTRAL);
+    lv_obj_add_event_cb(s_img.btn_raw_enable, on_raw_master_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)1u);
+    lv_obj_t *lbl_raw_en = zvp_ui_make_label(s_img.btn_raw_enable,
+                                             ZVP_TR("启用", "Enable", "Bật", "有効", "เปิด"),
+                                             &zvp_font_zh18, ZVP_COLOR_WHITE);
+    lv_obj_center(lbl_raw_en);
+
+    s_img.btn_raw_disable = lv_button_create(s_img.sub_raw);
+    lv_obj_set_pos(s_img.btn_raw_disable, 325, 60);
+    lv_obj_set_size(s_img.btn_raw_disable, 299, 36);
+    zvp_ui_style_m1_mini_btn(s_img.btn_raw_disable, ZVP_UI_TONE_NEUTRAL);
+    lv_obj_add_event_cb(s_img.btn_raw_disable, on_raw_master_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)0u);
+    lv_obj_t *lbl_raw_dis = zvp_ui_make_label(s_img.btn_raw_disable,
+                                              ZVP_TR("关闭 (原厂)", "OFF (Stock)", "Tắt (Gốc)", "切 (純正)", "ปิด (เดิม)"),
+                                              &zvp_font_zh18, ZVP_COLOR_WHITE);
+    lv_obj_center(lbl_raw_dis);
+
+    lv_obj_t *raw_box = zvp_ui_make_panel(s_img.sub_raw, 16, 102, 608, 260, LV_OPA_COVER);
+    lv_obj_set_style_bg_color(raw_box, ZVP_COLOR_M1_CARD, 0);
+
+    lv_obj_t *sep_mech = zvp_ui_make_label(raw_box,
+                                           ZVP_TR("机械快门", "Mechanical Shutter", "Màn trập cơ", "機械シャッター", "ชัตเตอร์กลไก"),
+                                           &zvp_font_zh18, ZVP_COLOR_FOCUS_AMBER);
+    lv_obj_set_pos(sep_mech, 10, 6);
+
+    lv_obj_t *sep_sil = zvp_ui_make_label(raw_box,
+                                          ZVP_TR("静音快门", "Silent Shutter", "Chụp tĩnh", "静音シャッター", "ชัตเตอร์เงียบ"),
+                                          &zvp_font_zh18, ZVP_COLOR_FOCUS_AMBER);
+    lv_obj_set_pos(sep_sil, 10, 134);
+
+    static const char *const k_raw_row_txt[6] = {
+        ZVP_TR("机械 · 单拍", "Mech · Single", "Cơ · 1 tấm", "機械 · 単写", "กลไก · ถ่ายเดี่ยว"),
+        ZVP_TR("机械 · 连拍", "Mech · Burst", "Cơ · Liên tấm", "機械 · 連写", "กลไก · ถ่ายต่อเนื่อง"),
+        ZVP_TR("机械 · 包围", "Mech · Bracket", "Cơ · Chụp chuỗi", "機械 · 露出ブラケット", "กลไก · บราเก็ต"),
+        ZVP_TR("静音 · 单拍", "Silent · Single", "Tĩnh · 1 tấm", "静音 · 単写", "เงียบ · ถ่ายเดี่ยว"),
+        ZVP_TR("静音 · 连拍", "Silent · Burst", "Tĩnh · Liên tấm", "静音 · 連写", "เงียบ · ถ่ายต่อเนื่อง"),
+        ZVP_TR("静音 · 包围", "Silent · Bracket", "Tĩnh · Chụp chuỗi", "静音 · 露出ブラケット", "เงียบ · บราเก็ต"),
+    };
+    for (int i = 0; i < 6; ++i) {
+        int32_t y = (i < 3) ? (26 + i * 34) : (154 + (i - 3) * 34);
+        lv_obj_t *row = make_raw_row(raw_box, y, k_raw_row_txt[i]);
+        s_img.raw_btns[i][0] = make_raw_btn(row, 170, ((uint32_t)i << 8u) | 0u, "12bit", &s_img.raw_lbls[i][0]);
+        s_img.raw_btns[i][1] = make_raw_btn(row, 350, ((uint32_t)i << 8u) | 1u, "14bit", &s_img.raw_lbls[i][1]);
+    }
+
+    lv_obj_t *st_raw = zvp_ui_make_panel(s_img.sub_raw, 16, 368, 608, 52, LV_OPA_COVER);
+    lv_obj_set_style_bg_color(st_raw, ZVP_COLOR_M1_CARD, 0);
+    s_img.lbl_raw_status = zvp_ui_make_label(st_raw, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+    lv_obj_set_pos(s_img.lbl_raw_status, 14, 6);
+    lv_obj_set_width(s_img.lbl_raw_status, 580);
+    lv_label_set_long_mode(s_img.lbl_raw_status, LV_LABEL_LONG_WRAP);
 #endif
 }
 
@@ -973,6 +1376,65 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     }
 #endif
 
+#if ZVP_ENABLE_RAW14_PATCH
+    bool raw_on = (rt->raw14.enabled != 0u) && zvp_raw14_patch_is_applied();
+    char raw_sum[96];
+    char raw_card_sum[64];
+    raw14_format_summary(&rt->raw14, raw_sum, sizeof(raw_sum));
+    raw14_format_card_summary(&rt->raw14, raw_card_sum, sizeof(raw_card_sum));
+    if (s_img.card_raw) {
+        zvp_ui_set_label_if_changed(s_img.lbl_raw_desc,
+                                    raw_on ? raw_card_sum
+                                           : ZVP_TR("原厂关闭\n机单14 / 其余12",
+                                                    "Stock OFF\nMech1 14 / Rest 12",
+                                                    "Tắt gốc\nCơ1 14 / Còn 12",
+                                                    "純正 (切)\n単14 / 他12",
+                                                    "เดิม (ปิด)\nเดี่ยว14 / อื่น12"));
+        zvp_ui_set_m1_card_active(s_img.card_raw, raw_on);
+        zvp_ui_set_mini_btn_tone(s_img.btn_raw_badge,
+                                 raw_on ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
+        zvp_ui_set_label_if_changed(s_img.lbl_raw_badge,
+                                    raw_on ? ZVP_TR("已启用", "ON", "Bật", "有効", "เปิด")
+                                           : ZVP_TR("已关闭", "OFF", "Tắt", "切", "ปิด"));
+    }
+    if (s_img.sub_raw) {
+        zvp_ui_set_label_if_changed(s_img.lbl_raw_head_summary,
+                                    raw_on ? raw_sum
+                                           : ZVP_TR("原厂关闭", "Stock OFF", "Tắt gốc", "純正 (切)", "เดิม (ปิด)"));
+        zvp_ui_set_mini_btn_tone(s_img.btn_raw_enable,
+                                 raw_on ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
+        zvp_ui_set_mini_btn_tone(s_img.btn_raw_disable,
+                                 !raw_on ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
+        for (uint8_t r = 0u; r < 6u; ++r) {
+            uint8_t bit = raw14_bit_ro(&rt->raw14, r);
+            for (uint8_t c = 0u; c < 2u; ++c) {
+                lv_obj_t *btn = s_img.raw_btns[r][c];
+                lv_obj_t *lbl = s_img.raw_lbls[r][c];
+                if (!raw_on) {
+                    lv_obj_set_style_bg_color(btn, ZVP_COLOR_M1_CANVAS, 0);
+                    lv_obj_set_style_border_color(btn, ZVP_COLOR_M1_DIVIDER, 0);
+                    lv_obj_set_style_text_color(lbl, ZVP_COLOR_TEXT_DIS, 0);
+                } else {
+                    zvp_ui_set_mini_btn_tone(btn,
+                                             (bit == c) ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
+                }
+            }
+        }
+        zvp_ui_set_label_if_changed(s_img.lbl_raw_status,
+                                    raw_on
+                                        ? ZVP_TR("连拍与包围共用硬件路径，保持同步 · 重启相机恢复原厂",
+                                                 "Burst & bracket share one hardware path and stay in sync · Reboot restores stock",
+                                                 "Liên tấm và bracket dùng chung đường dẫn phần cứng · Khởi động lại về gốc",
+                                                 "連写とブラケットは共通経路のため同期 · 再起動で純正に戻ります",
+                                                 "ถ่ายต่อเนื่องและบราเก็ตใช้พาธเดียวกัน · รีสตาร์ทเพื่อกลับค่าเดิม")
+                                        : ZVP_TR("已关闭 · 已恢复原厂 RAW 位深 (机械单拍 14bit / 其余 12bit)",
+                                                 "OFF · Restored stock RAW bit depth (Mech Single 14bit / others 12bit)",
+                                                 "Đã tắt · Khôi phục độ sâu RAW gốc (Cơ 1 tấm 14bit / còn lại 12bit)",
+                                                 "切 · 純正 RAW ビット深度へ復元済 (機械単写 14bit / その他 12bit)",
+                                                 "ปิด · คืนค่า RAW เดิมแล้ว (กลไกเดี่ยว 14bit / อื่นๆ 12bit)"));
+    }
+#endif
+
 #if ZVP_FEAT_HIRES
     /* 2. 刷新视频采样扁平矩阵子页 */
     if (s_img.sub_hires) {
@@ -1059,6 +1521,11 @@ static lv_obj_t *imaging_initial_focus(void)
 #if ZVP_FEAT_SAFETY_SHUTTER
     if (s_img.submode == ZVP_IMG_SUB_SAFETY) {
         return zvp_ui_safety_subpage_initial_focus();
+    }
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+    if (s_img.submode == ZVP_IMG_SUB_RAW) {
+        return s_img.btn_raw_enable ? s_img.btn_raw_enable : s_img.btn_raw_back;
     }
 #endif
     return imaging_first_card();
@@ -1221,6 +1688,11 @@ static bool imaging_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t a
         return zvp_ui_safety_subpage_on_key(ui, rt, act_mask);
     }
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+    if (s_img.submode == ZVP_IMG_SUB_RAW) {
+        return raw_subpage_on_key(ui, act_mask);
+    }
+#endif
     (void)ui;
     (void)rt;
     (void)act_mask;
@@ -1231,7 +1703,7 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     (void)rt;
     lv_obj_t *cur = ui->focused_obj;
-    lv_obj_t *cards[4] = { NULL, NULL, NULL, NULL };
+    lv_obj_t *cards[5] = { NULL, NULL, NULL, NULL, NULL };
     int cnt = 0;
 
 #if ZVP_FEAT_HIRES
@@ -1245,6 +1717,9 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 #endif
 #if ZVP_FEAT_FILTER_LOG
     if (s_img.card_flog) cards[cnt++] = s_img.card_flog;
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+    if (s_img.card_raw) cards[cnt++] = s_img.card_raw;
 #endif
 
     int idx = -1;
@@ -1266,51 +1741,51 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
         NULL;
 #endif
 
-#if ZVP_FEAT_VIDEO_META
-    if (cur == s_img.card_vmeta) {
-        if (act_mask & ZVP_ACT_NAV_UP) {
-            if (last_full) zvp_ui_set_focus_obj(ui, last_full);
-            else zvp_ui_shell_focus_active_tab(ui);
-        } else if (act_mask & ZVP_ACT_DIAL_PREV) {
-            if (last_full) zvp_ui_set_focus_obj(ui, last_full);
-            else zvp_ui_shell_focus_active_tab(ui);
-        } else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) {
-#if ZVP_FEAT_FILTER_LOG
-            if (s_img.card_flog) zvp_ui_set_focus_obj(ui, s_img.card_flog);
-#endif
-        } else if (act_mask & ZVP_ACT_NAV_ENTER) {
-            if (rt) {
-                bool on = zvp_video_meta_toggle(&rt->video_meta);
-                zvp_logf("[vmeta] ok -> enabled=%d", on ? 1 : 0);
-                zvp_ui_refresh(ui);
-            }
+    int bot_idx = -1;
+    for (int i = 0; i < s_img.bot_cnt; ++i) {
+        if (cur == s_img.bot_cards[i]) {
+            bot_idx = i;
+            break;
         }
-        return true;
     }
-#endif
-
-#if ZVP_FEAT_FILTER_LOG
-    if (cur == s_img.card_flog) {
+    if (bot_idx >= 0) {
         if (act_mask & ZVP_ACT_NAV_UP) {
             if (last_full) zvp_ui_set_focus_obj(ui, last_full);
             else zvp_ui_shell_focus_active_tab(ui);
         } else if (act_mask & (ZVP_ACT_NAV_LEFT | ZVP_ACT_DIAL_PREV)) {
-#if ZVP_FEAT_VIDEO_META
-            if (s_img.card_vmeta) zvp_ui_set_focus_obj(ui, s_img.card_vmeta);
-            else
-#endif
-            if (last_full && (act_mask & ZVP_ACT_DIAL_PREV)) zvp_ui_set_focus_obj(ui, last_full);
-            else if (act_mask & ZVP_ACT_DIAL_PREV) zvp_ui_shell_focus_active_tab(ui);
+            if (bot_idx > 0) {
+                zvp_ui_set_focus_obj(ui, s_img.bot_cards[bot_idx - 1]);
+            } else if (act_mask & ZVP_ACT_DIAL_PREV) {
+                if (last_full) zvp_ui_set_focus_obj(ui, last_full);
+                else zvp_ui_shell_focus_active_tab(ui);
+            }
+        } else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_DIAL_NEXT)) {
+            if (bot_idx + 1 < s_img.bot_cnt) {
+                zvp_ui_set_focus_obj(ui, s_img.bot_cards[bot_idx + 1]);
+            }
         } else if (act_mask & ZVP_ACT_NAV_ENTER) {
-            if (rt) {
+#if ZVP_FEAT_VIDEO_META
+            if (cur == s_img.card_vmeta && rt) {
+                bool on = zvp_video_meta_toggle(&rt->video_meta);
+                zvp_logf("[vmeta] ok -> enabled=%d", on ? 1 : 0);
+                zvp_ui_refresh(ui);
+            }
+#endif
+#if ZVP_FEAT_FILTER_LOG
+            if (cur == s_img.card_flog && rt) {
                 bool on = zvp_filter_log_toggle(&rt->flog);
                 zvp_logf("[flog] ok -> enabled=%d", on ? 1 : 0);
                 zvp_ui_refresh(ui);
             }
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+            if (cur == s_img.card_raw) {
+                imaging_enter_subpage(ui, ZVP_IMG_SUB_RAW);
+            }
+#endif
         }
         return true;
     }
-#endif
 
     if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
         if (idx == 0) {

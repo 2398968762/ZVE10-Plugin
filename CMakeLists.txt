@@ -12,6 +12,7 @@ option(ZVP_LANG_VI "Build the Vietnamese UI" OFF)
 option(ZVP_LANG_JA "Build the Japanese UI" OFF)
 option(ZVP_LANG_TH "Build the Thai UI" OFF)
 option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD 钩子" OFF)
+option(ZVP_ENABLE_RAW14_PATCH "启用 RAW 位深运行期补丁（机械/静音 × 单拍/连拍/包围，仅修改 av-cam RAM）" ON)
 
 # 构建预设：
 #   FULL   - 完整版（默认，全部功能开启；单独传入 -DZVP_FEAT_XXX=OFF 仍生效）
@@ -88,6 +89,7 @@ if(ZVP_PROFILE_UPPER STREQUAL "LITE")
     set(ZVP_EFF_FEAT_LUT_LEGACY_V1 ON)
     set(ZVP_EFF_FEAT_COLOR_CAL ON)
     set(ZVP_EFF_FEAT_NATIVE_TOUCH ON)
+    set(ZVP_EFF_RAW14_PATCH OFF)
 else()
     foreach(_f IN LISTS ZVP_ALL_FEATURES)
         if(ZVP_FEAT_${_f})
@@ -96,6 +98,7 @@ else()
             set(ZVP_EFF_FEAT_${_f} OFF)
         endif()
     endforeach()
+    set(ZVP_EFF_RAW14_PATCH ${ZVP_ENABLE_RAW14_PATCH})
 endif()
 
 # 自动模块依赖收敛（防止无效组合导致编译/链接失败）
@@ -288,6 +291,11 @@ if(ZVP_LODEPNG_SOURCES)
     list(APPEND ZVP_LOGIC_SOURCES ${ZVP_LODEPNG_SOURCES})
 endif()
 
+set(ZVP_RAW14_PATCH_SOURCES "")
+if(ZVP_EFF_RAW14_PATCH)
+    set(ZVP_RAW14_PATCH_SOURCES src/zvp_raw14_patch.c)
+endif()
+
 # Virtual mode dial: pure state machine, layout and stock-model driver (host-testable)
 set(ZVP_MODE_DIAL_SOURCES
     src/zvp_mode_dial.c
@@ -395,7 +403,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_EFF_FEAT_COLOR_CAL OR ZVP_EFF_FEAT_ASPECT OR ZVP_EFF_FEAT_POSE_GUIDE OR ZVP_EFF_FEAT_PALETTE OR ZVP_EFF_FEAT_PB_FOCUS)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_color_cal.c)
     endif()
-    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER)
+    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER OR ZVP_EFF_FEAT_VIDEO_META OR ZVP_EFF_FEAT_FILTER_LOG OR ZVP_EFF_RAW14_PATCH)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_hires.c)
     endif()
     if(ZVP_EFF_FEAT_FOCUS_BRACKET OR ZVP_EFF_FEAT_FILM_BRACKET OR ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_SOUND)
@@ -448,6 +456,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/ui/page_settings.c
         src/zvp_fopen_hook.c
         src/zvp_capture_probe.c
+        ${ZVP_RAW14_PATCH_SOURCES}
         src/zvp_modules.c
         src/zvp_video_meta.c
         src/zvp_entry.c
@@ -466,6 +475,11 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     endif()
     if(ZVP_ENABLE_CAPTURE_PROBE)
         target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_CAPTURE_PROBE=1)
+    endif()
+    if(ZVP_EFF_RAW14_PATCH)
+        target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_RAW14_PATCH=1)
+    else()
+        target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_RAW14_PATCH=0)
     endif()
 
     target_include_directories(zve10plugin PRIVATE
