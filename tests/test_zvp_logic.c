@@ -1,3 +1,4 @@
+#include <math.h>
 #include "zvp_core.h"
 #include "zvp_abi.h"
 #if ZVP_FEAT_SOUND
@@ -5282,7 +5283,8 @@ static void test_color_cal_monitor_lut_slog(void)
         zvp_cal_params_zero(&zp);
         zvp_cal_build_payload_ex(&linear_base, &zp, false, m, &out);
         assert(out.lut_ch[0][0] == 0u);
-        assert(out.lut_ch[0][32] <= ZVP_CAL_LUT_MAX_VAL && out.lut_ch[0][32] > 1700u);
+        /* LUT position = (10-bit code + 64) / 2047: video white sits at 1004, the points above are headroom */
+        assert(out.lut_ch[0][32] <= 1004u && out.lut_ch[0][32] > 780u && out.lut_ch[0][16] == out.lut_ch[0][32]);
         for (uint32_t i = 1u; i < ZVP_CAL_LUT_POINTS; i++) {
             assert(out.lut_ch[0][i] >= out.lut_ch[0][i - 1u]);
             assert(out.lut_ch[0][i] == out.lut_ch[1][i] && out.lut_ch[0][i] == out.lut_ch[2][i]);
@@ -5295,10 +5297,10 @@ static void test_color_cal_monitor_lut_slog(void)
             assert(row_sum >= 506 && row_sum <= 518);
         }
         if (m == ZVP_CAL_MON_SLOG3_CINE || m == ZVP_CAL_MON_SLOG3) {
-            /* 索引 13 (x=0.40625 约 18% 灰) 应落在 Rec.709 中灰区间 [0.35, 0.50] = [716, 1024] */
-            assert(out.lut_ch[0][13] >= 716u && out.lut_ch[0][13] <= 1024u);
-            /* 暗部 (i=3, x=0.09375, c=95.9) 黑位极低，不发灰 */
-            assert(out.lut_ch[0][3] <= 40u);
+            /* 索引 8 (code 448 约 18% 灰 420) 应落在 Rec.709 中灰区间 [0.35, 0.50] = 位置 [435, 566] */
+            assert(out.lut_ch[0][8] >= 435u && out.lut_ch[0][8] <= 566u);
+            /* 暗部 (i=3, code 128, S-Log3 黑位 95) 贴近视频黑 (位置 128)，不发灰 */
+            assert(out.lut_ch[0][3] <= 168u);
         }
     }
 
@@ -5316,8 +5318,8 @@ static void test_color_cal_monitor_lut_slog(void)
         zvp_cal_build_payload_ex(&linear_base, &zp0, false, ZVP_CAL_MON_CINE1, &out_c1);
         zvp_cal_build_payload_ex(&linear_base, &zp0, false, ZVP_CAL_MON_CINE4, &out_c4);
         /* Cine1 归一化提亮中灰、Cine4 压暗中灰 */
-        assert(out_c1.lut_ch[0][16] > 1050u);
-        assert(out_c4.lut_ch[0][16] < 1000u);
+        assert(out_c1.lut_ch[0][9] > 589u);
+        assert(out_c4.lut_ch[0][9] < 564u);
     }
 
     /* 2. 验证不开启屏幕校色时可单独激活 S-Log 仅监看还原、对比原色与持久化复原 */
@@ -5373,6 +5375,7 @@ static void test_color_cal_monitor_lut_slog(void)
     g_mock_cal_cfg_len = sizeof(old_v2);
     g_mock_cal_cfg_exists = true;
 
+    init_mock_factory_slot0(); /* reboot: slot0 is factory again */
     zvp_color_cal_init(&ctx2, &ops);
     assert(zvp_color_cal_boot_activate(&ctx2) == 0);
     assert(ctx2.enabled && ctx2.monitor_lut == ZVP_CAL_MON_OFF);
@@ -5386,7 +5389,7 @@ static void test_color_cal_falsecolor(void)
     zvp_cal_falsecolor_cfg_t cfg;
     zvp_cal_falsecolor_defaults(&cfg);
     assert(cfg.below_black == 2.0 && cfg.black == 10.0 && cfg.skin_low == 35.0 &&
-           cfg.skin_high == 55.0 && cfg.near_clip == 75.0 && cfg.clip == 90.0);
+           cfg.skin_high == 55.0 && cfg.near_clip == 97.0 && cfg.clip == 99.0);
 
     const char *txt =
         "# False color thresholds (Rec.709 IRE)\n"
@@ -5427,26 +5430,58 @@ static void test_color_cal_falsecolor(void)
         assert(s11(out.mtx_a[1u * 3u + r]) == 366);
         assert(s11(out.mtx_a[2u * 3u + r]) == 37);
     }
-    /* i=0 (0% < 2%) 紫：R≈0.55, G=0, B≈0.85 */
-    assert(out.lut_ch[0][0] >= 1050u && out.lut_ch[0][0] <= 1200u);
-    assert(out.lut_ch[1][0] <= 20u);
-    assert(out.lut_ch[2][0] >= 1650u && out.lut_ch[2][0] <= 1850u);
-    /* i=1 (3.125% ∈ [2,10)) 蓝 */
-    assert(out.lut_ch[0][1] <= 20u && out.lut_ch[1][1] <= 20u && out.lut_ch[2][1] >= 2000u);
-    /* i=4 (12.5% ∈ [10,35)) 灰度 R=G=B≈0.125 */
-    assert(out.lut_ch[0][4] == out.lut_ch[1][4] && out.lut_ch[1][4] == out.lut_ch[2][4]);
-    assert(out.lut_ch[0][4] >= 230u && out.lut_ch[0][4] <= 290u);
-    /* i=15 (46.875% ∈ [35,55)) 绿 */
-    assert(out.lut_ch[0][15] <= 20u && out.lut_ch[1][15] >= 2000u && out.lut_ch[2][15] <= 20u);
-    /* i=26 (81.25% ∈ [75,90)) 黄 */
-    assert(out.lut_ch[0][26] >= 2000u && out.lut_ch[1][26] >= 2000u && out.lut_ch[2][26] <= 20u);
-    /* i=31 (96.875% ≥ 90) 红 */
-    assert(out.lut_ch[0][31] >= 2000u && out.lut_ch[1][31] <= 20u && out.lut_ch[2][31] <= 20u);
+    /* i=0 pure black stays black (letterbox bars), not purple */
+    assert(out.lut_ch[0][0] <= 20u && out.lut_ch[1][0] <= 20u && out.lut_ch[2][0] <= 20u);
+    /* LUT position = (10-bit video code + 64) / 2047: point i is code 64*(i-1), IRE = (64*i - 128) / 8.76 */
+    /* i=3 (code 128, 7.3 IRE ∈ [2,10)) 蓝 */
+    assert(out.lut_ch[0][3] <= 20u && out.lut_ch[1][3] <= 20u && out.lut_ch[2][3] >= 2000u);
+    /* i=5 (code 256, 21.9 IRE ∈ [10,35)) 灰度：监看关闭时灰度即原厂画面 (LUT 点不变) */
+    assert(out.lut_ch[0][5] == out.lut_ch[1][5] && out.lut_ch[1][5] == out.lut_ch[2][5]);
+    assert(out.lut_ch[0][5] >= 290u && out.lut_ch[0][5] <= 350u);
+    /* i=8 (code 448, 43.8 IRE ∈ [35,55)) 绿 */
+    assert(out.lut_ch[0][8] <= 20u && out.lut_ch[1][8] >= 2000u && out.lut_ch[2][8] <= 20u);
+    /* i=14/15 (code 832/896, 87.6/95.0 IRE < 97) stay grey: no warning below video white */
+    assert(out.lut_ch[0][14] == out.lut_ch[1][14] && out.lut_ch[1][14] == out.lut_ch[2][14]);
+    assert(out.lut_ch[0][15] == out.lut_ch[1][15] && out.lut_ch[1][15] == out.lut_ch[2][15]);
+    /* i=16 (code 960, at video white) and the headroom above: 红 */
+    for (uint32_t i = 16u; i < ZVP_CAL_LUT_POINTS; ++i) {
+        assert(out.lut_ch[0][i] >= 2000u && out.lut_ch[1][i] <= 20u && out.lut_ch[2][i] <= 20u);
+    }
 
     /* 监看还原曲线白点归一化：HLG->709 白点 < 1.0，输入 100% 仍应映射到红带（IRE 100） */
     zvp_cal_hw_payload_t out_hlg;
     zvp_cal_build_payload_falsecolor(&linear_base, &zp, true, ZVP_CAL_MON_HLG, &cfg, &out_hlg);
     assert(out_hlg.lut_ch[0][32] >= 2000u && out_hlg.lut_ch[1][32] <= 20u && out_hlg.lut_ch[2][32] <= 20u);
+
+    /* Bands follow the recorded 10-bit code (camera, 18.12.2026): with the defaults under HLG, code 512
+     * (43 IRE) is green, video white (code 960) is red, a wall at code 291 keeps the grey picture. */
+    zvp_cal_falsecolor_cfg_t rec;
+    zvp_cal_falsecolor_defaults(&rec);
+    zvp_cal_hw_payload_t out_rec;
+    zvp_cal_build_payload_falsecolor(&linear_base, &zp, true, ZVP_CAL_MON_HLG, &rec, &out_rec);
+    static const struct { double code; double r, g, b; } k_rec[] = {
+        { 512.0, 0.0, 1.0, 0.0 },   /* 43 IRE: green */
+        { 960.0, 1.0, 0.0, 0.0 },   /* video white and above: red */
+    };
+    for (uint32_t n = 0u; n < sizeof(k_rec) / sizeof(k_rec[0]); ++n) {
+        double pos = (k_rec[n].code + 64.0) / 2047.0 * 32.0;
+        uint32_t i0 = (uint32_t)pos;
+        double f = pos - (double)i0;
+        double rgb[3];
+        for (uint32_t ch = 0u; ch < 3u; ++ch) {
+            rgb[ch] = ((1.0 - f) * out_rec.lut_ch[ch][i0] + f * out_rec.lut_ch[ch][i0 + 1u]) / 2047.0;
+        }
+        printf("code %.0f -> %.2f %.2f %.2f\n", k_rec[n].code, rgb[0], rgb[1], rgb[2]);
+        assert(fabs(rgb[0] - k_rec[n].r) < 0.05 && fabs(rgb[1] - k_rec[n].g) < 0.05 && fabs(rgb[2] - k_rec[n].b) < 0.05);
+    }
+    assert(out_rec.lut_ch[0][5] == out_rec.lut_ch[1][5] && out_rec.lut_ch[0][6] == out_rec.lut_ch[2][6]); /* wall 291, idx 5.55 */
+    /* Monitor curve on the same scale: HLG video black stays at the factory black point, video white
+     * (point 16 and the headroom above) reaches the curve's white, not half of it. */
+    zvp_cal_hw_payload_t out_mon;
+    zvp_cal_build_payload_ex(&linear_base, &zp, false, ZVP_CAL_MON_HLG, &out_mon);
+    assert(out_mon.lut_ch[1][2] == 128u);
+    assert(out_mon.lut_ch[1][16] == out_mon.lut_ch[1][32] && out_mon.lut_ch[1][16] > 780u && out_mon.lut_ch[1][16] <= 1004u);
+    assert(out_mon.lut_ch[1][9] > out_mon.lut_ch[1][5] && out_mon.lut_ch[1][15] > out_mon.lut_ch[1][9]);
 
     /* 3. 集成：SD 配置加载、开关、持久化与还原 */
     init_mock_factory_slot0();
