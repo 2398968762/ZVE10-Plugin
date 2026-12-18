@@ -6,6 +6,9 @@
 #if ZVP_ENABLE_RAW14_PATCH
 #include "zvp_raw14_patch.h"
 #endif
+#if ZVP_ENABLE_AWB_PATCH
+#include "zvp_awb_patch.h"
+#endif
 
 /* ============================================================================
  * 统一模块生命周期注册表 k_modules[] (zvp_module_t)
@@ -594,8 +597,20 @@ static int mod_wifi_init(zvp_runtime_t *rt, uint32_t c1_code)
 static bool mod_wifi_tick(zvp_runtime_t *rt, uint64_t now_ms,
                           bool *out_need_ui_refresh, bool *out_need_overlay_sync)
 {
-    (void)now_ms;
     (void)out_need_overlay_sync;
+    bool need_poll = !rt->wifi.backup_initialized ||
+                     (rt->wifi.enabled &&
+                      (rt->wifi.state == ZVP_PATCH_WAIT_NETSVC ||
+                       !rt->wifi.net_patched || !rt->wifi.caution_patched));
+    if (!need_poll) {
+        return false;
+    }
+    /* 等待 libNetService.so 懒加载时低频节流轮询（1.5s），避免高频 dl_iterate_phdr 耗电 */
+    if (rt->wifi.last_poll_ms != 0u && now_ms >= rt->wifi.last_poll_ms &&
+        (now_ms - rt->wifi.last_poll_ms) < 1500u) {
+        return false;
+    }
+    rt->wifi.last_poll_ms = now_ms;
     zvp_wifi5g_state_t prev_st = rt->wifi.state;
     zvp_wifi5g_poll(&rt->wifi);
     if (rt->wifi.state != prev_st && rt->ui.built && out_need_ui_refresh) {
@@ -604,18 +619,10 @@ static bool mod_wifi_tick(zvp_runtime_t *rt, uint64_t now_ms,
     return false;
 }
 
-static bool mod_wifi_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
-{
-    (void)now_ms;
-    return rt->wifi.enabled &&
-           (rt->wifi.state == ZVP_PATCH_WAIT_NETSVC || !rt->wifi.net_patched || !rt->wifi.caution_patched);
-}
-
 static const zvp_module_t k_mod_wifi = {
-    .name            = "wifi5g",
-    .init            = mod_wifi_init,
-    .tick            = mod_wifi_tick,
-    .needs_fast_tick = mod_wifi_needs_fast_tick,
+    .name          = "wifi5g",
+    .init          = mod_wifi_init,
+    .tick          = mod_wifi_tick,
 };
 #endif /* ZVP_FEAT_WIFI5G */
 
@@ -972,9 +979,9 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_pose_edge_swipe_enabled(&rt->input, true);
     zvp_input_set_skip_sq_enabled(&rt->input, false);
 #if ZVP_FEAT_PALETTE
-    zvp_input_set_fn_long_enabled(&rt->input, true);
+    zvp_input_set_fn_long_mode(&rt->input, ZVP_FN_LONG_PALETTE);
 #else
-    zvp_input_set_fn_long_enabled(&rt->input, false);
+    zvp_input_set_fn_long_mode(&rt->input, ZVP_FN_LONG_OFF);
 #endif
     /* 虚拟模式拨盘：恢复默认（W 逆时针 / T 顺时针、中央键长按交还原厂） */
     rt->input.dial_reverse = false;
@@ -1012,6 +1019,27 @@ static const zvp_module_t k_mod_raw14_patch = {
     .shutdown      = mod_raw14_patch_shutdown,
 };
 #endif /* ZVP_ENABLE_RAW14_PATCH */
+
+#if ZVP_ENABLE_AWB_PATCH
+static int mod_awb_patch_reset_factory(zvp_runtime_t *rt)
+{
+    rt->awb_opt_enabled = false;
+    (void)zvp_awb_patch_restore();
+    return 0;
+}
+
+static void mod_awb_patch_shutdown(zvp_runtime_t *rt)
+{
+    (void)rt;
+    (void)zvp_awb_patch_restore();
+}
+
+static const zvp_module_t k_mod_awb_patch = {
+    .name          = "awbpatch",
+    .reset_factory = mod_awb_patch_reset_factory,
+    .shutdown      = mod_awb_patch_shutdown,
+};
+#endif /* ZVP_ENABLE_AWB_PATCH */
 
 static const zvp_module_t k_mod_input = {
     .name            = "input",
@@ -1064,6 +1092,9 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_ENABLE_RAW14_PATCH
     &k_mod_raw14_patch,
+#endif
+#if ZVP_ENABLE_AWB_PATCH
+    &k_mod_awb_patch,
 #endif
     &k_mod_input,
 };

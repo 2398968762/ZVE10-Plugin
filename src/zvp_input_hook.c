@@ -16,8 +16,10 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
     st->edge_swipe_enabled = true;
     st->pose_edge_swipe_enabled = true;
 #if ZVP_FEAT_PALETTE
+    st->fn_long_mode = ZVP_FN_LONG_PALETTE;
     st->fn_long_enabled = true;
 #else
+    st->fn_long_mode = ZVP_FN_LONG_OFF;
     st->fn_long_enabled = false;
 #endif
     st->skip_sq_enabled = false;
@@ -546,11 +548,28 @@ void zvp_input_set_pose_edge_swipe_enabled(zvp_input_state_t *st, bool enable)
     }
 }
 
+void zvp_input_set_fn_long_mode(zvp_input_state_t *st, zvp_fn_long_mode_t mode)
+{
+    if (!st) {
+        return;
+    }
+    if ((uint32_t)mode >= (uint32_t)ZVP_FN_LONG_COUNT) {
+        mode = ZVP_FN_LONG_OFF;
+    }
+#if !ZVP_FEAT_PALETTE
+    mode = ZVP_FN_LONG_OFF;
+#elif !ZVP_FEAT_LUT
+    if (mode == ZVP_FN_LONG_LUT) {
+        mode = ZVP_FN_LONG_OFF;
+    }
+#endif
+    st->fn_long_mode = mode;
+    st->fn_long_enabled = (mode != ZVP_FN_LONG_OFF);
+}
+
 void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable)
 {
-    if (st) {
-        st->fn_long_enabled = enable;
-    }
+    zvp_input_set_fn_long_mode(st, enable ? ZVP_FN_LONG_PALETTE : ZVP_FN_LONG_OFF);
 }
 
 void zvp_input_set_skip_sq_enabled(zvp_input_state_t *st, bool enable)
@@ -994,17 +1013,26 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
     }
 
 #if ZVP_FEAT_PALETTE || ZVP_FEAT_SAFETY_SHUTTER
-    /* FN 键：调色盘开启长按时 >=500ms 开关调色盘、短按回放原厂；安全快门设为 FN 双击时亦识别双击；两者均关则零延迟透传 */
+    /* FN 键：长按按模式开关滤镜抽屉或调色盘、短按回放原厂；安全快门设为 FN 双击时亦识别双击；均关则零延迟透传 */
     if (keycode == ZVP_KEY_FN) {
-        bool want_palette = false;
+        zvp_fn_long_mode_t fn_mode = ZVP_FN_LONG_OFF;
+        bool want_fn_long = false;
         bool want_safety_fn = false;
 #if ZVP_FEAT_PALETTE
-        want_palette = st->fn_long_enabled;
+        fn_mode = st->fn_long_mode;
+        if (fn_mode == ZVP_FN_LONG_PALETTE) {
+            want_fn_long = true;
+        } else if (fn_mode == ZVP_FN_LONG_LUT) {
+#if ZVP_FEAT_LUT
+            /* 滤镜抽屉开启态始终允许长按关闭；未开启态避让回放与原厂菜单（不依赖左滑开关） */
+            want_fn_long = st->lut_drawer_open || (!st->playback_active && !st->native_ui_open);
+#endif
+        }
 #endif
 #if ZVP_FEAT_SAFETY_SHUTTER
         want_safety_fn = (st->safety_hotkey == 3u && !ui_active && !st->playback_active);
 #endif
-        if (!want_palette && !want_safety_fn) {
+        if (!want_fn_long && !want_safety_fn) {
             if (!is_press && st->fn_is_down) {
                 bool was_long = st->fn_long_fired;
                 st->fn_is_down = false;
@@ -1014,14 +1042,17 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
             return ZVP_ACT_NONE;
         }
         uint32_t act = ZVP_ACT_NONE;
-        if (want_palette) {
+        if (want_fn_long) {
+            uint32_t long_act = (fn_mode == ZVP_FN_LONG_LUT)
+                                    ? ZVP_ACT_TOGGLE_LUT_DRAWER
+                                    : ZVP_ACT_TOGGLE_PALETTE;
             act = process_long_press_key(&st->fn_is_down, &st->fn_long_fired,
                                          &st->fn_press_ms, NULL,
                                          ui_active, is_press, now_ms,
-                                         ZVP_ACT_TOGGLE_PALETTE, ZVP_ACT_DEFER_FN,
+                                         long_act, ZVP_ACT_DEFER_FN,
                                          ZVP_ACT_REPLAY_FN);
         } else {
-            /* 仅安全快门 FN 双击模式：不触发长按调色盘，按下暂扣、松手必回放原厂 Fn */
+            /* 仅安全快门 FN 双击模式：不触发长按功能，按下暂扣、松手必回放原厂 Fn */
             if (is_press) {
                 if (!st->fn_is_down) {
                     st->fn_is_down = true;
@@ -1048,6 +1079,24 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
             }
             return act;
         }
+#if ZVP_FEAT_LUT
+        if (act & ZVP_ACT_TOGGLE_LUT_DRAWER) {
+            st->fn_last_tap_ms = 0u;
+            if (st->lut_drawer_open) {
+                st->lut_drawer_open = false;
+                st->lut_ruler_active = false;
+            } else if (!st->playback_active && !st->native_ui_open) {
+                if (st->menu_visible) {
+                    st->menu_visible = false;
+                    act |= ZVP_ACT_CLOSE_MENU;
+                }
+                st->lut_drawer_open = true;
+            } else {
+                act &= ~ZVP_ACT_TOGGLE_LUT_DRAWER;
+            }
+            return act;
+        }
+#endif
 #endif
 #if ZVP_FEAT_SAFETY_SHUTTER
         if ((act & ZVP_ACT_REPLAY_FN) && want_safety_fn) {
@@ -1205,16 +1254,34 @@ uint32_t zvp_input_tick(zvp_input_state_t *st, uint64_t now_ms)
         }
     }
 #if ZVP_FEAT_PALETTE
-    if (st->fn_long_enabled && st->fn_is_down && !st->fn_long_fired &&
+    if (st->fn_long_mode != ZVP_FN_LONG_OFF && st->fn_is_down && !st->fn_long_fired &&
         now_ms >= st->fn_press_ms &&
         (now_ms - st->fn_press_ms) >= ZVP_C1_LONG_PRESS_MS) {
         st->fn_long_fired = true;
         st->fn_last_tap_ms = 0u;
-        act |= ZVP_ACT_TOGGLE_PALETTE | ZVP_ACT_CONSUME_SYS;
-        if (st->lut_drawer_open) {
-            st->lut_drawer_open = false;
-            st->lut_ruler_active = false;
-            act |= ZVP_ACT_CLOSE_LUT_DRAWER;
+        if (st->fn_long_mode == ZVP_FN_LONG_PALETTE) {
+            act |= ZVP_ACT_TOGGLE_PALETTE | ZVP_ACT_CONSUME_SYS;
+            if (st->lut_drawer_open) {
+                st->lut_drawer_open = false;
+                st->lut_ruler_active = false;
+                act |= ZVP_ACT_CLOSE_LUT_DRAWER;
+            }
+        } else if (st->fn_long_mode == ZVP_FN_LONG_LUT) {
+#if ZVP_FEAT_LUT
+            act |= ZVP_ACT_CONSUME_SYS;
+            if (st->lut_drawer_open) {
+                st->lut_drawer_open = false;
+                st->lut_ruler_active = false;
+                act |= ZVP_ACT_TOGGLE_LUT_DRAWER;
+            } else if (!st->playback_active && !st->native_ui_open) {
+                if (st->menu_visible) {
+                    st->menu_visible = false;
+                    act |= ZVP_ACT_CLOSE_MENU;
+                }
+                st->lut_drawer_open = true;
+                act |= ZVP_ACT_TOGGLE_LUT_DRAWER;
+            }
+#endif
         }
     }
 #endif

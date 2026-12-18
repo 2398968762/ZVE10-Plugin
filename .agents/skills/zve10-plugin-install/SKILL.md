@@ -61,12 +61,13 @@ description: >-
 
 1. **自动确定预设规格与界面语言（AI Agent 必选）**：
    - 仓库不再随 Git 源码附带 `prebuilt/` 二进制；官方在 **GitHub Releases** 提供 `full` / `lite` × `zh` / `en` / `vi` / `ja` / `th` 共 **10 套** 预编译产物（以及统一 `SHA256SUMS.txt`）：
-     - **`full`（完整版）**：启用全部 18 项功能模块；
+     - **`full`（完整版）**：启用全部功能模块；
      - **`lite`（精简版）**：仅保留核心底座 + 滤镜抽屉（V2/V1 双包，不接管 `Fn` 物理键）+ 屏幕校色 + 原厂菜单/Fn 触控；
+     - **`custom`（自定义功能版）**：按需勾选启用/关闭指定功能模块（通过仓库 **Actions -> Custom Plugin Build** 网页在线打包，或本地传入 `-DZVP_PROFILE=CUSTOM` 与各项开关编译）；
      - **五语后缀**：`-zh`（简体中文）、`-en`（英文轻量版，裁剪 CJK 字库）、`-vi`（越南语版）、`-ja`（日语版）、`-th`（泰语版）。
    - **选包规则**：
      - 语言默认跟随当前用户对话语言（中文用 `zh`，英文/其他语言用 `en`，越南语用 `vi`，日语用 `ja`，泰语用 `th`，不确定时简短询问）；
-     - 规格在用户未指定时，向用户简短确认选用 **完整版 (`full`)** 还是 **精简版 (`lite`)**（如需自定义裁剪，可引导用户前往仓库 **Actions -> Custom Plugin Build** 网页勾选开关在线构建，或本地通过 `-DZVP_PROFILE=CUSTOM` 编译）。
+     - 规格在用户未指定时，向用户简短确认选用 **完整版 (`full`)**、**精简版 (`lite`)** 还是 **自定义功能版 (`custom`)**（若选用自定义功能版，进一步确认需开启/关闭的模块，引导前往仓库 **Actions -> Custom Plugin Build** 网页勾选在线构建，或本地通过 `-DZVP_PROFILE=CUSTOM` 编译）。
 
 2. **优先从 GitHub Releases 获取预编译产物**（推荐，普通用户无需安装交叉编译工具链）：
    - 前往 `https://github.com/nolan2628/ZVE10-Plugin/releases`（默认取最新正式版 `Latest`；仅当用户明确要求测试预览版时取 `Pre-release`），下载目标文件 `libzve10plugin-{full|lite}-{zh|en|vi|ja|th}.so`（或同名 `.zip`）与 `SHA256SUMS.txt` 至本地 `build-release/` 目录：

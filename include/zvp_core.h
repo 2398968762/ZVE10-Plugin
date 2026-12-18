@@ -111,6 +111,7 @@ typedef struct zvp_wifi5g_ctx {
     bool net_patched;
     bool caution_patched;
     bool backup_initialized;
+    bool backup_applied;
     uint8_t orig_netsvc[4];
     uint8_t orig_caution;
     uint8_t orig_enable_bk;
@@ -118,6 +119,7 @@ typedef struct zvp_wifi5g_ctx {
     uint8_t orig_nvram_sta;
     uint8_t orig_band_menu;
     uint8_t orig_ap_ch_band[2];
+    uint64_t last_poll_ms;
     char last_msg[96];
     zvp_wifi5g_platform_ops_t ops;
 } zvp_wifi5g_ctx_t;
@@ -209,6 +211,13 @@ typedef enum {
     ZVP_C1_MODE_LONG_PRESS = 0,     /* 默认：长按 >=500ms 开关菜单；短按透传给相机原功能 */
     ZVP_C1_MODE_SHORT_EXCLUSIVE = 1 /* 短按独占：立刻切换菜单并拦截相机原功能 */
 } zvp_c1_mode_t;
+
+typedef enum {
+    ZVP_FN_LONG_OFF     = 0, /* 关闭长按（原厂 Fn 零延迟透传） */
+    ZVP_FN_LONG_LUT     = 1, /* 长按打开/关闭滤镜抽屉 */
+    ZVP_FN_LONG_PALETTE = 2, /* 长按打开/关闭调色盘（默认，兼容旧配置） */
+    ZVP_FN_LONG_COUNT   = 3
+} zvp_fn_long_mode_t;
 
 typedef enum {
     ZVP_ACT_NONE = 0,
@@ -345,7 +354,8 @@ typedef struct zvp_input_state {
     bool palette_active;
     bool edge_swipe_enabled;
     bool pose_edge_swipe_enabled;
-    bool fn_long_enabled;
+    zvp_fn_long_mode_t fn_long_mode;
+    bool fn_long_enabled; /* 与 fn_long_mode != ZVP_FN_LONG_OFF 同步保持 */
     bool skip_sq_enabled;
     bool lut_ruler_active;
     bool auto_flip;
@@ -473,6 +483,7 @@ void zvp_input_update_flip(zvp_input_state_t *st, bool is_flipped);
 bool zvp_input_is_ui_rotated_180(const zvp_input_state_t *st);
 void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_pose_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
+void zvp_input_set_fn_long_mode(zvp_input_state_t *st, zvp_fn_long_mode_t mode);
 void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_skip_sq_enabled(zvp_input_state_t *st, bool enable);
 /* 机顶模式键跳过 S&Q（Issue #115 两阶段安全实现）：

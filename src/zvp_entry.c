@@ -9,6 +9,9 @@
 #if ZVP_ENABLE_RAW14_PATCH
 #include "zvp_raw14_patch.h"
 #endif
+#if ZVP_ENABLE_AWB_PATCH
+#include "zvp_awb_patch.h"
+#endif
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -642,9 +645,11 @@ typedef struct zvp_prefs_disk {
     uint8_t  raw14_silent_burst;
     uint8_t  raw14_silent_bracket;
     uint8_t  raw14_reserved[2];
-    /* --- v18 追加区：右上角状态浮窗开关（开启后常显机身/电池温度） --- */
+    /* --- v18 追加区：右上角状态浮窗开关与白平衡优化开关 ---
+     * temp_reserved[0] 复用为白平衡优化持久化开关（0=关闭/原厂, 1=开启），
+     * 保持 v18 文件总长不变且旧配置自动回落为默认关闭。 */
     uint8_t  temp_overlay_enabled; /* 0=关闭（缺省）, 1=开启 */
-    uint8_t  temp_reserved[3];     /* 对齐到 4 字节，保持后续追加空间 */
+    uint8_t  temp_reserved[3];     /* [0]=awb_opt_enabled, [1..2]=保留对齐 */
 } zvp_prefs_disk_t;
 
 /* v14=v13+8B, v15=v14+4B, v16=v15+8B, v17=v16+8B, v18=v17+4B */
@@ -736,7 +741,8 @@ void zvp_runtime_save_prefs(void)
     cfg.pb_reserved[0] = g_rt.input.edge_swipe_enabled ? 0u : 1u;
 #endif
 #if ZVP_FEAT_PALETTE
-    cfg.pb_reserved[1] = g_rt.input.fn_long_enabled ? 0u : 1u;
+    cfg.pb_reserved[1] = (g_rt.input.fn_long_mode == ZVP_FN_LONG_LUT)     ? 2u :
+                         (g_rt.input.fn_long_mode == ZVP_FN_LONG_PALETTE) ? 0u : 1u;
 #endif
     cfg.pb_reserved[2] = g_rt.input.skip_sq_enabled ? 1u : 0u;
 #if ZVP_FEAT_ASPECT
@@ -832,6 +838,9 @@ void zvp_runtime_save_prefs(void)
     cfg.raw14_reserved[1]    = ZVP_RAW14_PREFS_OPTIN_MAGIC;
 #endif
     cfg.temp_overlay_enabled = g_rt.temp_display_enabled ? 1u : 0u;
+#if ZVP_ENABLE_AWB_PATCH
+    cfg.temp_reserved[0]     = g_rt.awb_opt_enabled ? 1u : 0u;
+#endif
 
     int fd = open(ZVP_PREFS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) {
@@ -1331,9 +1340,12 @@ static void load_prefs_and_apply(void)
     if (cfg.version >= ZVP_PREFS_VERSION_V12) {
         zvp_input_set_edge_swipe_enabled(&g_rt.input, cfg.pb_reserved[0] == 0u);
 #if ZVP_FEAT_PALETTE
-        zvp_input_set_fn_long_enabled(&g_rt.input, cfg.pb_reserved[1] == 0u);
+        zvp_fn_long_mode_t fnm = (cfg.pb_reserved[1] == 2u) ? ZVP_FN_LONG_LUT :
+                                 (cfg.pb_reserved[1] == 0u) ? ZVP_FN_LONG_PALETTE :
+                                                              ZVP_FN_LONG_OFF;
+        zvp_input_set_fn_long_mode(&g_rt.input, fnm);
 #else
-        zvp_input_set_fn_long_enabled(&g_rt.input, false);
+        zvp_input_set_fn_long_mode(&g_rt.input, ZVP_FN_LONG_OFF);
 #endif
         /* Issue #115：录像 Backup 崩溃自愈的本次开机强制关闭 skip_sq，正常开机按配置恢复 */
 #if ZVP_FEAT_HIRES
@@ -1345,9 +1357,9 @@ static void load_prefs_and_apply(void)
     } else {
         zvp_input_set_edge_swipe_enabled(&g_rt.input, true);
 #if ZVP_FEAT_PALETTE
-        zvp_input_set_fn_long_enabled(&g_rt.input, true);
+        zvp_input_set_fn_long_mode(&g_rt.input, ZVP_FN_LONG_PALETTE);
 #else
-        zvp_input_set_fn_long_enabled(&g_rt.input, false);
+        zvp_input_set_fn_long_mode(&g_rt.input, ZVP_FN_LONG_OFF);
 #endif
         zvp_input_set_skip_sq_enabled(&g_rt.input, false);
     }
@@ -1535,6 +1547,10 @@ static void load_prefs_and_apply(void)
     /* 状态浮窗温度开关（v18 起；旧配置无此域 → 默认关闭） */
     g_rt.temp_display_enabled = (cfg.version >= ZVP_PREFS_VERSION_V18) &&
                                 (cfg.temp_overlay_enabled != 0u);
+#if ZVP_ENABLE_AWB_PATCH
+    g_rt.awb_opt_enabled = (cfg.version >= ZVP_PREFS_VERSION_V18) &&
+                           (cfg.temp_reserved[0] != 0u);
+#endif
 #if ZVP_FEAT_SOUND
     if ((g_rt.shutter_sound_enabled || g_rt.mini_widget_enabled) && !g_rt.sound.prepared) {
         (void)zvp_sound_prepare_current(&g_rt.sound);
@@ -1837,11 +1853,19 @@ static void ensure_boot_evaluated_ui_thread(uint64_t now)
     /* RAW 位深默认关闭（纯原厂零写入），用户可在影像页按需手动开启 */
     zvp_raw14_patch_defaults(&g_rt.raw14);
 #endif
+#if ZVP_ENABLE_AWB_PATCH
+    g_rt.awb_opt_enabled = false;
+#endif
     load_prefs_and_apply();
 #if ZVP_ENABLE_RAW14_PATCH
     /* 模块 init 早于 prefs 载入，故补丁在配置就绪后才真正写入 RAM；关闭态保持纯原厂零写入 */
     if (g_rt.raw14.enabled) {
         (void)zvp_raw14_patch_apply(&g_rt.raw14);
+    }
+#endif
+#if ZVP_ENABLE_AWB_PATCH
+    if (g_rt.awb_opt_enabled) {
+        (void)zvp_awb_patch_apply();
     }
 #endif
     (void)zvp_runtime_sync_zoom_backup();
@@ -1985,6 +2009,16 @@ void zvp_runtime_handle_action_mask(uint32_t act_mask)
     }
     if (act_mask & (ZVP_ACT_OPEN_LUT_DRAWER | ZVP_ACT_TOGGLE_LUT_DRAWER)) {
         if (g_rt.input.lut_drawer_open) {
+            if (act_mask & ZVP_ACT_CLOSE_MENU) {
+                /* 先收起主菜单并完成 on_leave，再由抽屉接管焦点，避免 on_leave 抢回焦点 */
+                zvp_logf("menu_close -> visible=0 (fn_long_lut)");
+                (void)zvp_lut_flush_pending_cfg(&g_rt.lut);
+#if ZVP_FEAT_COLOR_CAL
+                (void)zvp_color_cal_flush_cfg(&g_rt.color_cal);
+#endif
+                zvp_ui_set_visible(&g_rt.ui, false);
+                act_mask &= ~ZVP_ACT_CLOSE_MENU;
+            }
             zvp_logf("lut_drawer_open -> open=1 (canvas_ready=%d)", g_rt.bridge.canvas_ready ? 1 : 0);
 #if ZVP_FEAT_PALETTE
             if (g_rt.palette.enabled) {
@@ -3379,8 +3413,18 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
                 g_rt.input.playback_active = false;
             }
         } else if ((keycode == ZVP_KEY_DELETE && g_rt.input.safety_hotkey != 0u) ||
-                   (keycode == ZVP_KEY_FN && g_rt.input.safety_hotkey == 3u)) {
+                   (keycode == ZVP_KEY_FN &&
+                    (g_rt.input.safety_hotkey == 3u ||
+                     g_rt.input.fn_long_mode == ZVP_FN_LONG_LUT))) {
             g_rt.input.playback_active = is_playback_open_fast();
+            if (keycode == ZVP_KEY_FN && g_rt.input.fn_long_mode == ZVP_FN_LONG_LUT) {
+                g_rt.input.native_ui_open = is_native_ui_open_fast();
+#if ZVP_FEAT_PALETTE
+                g_rt.input.palette_active = g_rt.palette.enabled;
+#else
+                g_rt.input.palette_active = false;
+#endif
+            }
         }
         /* Interpret W/T as on/off. Only a zero word is neutral. */
         bool is_press = ev->w2 != 0u;

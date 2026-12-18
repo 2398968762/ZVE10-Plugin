@@ -44,6 +44,9 @@
 #if ZVP_ENABLE_RAW14_PATCH
 #include "zvp_raw14_patch.h"
 #endif
+#if ZVP_ENABLE_AWB_PATCH
+#include "zvp_awb_patch.h"
+#endif
 
 #include <assert.h>
 #include <errno.h>
@@ -298,12 +301,23 @@ static void test_wifi5g_cn_lazy_patch_and_recovery(void)
     assert(g_mock_bk_nvram_sta == ZVP_WIFI_NVRAM_CN_STA);
     assert(g_mock_bk_band_menu == 0x01u);
     assert(g_mock_bk_5g_enable_write_count == 0);
+    assert(wifi.backup_applied);
+    int writes_after_enable = g_mock_backup_write_count;
+    assert(writes_after_enable == 4);
 
-    /* libNetService.so 加载后 poll 自动补齐补丁 */
+    /* 等待 libNetService.so 期间多次 poll 绝不得重复写 NVRAM Backup */
+    for (int i = 0; i < 5; ++i) {
+        zvp_wifi5g_poll(&wifi);
+    }
+    assert(wifi.state == ZVP_PATCH_WAIT_NETSVC);
+    assert(g_mock_backup_write_count == writes_after_enable);
+
+    /* libNetService.so 加载后 poll 自动补齐补丁，且仍不重复写 Backup */
     g_mock_netsvc_loaded = true;
     zvp_wifi5g_poll(&wifi);
     assert(wifi.state == ZVP_PATCH_ACTIVE);
     assert(wifi.net_patched);
+    assert(g_mock_backup_write_count == writes_after_enable);
     assert(memcmp(g_mock_netsvc_mem, ZVP_PATCH_ISVALID_5GHZ, 4) == 0);
     assert(g_mock_caution_mem[0] == ZVP_PATCH_CAUTION_BYTE);
 
@@ -2482,6 +2496,30 @@ static void test_color_cal_multi_brightness(void)
     zvp_color_cal_tick(&ctx, 1700u); /* 补刷完成后已回归零轮询，不再重复置位 */
     assert(g_mock_src_dirty_flag == 0u);
 
+    /* 5.6 验证 @老陈 预设（亮度 +1 与 8 轴参数），并自动切档且保留原档位参数 */
+    const zvp_cal_preset_info_t *lc = zvp_cal_get_preset(ZVP_CAL_PRESET_LAOCHEN);
+    assert(lc != NULL && lc->bright_level == ZVP_CAL_BRIGHT_P1);
+    assert(strcmp(lc->short_name, "@老陈") == 0);
+    assert(lc->params.vals[ZVP_CAL_PARAM_TEMP]     == -1);
+    assert(lc->params.vals[ZVP_CAL_PARAM_TINT]     == -3);
+    assert(lc->params.vals[ZVP_CAL_PARAM_SAT]      == -3);
+    assert(lc->params.vals[ZVP_CAL_PARAM_CONTRAST] == -2);
+    assert(lc->params.vals[ZVP_CAL_PARAM_GAMMA]    == -15);
+    assert(lc->params.vals[ZVP_CAL_PARAM_GAIN_R]   == 0);
+    assert(lc->params.vals[ZVP_CAL_PARAM_GAIN_G]   == -1);
+    assert(lc->params.vals[ZVP_CAL_PARAM_GAIN_B]   == 0);
+
+    assert(zvp_color_cal_select_bright(&ctx, ZVP_CAL_BRIGHT_0, true, true, 1750u) == 0);
+    assert(ctx.active_bright == ZVP_CAL_BRIGHT_0 && ctx.params.vals[ZVP_CAL_PARAM_TEMP] == 9);
+    assert(zvp_color_cal_select_preset(&ctx, ZVP_CAL_PRESET_LAOCHEN, true, 1800u) == 0);
+    assert(g_mock_hw_bright == ZVP_CAL_BRIGHT_P1);
+    assert(ctx.active_bright == ZVP_CAL_BRIGHT_P1 && ctx.bright_mode == ZVP_CAL_BRIGHT_MODE_MANUAL);
+    assert(ctx.preset_idx == ZVP_CAL_PRESET_LAOCHEN);
+    assert(ctx.params.vals[ZVP_CAL_PARAM_GAMMA] == -15 && ctx.params.vals[ZVP_CAL_PARAM_GAIN_G] == -1);
+    assert(ctx.profiles[ZVP_CAL_BRIGHT_0].params.vals[ZVP_CAL_PARAM_TEMP] == 9);
+    assert(ctx.profiles[ZVP_CAL_BRIGHT_P1].preset_idx == ZVP_CAL_PRESET_LAOCHEN);
+    assert(!ctx.cfg_dirty);
+
     /* 6. 持久化落盘 + 新实例开机按原厂当时亮度 (-2) 自动加载 -2 专属参数 */
     assert(zvp_color_cal_flush_cfg(&ctx) == 0);
     g_mock_hw_bright = ZVP_CAL_BRIGHT_M2;
@@ -3038,19 +3076,71 @@ static void test_fn_long_press_palette_and_short_replay(void)
     assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 3550u) == (ZVP_ACT_TOGGLE_PALETTE | ZVP_ACT_CONSUME_SYS));
     assert(!in.fn_is_down);
 
-    /* 4. 关闭 Fn 长按调色盘后：FN 按键直接零延迟透传原厂，tick 亦不再触发调色盘 */
-    zvp_input_set_fn_long_enabled(&in, false);
+    /* 4. 关闭 Fn 长按后：FN 按键直接零延迟透传原厂，tick 亦不再触发 */
+    zvp_input_set_fn_long_mode(&in, ZVP_FN_LONG_OFF);
+    assert(in.fn_long_mode == ZVP_FN_LONG_OFF && !in.fn_long_enabled);
     assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 4000u) == ZVP_ACT_NONE);
     assert(zvp_input_tick(&in, 4600u) == ZVP_ACT_NONE);
     assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 4700u) == ZVP_ACT_NONE);
+
+    /* 5. 长按打开滤镜 (ZVP_FN_LONG_LUT)：不依赖左滑开关；短按仍回放原厂 Fn，长按开关滤镜抽屉 */
+    zvp_input_set_fn_long_mode(&in, ZVP_FN_LONG_LUT);
+    assert(in.fn_long_mode == ZVP_FN_LONG_LUT && in.fn_long_enabled);
+    zvp_input_set_edge_swipe_enabled(&in, false);
+
+    /* 5a. 短按仍回放原厂 Fn */
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 5000u) == (ZVP_ACT_DEFER_FN | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 5200u) == ZVP_ACT_REPLAY_FN);
+    assert(!in.lut_drawer_open);
+
+    /* 5b. 长按 >=500ms 打开滤镜抽屉（左滑已关闭亦生效） */
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 6000u) == (ZVP_ACT_DEFER_FN | ZVP_ACT_CONSUME_SYS));
+    assert(zvp_input_tick(&in, 6500u) == (ZVP_ACT_TOGGLE_LUT_DRAWER | ZVP_ACT_CONSUME_SYS));
+    assert(in.lut_drawer_open);
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 6600u) == ZVP_ACT_CONSUME_SYS);
+
+    /* 5c. 抽屉开启态短按 Fn 仅消费不回放原厂，长按 >=500ms 关闭抽屉 */
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 7000u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 7150u) == ZVP_ACT_CONSUME_SYS);
+    assert(in.lut_drawer_open);
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 7500u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_tick(&in, 8000u) == (ZVP_ACT_TOGGLE_LUT_DRAWER | ZVP_ACT_CONSUME_SYS));
+    assert(!in.lut_drawer_open);
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 8100u) == ZVP_ACT_CONSUME_SYS);
+
+    /* 5d. 插件主菜单打开时，长按 Fn 关闭主菜单并打开滤镜抽屉 */
+    in.menu_visible = true;
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 9000u) == ZVP_ACT_CONSUME_SYS);
+    act = zvp_input_tick(&in, 9500u);
+    assert(act == (ZVP_ACT_CLOSE_MENU | ZVP_ACT_TOGGLE_LUT_DRAWER | ZVP_ACT_CONSUME_SYS));
+    assert(!in.menu_visible && in.lut_drawer_open);
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 9600u) == ZVP_ACT_CONSUME_SYS);
+    zvp_input_set_lut_drawer_open(&in, false);
+
+    /* 5e. 回放或原厂菜单开启时，Fn 零延迟透传不打开滤镜抽屉 */
+    in.playback_active = true;
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 10000u) == ZVP_ACT_NONE);
+    assert(zvp_input_tick(&in, 10600u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 10700u) == ZVP_ACT_NONE);
+    in.playback_active = false;
+    in.native_ui_open = true;
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 11000u) == ZVP_ACT_NONE);
+    assert(zvp_input_tick(&in, 11600u) == ZVP_ACT_NONE);
+    assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 11700u) == ZVP_ACT_NONE);
+    in.native_ui_open = false;
+
+    zvp_input_set_edge_swipe_enabled(&in, true);
     zvp_input_set_fn_long_enabled(&in, true);
+    assert(in.fn_long_mode == ZVP_FN_LONG_PALETTE);
 #else
     /* 精简版 / 关闭调色盘时：Fn 物理键默认禁用且编译期 100% 透传原厂，绝不拦截或延迟 */
-    assert(!in.fn_long_enabled);
+    assert(!in.fn_long_enabled && in.fn_long_mode == ZVP_FN_LONG_OFF);
     assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 1000u) == ZVP_ACT_NONE);
     assert(zvp_input_tick(&in, 1600u) == ZVP_ACT_NONE);
     assert(zvp_input_process_key(&in, ZVP_KEY_FN, false, 1700u) == ZVP_ACT_NONE);
     /* 即使外部强行开启标志位，编译期未启用调色盘时依然保持 100% 原厂透传 */
+    zvp_input_set_fn_long_mode(&in, ZVP_FN_LONG_LUT);
+    assert(!in.fn_long_enabled && in.fn_long_mode == ZVP_FN_LONG_OFF);
     zvp_input_set_fn_long_enabled(&in, true);
     assert(zvp_input_process_key(&in, ZVP_KEY_FN, true, 2000u) == ZVP_ACT_NONE);
     assert(zvp_input_tick(&in, 2600u) == ZVP_ACT_NONE);
@@ -10804,6 +10894,120 @@ static void test_raw14_patch_guards_and_legacy_restore(void)
 }
 #endif /* ZVP_ENABLE_RAW14_PATCH */
 
+#if ZVP_ENABLE_AWB_PATCH
+static uint8_t  s_awb_mock_hdr[0xC0];
+static uint8_t  s_awb_mock_win[38];
+static uint32_t s_awb_mock_writes = 0u;
+static uint32_t s_awb_mock_fail_pa = 0u;
+
+static void awb_mock_put_le32(uint8_t *dst, uint32_t v)
+{
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+    dst[2] = (uint8_t)((v >> 16) & 0xFFu);
+    dst[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static int awb_mock_rd(uint32_t pa, void *out_buf, size_t len)
+{
+    if (pa >= 0x035C6000u && (pa - 0x035C6000u) + len <= sizeof(s_awb_mock_hdr)) {
+        memcpy(out_buf, s_awb_mock_hdr + (pa - 0x035C6000u), len);
+        return 0;
+    }
+    if (pa >= 0x03B27174u && (pa - 0x03B27174u) + len <= sizeof(s_awb_mock_win)) {
+        memcpy(out_buf, s_awb_mock_win + (pa - 0x03B27174u), len);
+        return 0;
+    }
+    return -1;
+}
+
+static int awb_mock_wr(uint32_t pa, const void *buf, size_t len)
+{
+    if (s_awb_mock_fail_pa != 0u && pa == s_awb_mock_fail_pa) {
+        return -1;
+    }
+    if (pa >= 0x03B27174u && (pa - 0x03B27174u) + len <= sizeof(s_awb_mock_win)) {
+        memcpy(s_awb_mock_win + (pa - 0x03B27174u), buf, len);
+        s_awb_mock_writes++;
+        return 0;
+    }
+    return -1;
+}
+
+static void awb_mock_init_stock(void)
+{
+    static const uint8_t k_stock[38] = {
+        0x99, 0xF8, 0x21, 0x30, 0x01, 0x2B, 0x06, 0xD0, 0x02, 0x2B, 0x09, 0xD1,
+        0x94, 0xF8, 0x30, 0x59,
+        0x94, 0xF8, 0x32, 0xA9, 0x07, 0xE0,
+        0x94, 0xF8, 0x31, 0x59,
+        0x94, 0xF8, 0x33, 0xA9, 0x02, 0xE0,
+        0x4F, 0xF0, 0x00, 0x0A, 0x55, 0x46
+    };
+    memset(s_awb_mock_hdr, 0, sizeof(s_awb_mock_hdr));
+    awb_mock_put_le32(s_awb_mock_hdr + 0x00u, 0xEA00000Au);
+    awb_mock_put_le32(s_awb_mock_hdr + 0x04u, 0x4C49524Fu);
+    awb_mock_put_le32(s_awb_mock_hdr + 0x08u, 0x00000004u);
+    awb_mock_put_le32(s_awb_mock_hdr + 0xB8u, 0x64560700u);
+    awb_mock_put_le32(s_awb_mock_hdr + 0xBCu, 0x000D7A20u);
+    memcpy(s_awb_mock_win, k_stock, sizeof(k_stock));
+    s_awb_mock_writes = 0u;
+    s_awb_mock_fail_pa = 0u;
+    zvp_awb_patch_set_test_ops(awb_mock_rd, awb_mock_wr);
+}
+
+static void test_awb_patch_apply_restore_and_guards(void)
+{
+    /* 1. 正常开启：写入 mov.w r5, #97 与 mov.w r5, #255，标准分支与副参数不变 */
+    awb_mock_init_stock();
+    assert(!zvp_awb_patch_is_applied());
+    assert(zvp_awb_patch_apply());
+    assert(zvp_awb_patch_is_applied());
+    assert(s_awb_mock_writes == 2u);
+    assert(s_awb_mock_win[12] == 0x4Fu && s_awb_mock_win[13] == 0xF0u &&
+           s_awb_mock_win[14] == 0x61u && s_awb_mock_win[15] == 0x05u);
+    assert(s_awb_mock_win[22] == 0x4Fu && s_awb_mock_win[23] == 0xF0u &&
+           s_awb_mock_win[24] == 0xFFu && s_awb_mock_win[25] == 0x05u);
+    /* 标准分支 0x63B27194 原样保留 */
+    assert(s_awb_mock_win[32] == 0x4Fu && s_awb_mock_win[33] == 0xF0u &&
+           s_awb_mock_win[34] == 0x00u && s_awb_mock_win[35] == 0x0Au);
+
+    /* 2. 幂等重复调用零冗余写入 */
+    assert(zvp_awb_patch_apply());
+    assert(s_awb_mock_writes == 2u);
+
+    /* 3. 关闭还原原厂字节 */
+    assert(zvp_awb_patch_restore());
+    assert(!zvp_awb_patch_is_applied());
+    assert(s_awb_mock_win[12] == 0x94u && s_awb_mock_win[13] == 0xF8u &&
+           s_awb_mock_win[14] == 0x30u && s_awb_mock_win[15] == 0x59u);
+    assert(s_awb_mock_win[22] == 0x94u && s_awb_mock_win[23] == 0xF8u &&
+           s_awb_mock_win[24] == 0x31u && s_awb_mock_win[25] == 0x59u);
+
+    /* 4. 第二位点写失败时自动回滚第一位点 */
+    awb_mock_init_stock();
+    s_awb_mock_fail_pa = 0x03B2718Au;
+    assert(!zvp_awb_patch_apply());
+    assert(!zvp_awb_patch_is_applied());
+    assert(s_awb_mock_win[12] == 0x94u && s_awb_mock_win[13] == 0xF8u &&
+           s_awb_mock_win[14] == 0x30u && s_awb_mock_win[15] == 0x59u);
+
+    /* 5. 上下文锚点或 ORIL 指纹失配时拒绝写入 */
+    awb_mock_init_stock();
+    s_awb_mock_win[0] ^= 0xFFu;
+    assert(!zvp_awb_patch_apply());
+    assert(s_awb_mock_writes == 0u);
+
+    awb_mock_init_stock();
+    s_awb_mock_hdr[4] = 0x00u;
+    assert(!zvp_awb_patch_apply());
+    assert(s_awb_mock_writes == 0u);
+
+    zvp_awb_patch_set_test_ops(NULL, NULL);
+    printf("  [OK] test_awb_patch_apply_restore_and_guards\n");
+}
+#endif /* ZVP_ENABLE_AWB_PATCH */
+
 static void test_fsys_fat32_83_helpers(void)
 {
     /* 1. 合法 8.3 段 */
@@ -10860,6 +11064,9 @@ int main(void)
 #endif
 #if ZVP_ENABLE_RAW14_PATCH
     test_raw14_patch_guards_and_legacy_restore();
+#endif
+#if ZVP_ENABLE_AWB_PATCH
+    test_awb_patch_apply_restore_and_guards();
 #endif
     test_mini_widget_touch_isolation();
 #if ZVP_FEAT_SOUND

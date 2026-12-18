@@ -124,7 +124,7 @@ Agent が **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases
 
 | プロジェクト | ライセンス | 参考・活用内容 |
 | :--- | :---: | :--- |
-| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | Sony シャッター音声エンコード、サンプル WAV、カラーパイプラインとフィルタ実装参考 |
+| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | Sony シャッター音声エンコード、サンプル WAV、ホワイトバランス最適化（AWB 優先度）、カラーパイプラインとフィルタ実装参考 |
 | [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | `MIT` | ZV-E10 オーバーレイ描画およびキー・タッチ入力基盤 |
 | [dino2048/ZV-E10-5GHz-WiFi-Unlock](https://github.com/dino2048/ZV-E10-5GHz-WiFi-Unlock) | `MIT` | 初代 ZV-E10 純正 5GHz Wi-Fi 帯域・チャネル解放の参考 |
 | [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | 純正 MENU/Fn タッチ操作（`MTF2`）、超解像 / 10bit 4:2:2 / 高ビットレート化（`HdComp0` / `Cine422` / `BitrateBoost`）、Mode 10 全幅ビニング（`OpenGate32`）の解析とパッチ参考 |

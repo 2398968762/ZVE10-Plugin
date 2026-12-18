@@ -46,6 +46,9 @@
 #if ZVP_ENABLE_RAW14_PATCH
 #include "zvp_raw14_patch.h"
 #endif
+#if ZVP_ENABLE_AWB_PATCH
+#include "zvp_awb_patch.h"
+#endif
 #if ZVP_FEAT_NATIVE_TOUCH
 #include "zvp_menu_touch.h"
 #endif
@@ -515,6 +518,9 @@ typedef struct zvp_runtime {
     bool pb_focus_enabled;   /* 回放对焦框总开关（默认开启，随 prefs 持久化） */
 #if ZVP_ENABLE_RAW14_PATCH
     zvp_raw14_config_t raw14; /* RAW 位深六路开关（随 prefs 持久化） */
+#endif
+#if ZVP_ENABLE_AWB_PATCH
+    bool awb_opt_enabled;     /* 白平衡优化开关（默认关闭，随 prefs v18 持久化） */
 #endif
 #if ZVP_FEAT_SOUND
     uint64_t last_shutter_trig_ms;

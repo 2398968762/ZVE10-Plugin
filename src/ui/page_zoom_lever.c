@@ -167,13 +167,16 @@ static void trigger_skip_sq_toggle(zvp_runtime_t *rt, const char *src)
 }
 
 #if ZVP_FEAT_PALETTE
-static void trigger_fn_long_toggle(zvp_runtime_t *rt, const char *src)
+static void trigger_fn_long_cycle(zvp_runtime_t *rt, int delta, const char *src)
 {
     if (!rt) return;
-    bool next = !rt->input.fn_long_enabled;
-    zvp_input_set_fn_long_enabled(&rt->input, next);
+    int cur = (int)rt->input.fn_long_mode;
+    int cnt = (int)ZVP_FN_LONG_COUNT;
+    int nxt = (cur + delta) % cnt;
+    if (nxt < 0) nxt += cnt;
+    zvp_input_set_fn_long_mode(&rt->input, (zvp_fn_long_mode_t)nxt);
     zvp_runtime_save_prefs();
-    zvp_logf("ui fn_long(%s) -> %d", src ? src : "?", next ? 1 : 0);
+    zvp_logf("ui fn_long(%s) -> mode=%d", src ? src : "?", (int)rt->input.fn_long_mode);
     zvp_ui_refresh(&rt->ui);
 }
 #endif
@@ -268,7 +271,7 @@ static void trigger_row_kind(zvp_ui_t *ui, zvp_runtime_t *rt, zvp_ctrl_row_kind_
         break;
 #if ZVP_FEAT_PALETTE
     case ZVP_CTRL_ROW_FN_LONG:
-        trigger_fn_long_toggle(rt, src);
+        trigger_fn_long_cycle(rt, 1, src);
         break;
 #endif
     default:
@@ -664,14 +667,20 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                                         rt->input.skip_sq_enabled ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
             break;
 #if ZVP_FEAT_PALETTE
-        case ZVP_CTRL_ROW_FN_LONG:
-            zvp_ui_set_label_if_changed(lv,
-                                        rt->input.fn_long_enabled
-                                            ? ZVP_TR("已启用 (长按开调色盘)", "Enabled (Hold=Pad)", "Bật (Giữ=Bảng)", "有効 (長押し=パレット)", "เปิด (ค้าง=พาเลตต์)")
-                                            : ZVP_TR("已关闭 (原厂 Fn)", "Disabled (Stock Fn)", "Tắt (Fn gốc)", "無効 (純正 Fn)", "ปิด (Fn เดิม)"));
-            lv_obj_set_style_text_color(lv,
-                                        rt->input.fn_long_enabled ? ZVP_COLOR_EDIT_GREEN : ZVP_COLOR_TEXT_SUB, 0);
+        case ZVP_CTRL_ROW_FN_LONG: {
+            const char *fn_txt = ZVP_TR("关闭长按 (原厂 Fn)", "OFF (Stock Fn)", "Tắt giữ (Fn gốc)", "長押し切 (純正 Fn)", "ปิดกดค้าง (Fn เดิม)");
+            lv_color_t fn_col = ZVP_COLOR_TEXT_SUB;
+            if (rt->input.fn_long_mode == ZVP_FN_LONG_LUT) {
+                fn_txt = ZVP_TR("长按打开滤镜", "Hold -> Filters", "Giữ -> Bộ lọc", "長押しでフィルタ", "กดค้างเปิดฟิลเตอร์");
+                fn_col = ZVP_COLOR_EDIT_GREEN;
+            } else if (rt->input.fn_long_mode == ZVP_FN_LONG_PALETTE) {
+                fn_txt = ZVP_TR("长按打开调色盘", "Hold -> Color Pad", "Giữ -> Bảng màu", "長押しでパレット", "กดค้างเปิดพาเลตต์");
+                fn_col = ZVP_COLOR_EDIT_GREEN;
+            }
+            zvp_ui_set_label_if_changed(lv, fn_txt);
+            lv_obj_set_style_text_color(lv, fn_col, 0);
             break;
+        }
 #endif
         default:
             break;
@@ -856,6 +865,11 @@ static bool control_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
                 else if (s_ctrl.bot_cnt > 0) zvp_ui_set_focus_obj(ui, s_ctrl.bot_cards[0]);
             } else if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_RIGHT)) {
                 trigger_row_kind(ui, rt, s_ctrl.row_kinds[i], "key");
+#if ZVP_FEAT_PALETTE
+            } else if ((act_mask & ZVP_ACT_NAV_LEFT) &&
+                       s_ctrl.row_kinds[i] == ZVP_CTRL_ROW_FN_LONG) {
+                trigger_fn_long_cycle(rt, -1, "key_left");
+#endif
             }
             return true;
         }

@@ -72,12 +72,12 @@ static bool cal_is_active_vph(const zvp_color_cal_ctx_t *ctx)
 }
 
 static const zvp_cal_preset_info_t s_cal_presets[ZVP_CAL_PRESET_COUNT] = {
-    { ZVP_TR("自定义调节", "Custom Adjust", "Tự chỉnh", "カスタム調整", "ปรับกำหนดเอง"),     ZVP_TR("自定义", "Custom", "Tùy chỉnh", "カスタム", "กำหนดเอง"),   { {   0,   0,   0,   0,   0,   0,   0,   0 } } },
-    { ZVP_TR("D65 标准中性", "D65 Standard", "Chuẩn D65", "D65 標準ニュートラル", "มาตรฐาน D65"),    ZVP_TR("D65标准", "D65 Std", "D65", "D65標準", "D65"), { {   6,   2,   0,   2,   0,   0,   0,   0 } } },
-    { ZVP_TR("苹果 P3 倾向", "Apple P3 Tone", "Tông Apple P3", "Apple P3 トーン", "โทน Apple P3"),   ZVP_TR("苹果风", "Apple P3", "Apple P3", "Apple P3", "Apple P3"), { {  10,   3,   5,   4,   4,   0,   0,   0 } } },
-    { ZVP_TR("清晰冷白监看", "Crisp Cool White", "Trắng lạnh", "クリア寒色ホワイト", "ขาวเย็นคมชัด"),ZVP_TR("冷白", "Cool", "Lạnh", "寒色白", "ขาวเย็น"),       { {  -8,   0,   4,   6,   2,   0,   0,   0 } } },
-    { ZVP_TR("户外高反差", "Outdoor Hi-Con", "Tương phản cao ngoài trời", "屋外ハイコントラスト", "คอนทราสต์สูงกลางแจ้ง"),    ZVP_TR("高对比", "Hi-Con", "T.phản cao", "高コント", "คอนสูง"),   { {   2,   0,   6,  12,   5,   0,   0,   0 } } },
-    { ZVP_TR("低饱和灰度向", "Low-Sat Neutral", "Trung tính ít bão hòa", "低彩度ニュートラル", "สีอิ่มต่ำเป็นกลาง"), ZVP_TR("低饱和", "Low-Sat", "Ít bão hòa", "低彩度", "สีอิ่มต่ำ"),  { {   0,   0, -14,   2,   0,   0,   0,   0 } } },
+    { ZVP_TR("自定义调节", "Custom Adjust", "Tự chỉnh", "カスタム調整", "ปรับกำหนดเอง"),     ZVP_TR("自定义", "Custom", "Tùy chỉnh", "カスタム", "กำหนดเอง"),   ZVP_CAL_PRESET_BRIGHT_KEEP, { {   0,   0,   0,   0,   0,   0,   0,   0 } } },
+    { ZVP_TR("D65 标准中性", "D65 Standard", "Chuẩn D65", "D65 標準ニュートラル", "มาตรฐาน D65"),    ZVP_TR("D65标准", "D65 Std", "D65", "D65標準", "D65"), ZVP_CAL_PRESET_BRIGHT_KEEP, { {   6,   2,   0,   2,   0,   0,   0,   0 } } },
+    { ZVP_TR("@老陈", "@LaoChen", "@LaoChen", "@LaoChen", "@LaoChen"),   ZVP_TR("@老陈", "@LaoChen", "@LaoChen", "@LaoChen", "@LaoChen"), ZVP_CAL_BRIGHT_P1, { {  -1,  -3,  -3,  -2, -15,   0,  -1,   0 } } },
+    { ZVP_TR("清晰冷白监看", "Crisp Cool White", "Trắng lạnh", "クリア寒色ホワイト", "ขาวเย็นคมชัด"),ZVP_TR("冷白", "Cool", "Lạnh", "寒色白", "ขาวเย็น"),       ZVP_CAL_PRESET_BRIGHT_KEEP, { {  -8,   0,   4,   6,   2,   0,   0,   0 } } },
+    { ZVP_TR("户外高反差", "Outdoor Hi-Con", "Tương phản cao ngoài trời", "屋外ハイコントラスト", "คอนทราสต์สูงกลางแจ้ง"),    ZVP_TR("高对比", "Hi-Con", "T.phản cao", "高コント", "คอนสูง"),   ZVP_CAL_PRESET_BRIGHT_KEEP, { {   2,   0,   6,  12,   5,   0,   0,   0 } } },
+    { ZVP_TR("低饱和灰度向", "Low-Sat Neutral", "Trung tính ít bão hòa", "低彩度ニュートラル", "สีอิ่มต่ำเป็นกลาง"), ZVP_TR("低饱和", "Low-Sat", "Ít bão hòa", "低彩度", "สีอิ่มต่ำ"),  ZVP_CAL_PRESET_BRIGHT_KEEP, { {   0,   0, -14,   2,   0,   0,   0,   0 } } },
 };
 
 uint32_t zvp_cal_crc32(const void *data, size_t len)
@@ -1511,6 +1511,32 @@ int zvp_color_cal_select_preset(zvp_color_cal_ctx_t *ctx, uint8_t preset_idx, bo
         return -EINVAL;
     }
     cancel_boot_reapply(ctx);
+    uint8_t target_bright = s_cal_presets[preset_idx].bright_level;
+    bool switched_bright = false;
+    if (target_bright < ZVP_CAL_BRIGHT_COUNT &&
+        (ctx->active_bright != target_bright || !ctx->has_hw_bright)) {
+        save_ctx_to_active_profile(ctx);
+        if (ctx->ops.set_bright_level) {
+            int hw_rc = ctx->ops.set_bright_level(target_bright);
+            if (hw_rc < 0) {
+                snprintf(ctx->last_msg, sizeof(ctx->last_msg),
+                         ZVP_TR("切换原生亮度失败 (%d)", "Set bright failed (%d)", "Lỗi đặt độ sáng (%d)", "純正明るさ切替失敗 (%d)", "เปลี่ยนความสว่างพลาด (%d)"), hw_rc);
+                return hw_rc;
+            }
+        }
+        ctx->bright_probe_tries = 0u;
+        set_bright_state(ctx, target_bright);
+        ctx->has_hw_bright = (ctx->ops.get_bright_level != NULL || ctx->ops.set_bright_level != NULL);
+        if (ctx->ops.set_bright_level != NULL && ctx->ops.sync_hw_backup != NULL) {
+            ctx->hw_bright_sync_pending = true;
+            ctx->hw_bright_sync_target  = target_bright;
+            ctx->hw_bright_sync_tries   = 0u;
+            ctx->hw_bright_sync_next_ms = (now_ms > 0u) ? (now_ms + 30u) : 0u;
+        } else {
+            ctx->hw_bright_sync_pending = false;
+        }
+        switched_bright = true;
+    }
     ctx->preset_idx = preset_idx;
     if (preset_idx != ZVP_CAL_PRESET_CUSTOM) {
         ctx->params = s_cal_presets[preset_idx].params;
@@ -1522,6 +1548,9 @@ int zvp_color_cal_select_preset(zvp_color_cal_ctx_t *ctx, uint8_t preset_idx, bo
     if (persist_cfg) {
         ctx->cfg_dirty = true;
         ctx->cfg_dirty_ms = now_ms;
+        if (switched_bright) {
+            (void)zvp_color_cal_flush_cfg(ctx);
+        }
     }
     return rc;
 }

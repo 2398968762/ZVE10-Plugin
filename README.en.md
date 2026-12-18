@@ -119,7 +119,7 @@ This project builds on the research and open-source contributions of:
 
 | Project | License | Reference |
 | :--- | :---: | :--- |
-| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | Sony audio encoding, sample WAV sounds, and film color pipeline & filter implementation reference |
+| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | Sony audio encoding, sample WAV sounds, AWB priority optimization, and film color pipeline & filter implementation reference |
 | [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | `MIT` | ZV-E10 on-screen overlay rendering and input foundation |
 | [dino2048/ZV-E10-5GHz-WiFi-Unlock](https://github.com/dino2048/ZV-E10-5GHz-WiFi-Unlock) | `MIT` | Gen 1 ZV-E10 native 5GHz Wi-Fi & channel unlock reference |
 | [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | ZV-E10 native MENU & Fn touch integration (`MTF2`), oversampling / 10-bit 4:2:2 & bitrate boost (`HdComp0` / `Cine422` / `BitrateBoost` -> `zvp_hires.h/.c`), and Mode 10 Full-FOV Binning (`OpenGate32` -> `zvp_opengate.h/.c`) RE and patch reference |

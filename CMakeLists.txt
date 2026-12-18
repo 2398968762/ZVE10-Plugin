@@ -13,6 +13,7 @@ option(ZVP_LANG_JA "Build the Japanese UI" OFF)
 option(ZVP_LANG_TH "Build the Thai UI" OFF)
 option(ZVP_ENABLE_CAPTURE_PROBE "启用静态拍照逆向测绘探针 LD_PRELOAD 钩子" OFF)
 option(ZVP_ENABLE_RAW14_PATCH "启用 RAW 位深运行期补丁（机械/静音 × 单拍/连拍/包围，仅修改 av-cam RAM）" ON)
+option(ZVP_ENABLE_AWB_PATCH "启用白平衡优化运行期补丁（AWB 氛围/白色优先参数，仅修改 av-cam RAM）" ON)
 
 # 构建预设：
 #   FULL   - 完整版（默认，全部功能开启；单独传入 -DZVP_FEAT_XXX=OFF 仍生效）
@@ -90,6 +91,7 @@ if(ZVP_PROFILE_UPPER STREQUAL "LITE")
     set(ZVP_EFF_FEAT_COLOR_CAL ON)
     set(ZVP_EFF_FEAT_NATIVE_TOUCH ON)
     set(ZVP_EFF_RAW14_PATCH OFF)
+    set(ZVP_EFF_AWB_PATCH OFF)
 else()
     foreach(_f IN LISTS ZVP_ALL_FEATURES)
         if(ZVP_FEAT_${_f})
@@ -99,6 +101,7 @@ else()
         endif()
     endforeach()
     set(ZVP_EFF_RAW14_PATCH ${ZVP_ENABLE_RAW14_PATCH})
+    set(ZVP_EFF_AWB_PATCH ${ZVP_ENABLE_AWB_PATCH})
 endif()
 
 # 自动模块依赖收敛（防止无效组合导致编译/链接失败）
@@ -296,6 +299,11 @@ if(ZVP_EFF_RAW14_PATCH)
     set(ZVP_RAW14_PATCH_SOURCES src/zvp_raw14_patch.c)
 endif()
 
+set(ZVP_AWB_PATCH_SOURCES "")
+if(ZVP_EFF_AWB_PATCH)
+    set(ZVP_AWB_PATCH_SOURCES src/zvp_awb_patch.c)
+endif()
+
 # Virtual mode dial: pure state machine, layout and stock-model driver (host-testable)
 set(ZVP_MODE_DIAL_SOURCES
     src/zvp_mode_dial.c
@@ -403,7 +411,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_EFF_FEAT_COLOR_CAL OR ZVP_EFF_FEAT_ASPECT OR ZVP_EFF_FEAT_POSE_GUIDE OR ZVP_EFF_FEAT_PALETTE OR ZVP_EFF_FEAT_PB_FOCUS)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_color_cal.c)
     endif()
-    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER OR ZVP_EFF_FEAT_VIDEO_META OR ZVP_EFF_FEAT_FILTER_LOG OR ZVP_EFF_RAW14_PATCH)
+    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER OR ZVP_EFF_FEAT_VIDEO_META OR ZVP_EFF_FEAT_FILTER_LOG OR ZVP_EFF_RAW14_PATCH OR ZVP_EFF_AWB_PATCH)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_hires.c)
     endif()
     if(ZVP_EFF_FEAT_FOCUS_BRACKET OR ZVP_EFF_FEAT_FILM_BRACKET OR ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_SOUND)
@@ -458,6 +466,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/zvp_fopen_hook.c
         src/zvp_capture_probe.c
         ${ZVP_RAW14_PATCH_SOURCES}
+        ${ZVP_AWB_PATCH_SOURCES}
         src/zvp_modules.c
         src/zvp_video_meta.c
         src/zvp_temp.c
@@ -482,6 +491,11 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_RAW14_PATCH=1)
     else()
         target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_RAW14_PATCH=0)
+    endif()
+    if(ZVP_EFF_AWB_PATCH)
+        target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_AWB_PATCH=1)
+    else()
+        target_compile_definitions(zve10plugin PRIVATE ZVP_ENABLE_AWB_PATCH=0)
     endif()
 
     target_include_directories(zve10plugin PRIVATE
@@ -581,6 +595,7 @@ if(ZVP_BUILD_HOST_TESTS)
         tests/test_zvp_logic.c
         ${ZVP_LOGIC_SOURCES}
         ${ZVP_RAW14_PATCH_SOURCES}
+        ${ZVP_AWB_PATCH_SOURCES}
     )
     target_include_directories(test_zvp_logic PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -593,7 +608,12 @@ if(ZVP_BUILD_HOST_TESTS)
     else()
         set(ZVP_HOST_RAW14_DEF "ZVP_ENABLE_RAW14_PATCH=0")
     endif()
-    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS} ${ZVP_HOST_RAW14_DEF})
+    if(ZVP_EFF_AWB_PATCH)
+        set(ZVP_HOST_AWB_DEF "ZVP_ENABLE_AWB_PATCH=1")
+    else()
+        set(ZVP_HOST_AWB_DEF "ZVP_ENABLE_AWB_PATCH=0")
+    endif()
+    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS} ${ZVP_HOST_RAW14_DEF} ${ZVP_HOST_AWB_DEF})
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)

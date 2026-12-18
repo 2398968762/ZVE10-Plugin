@@ -126,6 +126,8 @@ zvp_recovery_phase_t zvp_recovery_trigger(zvp_recovery_ctx_t *rec,
 
     if (wifi) {
         wifi->enabled = false;
+        wifi->backup_applied = false;
+        wifi->last_poll_ms = 0u;
     }
 
     if (rec->full_reset_cb) {

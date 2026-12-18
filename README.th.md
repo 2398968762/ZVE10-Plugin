@@ -124,7 +124,7 @@ AI Agent จะดาวน์โหลดไบนารีรุ่น **Full 
 
 | โครงการ | สัญญาอนุญาต | ส่วนที่อ้างอิง |
 | :--- | :---: | :--- |
-| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | การเข้ารหัสเสียงชัตเตอร์ Sony ไฟล์ตัวอย่าง WAV และแนวทางท่อสี/ฟิลเตอร์ |
+| [Erlla/sony-a7m4-custom-firmware](https://github.com/erlla/sony-a7m4-custom-firmware) | `GPL-3.0` | การเข้ารหัสเสียงชัตเตอร์ Sony ไฟล์ตัวอย่าง WAV การปรับแต่งสมดุลแสงขาว (AWB) และแนวทางท่อสี/ฟิลเตอร์ |
 | [nolan2628/ZVE10-Astra-Public](https://github.com/nolan2628/ZVE10-Astra-Public) | `MIT` | พื้นฐานการวาดโอเวอร์เลย์และการรับอินพุตปุ่ม/สัมผัสบน ZV-E10 |
 | [dino2048/ZV-E10-5GHz-WiFi-Unlock](https://github.com/dino2048/ZV-E10-5GHz-WiFi-Unlock) | `MIT` | แนวทางปลดล็อกย่านความถี่และช่องสัญญาณ 5GHz Wi-Fi บน ZV-E10 รุ่นแรก |
 | [ivica00/bionz-x-research](https://github.com/ivica00/bionz-x-research) | `MIT` | ระบบสัมผัสเมนู MENU/Fn เดิม (`MTF2`), Oversampling / 10-bit 4:2:2 / เพิ่มบิตเรต (`HdComp0` / `Cine422` / `BitrateBoost`) และ Mode 10 Full-FOV Binning (`OpenGate32`) |

@@ -88,12 +88,15 @@ typedef enum {
 typedef enum {
     ZVP_CAL_PRESET_CUSTOM = 0,
     ZVP_CAL_PRESET_D65_STD = 1,
-    ZVP_CAL_PRESET_APPLE_P3 = 2,
+    ZVP_CAL_PRESET_LAOCHEN = 2,
+    ZVP_CAL_PRESET_APPLE_P3 = ZVP_CAL_PRESET_LAOCHEN, /* 历史兼容别名 */
     ZVP_CAL_PRESET_COOL_CLEAR = 3,
     ZVP_CAL_PRESET_HIGH_CONTRAST = 4,
     ZVP_CAL_PRESET_LOW_SAT = 5,
     ZVP_CAL_PRESET_COUNT = 6
 } zvp_cal_preset_t;
+
+#define ZVP_CAL_PRESET_BRIGHT_KEEP   0xFFu
 
 typedef enum {
     ZVP_CAL_MON_OFF = 0,        /* 关闭仅监看还原 (Movie / Still / ITU709 已为显示参考，无需还原) */
@@ -132,6 +135,7 @@ typedef struct zvp_cal_params {
 typedef struct zvp_cal_preset_info {
     const char      *name;
     const char      *short_name;
+    uint8_t          bright_level; /* ZVP_CAL_BRIGHT_*，或 ZVP_CAL_PRESET_BRIGHT_KEEP 表示保持当前亮度档位 */
     zvp_cal_params_t params;
 } zvp_cal_preset_info_t;
 

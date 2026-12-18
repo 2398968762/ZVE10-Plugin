@@ -198,19 +198,22 @@ static void refresh_active_state(zvp_wifi5g_ctx_t *ctx)
         return;
     }
 
-    if (write_nvram_region_and_menu(ctx,
-                                    ZVP_WIFI_NVRAM_CN_GO,
-                                    ZVP_WIFI_NVRAM_CN_STA,
-                                    0x01u) != 0) {
-        ctx->state = ZVP_PATCH_ERROR;
-        set_msg(ctx, ZVP_TR("写入 NVRAM 地区 Backup 失败", "Write NVRAM Backup failed", "Lỗi ghi bản sao NVRAM", "NVRAM 地域 Backup 書込失敗", "เขียน NVRAM Backup พลาด"));
-        return;
-    }
+    if (!ctx->backup_applied) {
+        if (write_nvram_region_and_menu(ctx,
+                                        ZVP_WIFI_NVRAM_CN_GO,
+                                        ZVP_WIFI_NVRAM_CN_STA,
+                                        0x01u) != 0) {
+            ctx->state = ZVP_PATCH_ERROR;
+            set_msg(ctx, ZVP_TR("写入 NVRAM 地区 Backup 失败", "Write NVRAM Backup failed", "Lỗi ghi bản sao NVRAM", "NVRAM 地域 Backup 書込失敗", "เขียน NVRAM Backup พลาด"));
+            return;
+        }
 
-    if (write_wifi_backup_pair(ctx, ZVP_WIFI_BAND_5G, ZVP_WIFI_CH_AUTO) != 0) {
-        ctx->state = ZVP_PATCH_ERROR;
-        set_msg(ctx, ZVP_TR("写入 Wi-Fi 频段 Backup 失败", "Write Wi-Fi band failed", "Lỗi ghi băng tần Wi-Fi", "Wi-Fi 帯域 Backup 書込失敗", "เขียนย่าน Wi-Fi พลาด"));
-        return;
+        if (write_wifi_backup_pair(ctx, ZVP_WIFI_BAND_5G, ZVP_WIFI_CH_AUTO) != 0) {
+            ctx->state = ZVP_PATCH_ERROR;
+            set_msg(ctx, ZVP_TR("写入 Wi-Fi 频段 Backup 失败", "Write Wi-Fi band failed", "Lỗi ghi băng tần Wi-Fi", "Wi-Fi 帯域 Backup 書込失敗", "เขียนย่าน Wi-Fi พลาด"));
+            return;
+        }
+        ctx->backup_applied = true;
     }
 
     if (rc_net == 1) {
@@ -231,6 +234,8 @@ int zvp_wifi5g_set_enabled(zvp_wifi5g_ctx_t *ctx, bool enable)
 
     if (!enable) {
         ctx->enabled = false;
+        ctx->backup_applied = false;
+        ctx->last_poll_ms = 0u;
         uint8_t restore_ch = (ctx->backup_initialized &&
                               ctx->orig_ap_ch_band[0] == ZVP_WIFI_BAND_24G &&
                               ctx->orig_ap_ch_band[1] != 0x00u)
@@ -251,6 +256,7 @@ int zvp_wifi5g_set_enabled(zvp_wifi5g_ctx_t *ctx, bool enable)
     }
 
     ctx->enabled = true;
+    ctx->last_poll_ms = 0u;
     refresh_active_state(ctx);
     return (ctx->state == ZVP_PATCH_ERROR) ? -1 : 0;
 }
