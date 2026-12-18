@@ -452,6 +452,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         src/ui/zvp_ui_widgets.c
         src/ui/zvp_ui_shell.c
         src/ui/page_zoom_lever.c
+        src/ui/overlay_status.c
         ${ZVP_UI_FEATURE_SOURCES}
         src/ui/page_settings.c
         src/zvp_fopen_hook.c
@@ -459,6 +460,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         ${ZVP_RAW14_PATCH_SOURCES}
         src/zvp_modules.c
         src/zvp_video_meta.c
+        src/zvp_temp.c
         src/zvp_entry.c
     )
 

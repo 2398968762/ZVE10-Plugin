@@ -324,6 +324,7 @@ void zvp_ui_build(zvp_ui_t *ui)
 #if ZVP_FEAT_PB_FOCUS
     zvp_ui_overlay_pb_focus_build(ui, ui->scr);
 #endif
+    zvp_ui_overlay_status_build(ui, ui->scr);
 
     ui->active_page = def_page;
     ui->built = true;
@@ -396,6 +397,9 @@ void zvp_ui_refresh(zvp_ui_t *ui)
             zvp_ui_overlay_lut_drawer_refresh(ui, rt);
         }
 #endif
+        if (rt->battery_external_power || rt->temp_display_enabled) {
+            zvp_ui_overlay_status_refresh(ui, rt);
+        }
 #if ZVP_FEAT_FOCUS_BRACKET
         if (zvp_fb_is_running(&rt->fb) && k_page_ops[ZVP_PAGE_TOOLS] &&
             k_page_ops[ZVP_PAGE_TOOLS]->refresh) {
@@ -565,6 +569,11 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_POSE_GUIDE
     show_pose = zvp_ui_pose_overlay_should_show(ui, rt);
 #endif
+    bool show_batt = (!show_menu && !show_drawer && rt->battery_external_power &&
+                      rt->battery_percent >= 0);
+    bool show_temp = (!show_menu && !show_drawer && rt->temp_display_enabled &&
+                      rt->temp_valid);
+    bool show_status = show_batt || show_temp;
 
 #if ZVP_FEAT_ASPECT
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,
@@ -575,7 +584,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 
     bool need_overlay = show_menu || show_drawer || show_mini || show_pal || show_pal_picker ||
                         show_aspect || show_toast || show_pb_focus || show_fb_hud || show_fbrk_hud ||
-                        show_dexp_hud || show_dexp_ghost || show_pose;
+                        show_dexp_hud || show_dexp_ghost || show_pose || show_status;
     /* 虚拟模式拨盘浮层：菜单关闭时单独显示（不需要构建整套菜单页） */
 #if ZVP_FEAT_ZOOM_LEVER
     bool show_dial = (!show_menu) && rt->input.mode_dial_visible;
@@ -592,7 +601,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
             if (rt->lvgl.initialized && !ui->built) {
                 if (show_menu || show_drawer || show_mini || show_pal ||
                     show_aspect || show_toast || show_fb_hud || show_fbrk_hud ||
-                    show_dexp_hud || show_dexp_ghost || show_pose) {
+                    show_dexp_hud || show_dexp_ghost || show_pose || show_status) {
                     zvp_ui_build(ui);
 #if ZVP_FEAT_PB_FOCUS
                 } else if (need_overlay) {
@@ -619,6 +628,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_PB_FOCUS
                 zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
 #endif
+                zvp_ui_overlay_status_sync(ui, show_status, rt);
                 for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
                     if (k_page_ops[i] && k_page_ops[i]->sync_overlay) {
                         k_page_ops[i]->sync_overlay(ui, rt);
@@ -631,6 +641,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_PB_FOCUS
                 zvp_ui_overlay_pb_focus_sync(ui, show_pb_focus, pb_x, pb_y, pb_w, pb_h);
 #endif
+                zvp_ui_overlay_status_sync(ui, show_status, rt);
 #if ZVP_FEAT_ZOOM_LEVER
                 sync_mode_dial_visual(ui, rt, show_dial, zvp_monotonic_ms());
 #endif
@@ -716,6 +727,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_PB_FOCUS
             zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
 #endif
+            zvp_ui_overlay_status_sync(ui, false, rt);
             for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
                 if (k_page_ops[i] && k_page_ops[i]->sync_overlay) {
                     k_page_ops[i]->sync_overlay(ui, rt);
@@ -725,6 +737,7 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_PB_FOCUS
             zvp_ui_overlay_pb_focus_sync(ui, false, 0, 0, 0, 0);
 #endif
+            zvp_ui_overlay_status_sync(ui, false, rt);
         }
 #if ZVP_FEAT_ZOOM_LEVER
         sync_mode_dial_visual(ui, rt, false, 0u);

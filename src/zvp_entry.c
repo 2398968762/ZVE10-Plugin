@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "zvp_runtime.h"
+#include "hal/zvp_hal.h"
 #include "zvp_module.h"
 #include "zvp_capture_probe.h"
 #if ZVP_FEAT_PB_FOCUS
@@ -152,7 +153,8 @@ static const zvp_boot_guard_ops_t s_bg_ops = {
 #define ZVP_PREFS_VERSION_V15 15u
 #define ZVP_PREFS_VERSION_V16 16u
 #define ZVP_PREFS_VERSION_V17 17u
-#define ZVP_PREFS_VERSION     17u
+#define ZVP_PREFS_VERSION_V18 18u
+#define ZVP_PREFS_VERSION     18u
 
 #ifndef ZVP_SOUND_NAME_LEN
 #define ZVP_SOUND_NAME_LEN 64u
@@ -637,11 +639,14 @@ typedef struct zvp_prefs_disk {
     uint8_t  raw14_silent_burst;
     uint8_t  raw14_silent_bracket;
     uint8_t  raw14_reserved[2];
+    /* --- v18 追加区：右上角状态浮窗开关（开启后常显机身/电池温度） --- */
+    uint8_t  temp_overlay_enabled; /* 0=关闭（缺省）, 1=开启 */
+    uint8_t  temp_reserved[3];     /* 对齐到 4 字节，保持后续追加空间 */
 } zvp_prefs_disk_t;
 
-/* v14=v13+8B, v15=v14+4B, v16=v15+8B, v17=v16+8B */
-_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 28u,
-               "v17 prefs must only append 8 bytes after the v16 layout");
+/* v14=v13+8B, v15=v14+4B, v16=v15+8B, v17=v16+8B, v18=v17+4B */
+_Static_assert(sizeof(zvp_prefs_disk_t) == sizeof(zvp_prefs_disk_v13_t) + 32u,
+               "v18 prefs must only append 4 bytes after the v17 layout");
 
 static size_t prefs_expected_size_for_version(uint32_t version)
 {
@@ -659,9 +664,10 @@ static size_t prefs_expected_size_for_version(uint32_t version)
         case ZVP_PREFS_VERSION_V11: return sizeof(zvp_prefs_disk_v11_t);
         case ZVP_PREFS_VERSION_V12: return sizeof(zvp_prefs_disk_v12_t);
         case ZVP_PREFS_VERSION_V13: return sizeof(zvp_prefs_disk_v13_t);
-        case ZVP_PREFS_VERSION_V14: return sizeof(zvp_prefs_disk_t) - 20u;
-        case ZVP_PREFS_VERSION_V15: return sizeof(zvp_prefs_disk_t) - 16u;
-        case ZVP_PREFS_VERSION_V16: return sizeof(zvp_prefs_disk_t) - 8u;
+        case ZVP_PREFS_VERSION_V14: return sizeof(zvp_prefs_disk_t) - 24u;
+        case ZVP_PREFS_VERSION_V15: return sizeof(zvp_prefs_disk_t) - 20u;
+        case ZVP_PREFS_VERSION_V16: return sizeof(zvp_prefs_disk_t) - 12u;
+        case ZVP_PREFS_VERSION_V17: return sizeof(zvp_prefs_disk_t) - 4u;
         case ZVP_PREFS_VERSION:     return sizeof(zvp_prefs_disk_t);
         default:                   return 0u;
     }
@@ -820,7 +826,7 @@ void zvp_runtime_save_prefs(void)
     cfg.raw14_silent_burst  = g_rt.raw14.silent_burst ? 1u : 0u;
     cfg.raw14_silent_bracket = g_rt.raw14.silent_bracket ? 1u : 0u;
     cfg.raw14_reserved[0] = g_rt.raw14.enabled ? 0u : 1u;
-    cfg.raw14_reserved[1] = 0u;
+    cfg.temp_overlay_enabled = g_rt.temp_display_enabled ? 1u : 0u;
 #endif
 
     int fd = open(ZVP_PREFS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -1503,6 +1509,9 @@ static void load_prefs_and_apply(void)
     }
     zvp_raw14_patch_sanitize(&g_rt.raw14);
 #endif
+    /* 状态浮窗温度开关（v18 起；旧配置无此域 → 默认关闭） */
+    g_rt.temp_display_enabled = (cfg.version >= ZVP_PREFS_VERSION_V18) &&
+                                (cfg.temp_overlay_enabled != 0u);
 #if ZVP_FEAT_SOUND
     if ((g_rt.shutter_sound_enabled || g_rt.mini_widget_enabled) && !g_rt.sound.prepared) {
         (void)zvp_sound_prepare_current(&g_rt.sound);
@@ -1828,6 +1837,9 @@ __attribute__((constructor))
 static void zvp_on_preload_init(void)
 {
     memset(&g_rt, 0, sizeof(g_rt));
+    g_rt.battery_percent = -1;
+    g_rt.temp_box_c10 = -1;
+    g_rt.temp_batt_c10 = -1;
 #if ZVP_FEAT_ZOOM_LEVER
     /* 拨盘事件队列须在任何输入线程推送之前完成槽位序号初始化 */
     zvp_mode_dial_queue_init(&g_rt.mode_dial_events);
@@ -2289,10 +2301,108 @@ static void drain_keylog(void)
     }
 }
 
+/* 外部供电电量浮窗：周期读取电源模型
+ *   - 外部 USB-C 供电判定：model 0x84 / info 1 / key 0x101（0=无,1=USB数据口,2=外部电源）
+ *   - 电池百分比：        model 7    / info 1 / key 0x10c
+ * 仅在值变化时才重刷浮窗。 */
+static void zvp_battery_poll_tick(uint64_t now)
+{
+    static uint64_t last_ms = 0u;
+    if (last_ms != 0u && (now - last_ms) < 1000u) {
+        return;
+    }
+    last_ms = now;
+
+    int usb_type = -1;
+    int pct = -1;
+    bool ok_u = zvp_hal_model_query_int(0x84, 1, 0x101ul, &usb_type);
+    bool ok_p = zvp_hal_model_query_int(7, 1, 0x10cul, &pct);
+
+    bool changed = false;
+    if (ok_u) {
+        int src = (usb_type >= 2) ? 2 : (usb_type >= 1 ? 1 : 0);
+        if (src != g_rt.battery_src) {
+            g_rt.battery_src = src;
+            changed = true;
+        }
+        bool ext = (usb_type >= 2);
+        if (ext != g_rt.battery_external_power) {
+            g_rt.battery_external_power = ext;
+            changed = true;
+        }
+    }
+    if (ok_p && pct >= 0 && pct <= 100) {
+        if (pct != g_rt.battery_percent) {
+            g_rt.battery_percent = pct;
+            changed = true;
+        }
+    }
+
+    /* 电量变化率：整数百分比每秒采样，直接算每秒差几乎恒为 0。
+     * 改为记录"涨/跌 1% 用了多少秒"，换算成 %/分钟(×10) 并做 EMA 平滑。 */
+    {
+        static int      s_last_pct = -1;
+        static uint64_t s_change_ms = 0u;
+        static int      s_rate_x10 = 0; /* %/分钟 ×10 */
+        if (ok_p && pct >= 0 && pct <= 100) {
+            if (s_last_pct < 0 || s_change_ms == 0u) {
+                s_last_pct = pct;
+                s_change_ms = now;
+            } else if (pct != s_last_pct) {
+                uint64_t dt = now - s_change_ms;
+                int dp = pct - s_last_pct;
+                if (dt > 0u && dt < 600000u) { /* >10min 视为异常(休眠/跳变)，忽略 */
+                    int rate_x10 = (int)(((int64_t)dp * 600000 + (int64_t)(dt / 2)) / (int64_t)dt);
+                    if (rate_x10 > 300) rate_x10 = 300;
+                    if (rate_x10 < -300) rate_x10 = -300;
+                    s_rate_x10 = (s_rate_x10 * 2 + rate_x10) / 3; /* EMA */
+                }
+                s_last_pct = pct;
+                s_change_ms = now;
+            } else if ((now - s_change_ms) > 90000u && s_rate_x10 != 0) {
+                /* 长时间无变化：电量已满/供电维持，速率缓慢归零 */
+                s_rate_x10 = (s_rate_x10 * 8) / 10;
+            }
+        }
+        /* 阈值基于 NP-FW50 + PD：快充约 1.4~2.2%/分钟，慢充更低 */
+        int st;
+        if (s_rate_x10 <= -3)      st = 1; /* 掉电 */
+        else if (s_rate_x10 < 3)   st = 2; /* 维持 */
+        else if (s_rate_x10 < 10)  st = 3; /* 慢充 */
+        else                       st = 4; /* 快充 */
+        if (g_rt.battery_src == 0) st = 0; /* 纯电池供电时不显示充电状态 */
+        if (st != g_rt.battery_charge_state) {
+            g_rt.battery_charge_state = st;
+            changed = true;
+        }
+    }
+    if (changed) {
+        zvp_logf("[bat_ovr] src=%d ext=%d pct=%d chg=%d", g_rt.battery_src,
+                 g_rt.battery_external_power ? 1 : 0, g_rt.battery_percent,
+                 g_rt.battery_charge_state);
+        zvp_ui_sync_overlay(&g_rt.ui);
+    }
+}
+
 static void runtime_on_animate_at(uint64_t now)
 {
     if (!g_rt.plugin_active) {
         return;
+    }
+    zvp_battery_poll_tick(now);
+    if (g_rt.guard_cleared) {
+        zvp_temp_monitor_launch();
+    }
+    /* 温度读数变化时（UI 线程内）触发一次浮窗同步 */
+    {
+        static int s_last_tbox = -9999, s_last_tbatt = -9999;
+        if (g_rt.temp_box_c10 != s_last_tbox || g_rt.temp_batt_c10 != s_last_tbatt) {
+            s_last_tbox = g_rt.temp_box_c10;
+            s_last_tbatt = g_rt.temp_batt_c10;
+            if (g_rt.temp_display_enabled) {
+                zvp_ui_sync_overlay(&g_rt.ui);
+            }
+        }
     }
 
     /* 0. 在 UI 主线程安全打印左缘触控/门禁诊断日志（限前 30 条左/右缘 DOWN 或 OPEN_LUT_DRAWER） */
@@ -2588,15 +2698,27 @@ static void runtime_on_animate_at(uint64_t now)
 #endif
     bool overlay_active = zvp_input_has_active_overlay(&g_rt.input) || safety_toast_active ||
                           pbf_active;
+    bool battery_overlay_active = !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
+                                  g_rt.battery_external_power && g_rt.battery_percent >= 0;
+    bool temp_overlay_active = !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
+                               g_rt.temp_display_enabled && g_rt.temp_valid;
+    bool status_overlay_active = battery_overlay_active || temp_overlay_active;
+    bool any_display_active = overlay_active || status_overlay_active;
 #if ZVP_FEAT_ASPECT
     bool aspect_active = zvp_aspect_should_display(&g_rt.aspect, g_rt.input.menu_visible);
 #else
     bool aspect_active = false;
 #endif
-    if ((overlay_active || aspect_active) && g_rt.lvgl.initialized) {
+    /* 右上角合并状态浮窗按需渲染：仅文本/颜色/位置/显隐变化时置位，由 overlay_status.c 维护 */
+    bool status_redraw_pending = zvp_ui_overlay_status_redraw_pending();
+    if ((any_display_active || aspect_active || status_redraw_pending) && g_rt.lvgl.initialized) {
         static uint64_t s_last_static_lvgl_ms = 0u;
-        bool run_lvgl = overlay_active || aspect_need_sync || flip_pending || drained_touch || had_key_nav ||
-                        (s_last_static_lvgl_ms == 0u || (now - s_last_static_lvgl_ms) >= 100u);
+        /* 仅状态浮窗显示时不做周期渲染：数值/状态不变就不跑 LVGL，避免 10Hz 空转 */
+        bool status_only = status_overlay_active && !overlay_active && !aspect_active;
+        bool run_lvgl = overlay_active || status_redraw_pending ||
+                        aspect_need_sync || flip_pending || drained_touch || had_key_nav ||
+                        (!status_only && (s_last_static_lvgl_ms == 0u ||
+                                          (now - s_last_static_lvgl_ms) >= 100u));
         if (run_lvgl) {
             if (!overlay_active) {
                 s_last_static_lvgl_ms = now;
@@ -2606,9 +2728,12 @@ static void runtime_on_animate_at(uint64_t now)
             uint64_t lv_t0 = pal_drag ? zvp_monotonic_ms() : 0u;
 #endif
             zvp_lvgl_port_render(&g_rt.lvgl);
-            if ((drained_touch || had_key_nav) && g_rt.lvgl.disp) {
-                /* 触摸/按键改变界面后当帧立即同步提交，不等待定时器对齐 */
+            if ((drained_touch || had_key_nav || status_redraw_pending) && g_rt.lvgl.disp) {
+                /* 触摸/按键/状态浮窗变化后当帧立即同步提交，不等待刷新定时器对齐 */
                 lv_refr_now(g_rt.lvgl.disp);
+            }
+            if (status_redraw_pending) {
+                zvp_ui_overlay_status_redraw_clear();
             }
 #if ZVP_FEAT_PALETTE
             if (pal_drag) {
