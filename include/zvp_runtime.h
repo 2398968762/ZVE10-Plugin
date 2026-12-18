@@ -329,12 +329,16 @@ typedef struct zvp_ui {
 
 void zvp_ui_build(zvp_ui_t *ui);
 void zvp_ui_refresh(zvp_ui_t *ui);
+void zvp_temp_monitor_launch(void);
 void zvp_ui_switch_page(zvp_ui_t *ui, zvp_ui_page_t page);
 void zvp_ui_set_visible(zvp_ui_t *ui, bool visible);
 #if ZVP_FEAT_PALETTE
 void zvp_ui_toggle_palette(zvp_ui_t *ui, const char *src);
 #endif
 void zvp_ui_sync_overlay(zvp_ui_t *ui);
+/* 右上角合并状态浮窗按需渲染：仅显示文本/颜色/位置/显隐变化时置位，渲染完成后清除 */
+bool zvp_ui_overlay_status_redraw_pending(void);
+void zvp_ui_overlay_status_redraw_clear(void);
 #if ZVP_FEAT_ZOOM_LEVER
 /* 每帧推进虚拟模式拨盘旋转动画（仅在拨盘可见且状态变化时调用） */
 void zvp_ui_sync_mode_dial(zvp_ui_t *ui, uint64_t now_ms);
@@ -500,6 +504,16 @@ typedef struct zvp_runtime {
 #endif
     bool shutter_sound_enabled;
     bool mini_widget_enabled;
+    /* 外部 USB-C 供电时原厂隐藏电池图标：插件在右上角状态浮窗补显电量%与充电状态 */
+    bool battery_external_power;
+    int  battery_src;        /* 0=电池供电, 1=USB数据口, 2=外部电源(PD) */
+    int  battery_percent;    /* 0..100，-1 表示未读到 */
+    int  battery_charge_state; /* 0=未知,1=掉电,2=稳定,3=慢充,4=快充（按电量变化率推断，非精确瓦数） */
+    /* 状态浮窗温度段：由 zvp_temp.c 后台线程从内核 upm 读取换算（摄氏×10） */
+    bool temp_display_enabled; /* 系统页开关，持久化于 prefs v18 temp_overlay_enabled */
+    bool temp_valid;
+    int  temp_box_c10;   /* 机身温度 °C×10，-1 无效 */
+    int  temp_batt_c10;  /* 电池温度 °C×10，-1 无效 */
     bool native_menu_touch_enabled;
     bool pb_focus_enabled;   /* 回放对焦框总开关（默认开启，随 prefs 持久化） */
 #if ZVP_ENABLE_RAW14_PATCH
