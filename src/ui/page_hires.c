@@ -547,6 +547,13 @@ static void raw14_set_enabled(zvp_runtime_t *rt, bool enable, const char *src)
 static void raw14_apply(zvp_runtime_t *rt, uint8_t row, uint8_t bit, const char *src)
 {
     if (!rt || row >= 6u) return;
+    /* 静音快门 SGC idx3/idx10 硬件固定 12-bit，严禁切至 14-bit (Issue #116) */
+    if (row >= 3u && bit != 0u) {
+        zvp_logf("[raw14] %s row=%u 14-bit blocked (silent shutter fixed 12-bit)",
+                 src ? src : "ui", (unsigned)row);
+        zvp_ui_refresh(&rt->ui);
+        return;
+    }
     uint8_t *slot = raw14_slot(&rt->raw14, row);
     if (!slot) return;
     rt->raw14.enabled = 1u;
@@ -554,9 +561,12 @@ static void raw14_apply(zvp_runtime_t *rt, uint8_t row, uint8_t bit, const char 
     /* 相机侧连拍与包围共用同一 img_mode 路径，两项保持同步以免产生歧义 */
     if (row == 1u || row == 2u) {
         rt->raw14.mech_burst = rt->raw14.mech_bracket = *slot;
-    } else if (row == 4u || row == 5u) {
-        rt->raw14.silent_burst = rt->raw14.silent_bracket = *slot;
+    } else if (row >= 3u) {
+        rt->raw14.silent_single = 0u;
+        rt->raw14.silent_burst = 0u;
+        rt->raw14.silent_bracket = 0u;
     }
+    zvp_raw14_patch_sanitize(&rt->raw14);
     (void)zvp_raw14_patch_apply(&rt->raw14);
     zvp_runtime_save_prefs();
     zvp_logf("[raw14] %s row=%u -> %u-bit applied=%d",
@@ -1410,7 +1420,8 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
             for (uint8_t c = 0u; c < 2u; ++c) {
                 lv_obj_t *btn = s_img.raw_btns[r][c];
                 lv_obj_t *lbl = s_img.raw_lbls[r][c];
-                if (!raw_on) {
+                bool silent_14_blocked = (r >= 3u && c == 1u);
+                if (!raw_on || silent_14_blocked) {
                     lv_obj_set_style_bg_color(btn, ZVP_COLOR_M1_CANVAS, 0);
                     lv_obj_set_style_border_color(btn, ZVP_COLOR_M1_DIVIDER, 0);
                     lv_obj_set_style_text_color(lbl, ZVP_COLOR_TEXT_DIS, 0);
@@ -1422,11 +1433,11 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         }
         zvp_ui_set_label_if_changed(s_img.lbl_raw_status,
                                     raw_on
-                                        ? ZVP_TR("连拍与包围共用硬件路径，保持同步 · 重启相机恢复原厂",
-                                                 "Burst & bracket share one hardware path and stay in sync · Reboot restores stock",
-                                                 "Liên tấm và bracket dùng chung đường dẫn phần cứng · Khởi động lại về gốc",
-                                                 "連写とブラケットは共通経路のため同期 · 再起動で純正に戻ります",
-                                                 "ถ่ายต่อเนื่องและบราเก็ตใช้พาธเดียวกัน · รีสตาร์ทเพื่อกลับค่าเดิม")
+                                        ? ZVP_TR("连拍与包围共用硬件路径 · 静音快门固定 12bit · 重启恢复原厂",
+                                                 "Burst & bracket share one path · Silent fixed 12bit · Reboot restores stock",
+                                                 "Liên tấm và bracket dùng chung · Chụp tĩnh cố định 12bit · Khởi động lại về gốc",
+                                                 "連写/ブラケットは共通経路 · 静音は12bit固定 · 再起動で純正に戻ります",
+                                                 "ถ่ายต่อเนื่องและบราเก็ตใช้พาธร่วม · ชัตเตอร์เงียบล็อก 12bit · รีสตาร์ทกลับค่าเดิม")
                                         : ZVP_TR("已关闭 · 已恢复原厂 RAW 位深 (机械单拍 14bit / 其余 12bit)",
                                                  "OFF · Restored stock RAW bit depth (Mech Single 14bit / others 12bit)",
                                                  "Đã tắt · Khôi phục độ sâu RAW gốc (Cơ 1 tấm 14bit / còn lại 12bit)",

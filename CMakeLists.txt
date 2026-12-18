@@ -580,6 +580,7 @@ if(ZVP_BUILD_HOST_TESTS)
     add_executable(test_zvp_logic
         tests/test_zvp_logic.c
         ${ZVP_LOGIC_SOURCES}
+        ${ZVP_RAW14_PATCH_SOURCES}
     )
     target_include_directories(test_zvp_logic PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -587,7 +588,12 @@ if(ZVP_BUILD_HOST_TESTS)
         ${ZVP_TJPGD_GEN_DIR}
         ${ZVP_LODEPNG_GEN_DIR}
     )
-    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS})
+    if(ZVP_EFF_RAW14_PATCH)
+        set(ZVP_HOST_RAW14_DEF "ZVP_ENABLE_RAW14_PATCH=1")
+    else()
+        set(ZVP_HOST_RAW14_DEF "ZVP_ENABLE_RAW14_PATCH=0")
+    endif()
+    target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS} ${ZVP_HOST_RAW14_DEF})
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)

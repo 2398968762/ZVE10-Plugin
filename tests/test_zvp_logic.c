@@ -41,6 +41,9 @@
 #if ZVP_FEAT_FILTER_LOG
 #include "zvp_filter_log.h"
 #endif
+#if ZVP_ENABLE_RAW14_PATCH
+#include "zvp_raw14_patch.h"
+#endif
 
 #include <assert.h>
 #include <errno.h>
@@ -10530,6 +10533,191 @@ static void test_movie_snapshot_persist_and_guard(void)
 }
 #endif /* ZVP_FEAT_HIRES */
 
+#if ZVP_ENABLE_RAW14_PATCH
+typedef struct raw14_mock_region {
+    uint32_t pa;
+    uint32_t len;
+    uint8_t  data[0x460];
+} raw14_mock_region_t;
+
+static raw14_mock_region_t s_raw14_mock[16];
+static uint32_t s_raw14_mock_cnt = 0u;
+static uint32_t s_raw14_mock_writes = 0u;
+
+static void raw14_mock_put_le32(uint8_t *dst, uint32_t v)
+{
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+    dst[2] = (uint8_t)((v >> 16) & 0xFFu);
+    dst[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static raw14_mock_region_t *raw14_mock_add(uint32_t pa, uint32_t len)
+{
+    assert(s_raw14_mock_cnt < 16u);
+    assert(len <= sizeof(s_raw14_mock[0].data));
+    raw14_mock_region_t *r = &s_raw14_mock[s_raw14_mock_cnt++];
+    memset(r, 0, sizeof(*r));
+    r->pa = pa;
+    r->len = len;
+    return r;
+}
+
+static int raw14_mock_rd(uint32_t pa, void *out_buf, size_t len)
+{
+    for (uint32_t i = 0u; i < s_raw14_mock_cnt; ++i) {
+        raw14_mock_region_t *r = &s_raw14_mock[i];
+        if (pa >= r->pa && (pa - r->pa) + len <= r->len) {
+            memcpy(out_buf, r->data + (pa - r->pa), len);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int raw14_mock_wr(uint32_t pa, const void *buf, size_t len)
+{
+    for (uint32_t i = 0u; i < s_raw14_mock_cnt; ++i) {
+        raw14_mock_region_t *r = &s_raw14_mock[i];
+        if (pa >= r->pa && (pa - r->pa) + len <= r->len) {
+            memcpy(r->data + (pa - r->pa), buf, len);
+            s_raw14_mock_writes++;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static void raw14_mock_init_stock(void)
+{
+    s_raw14_mock_cnt = 0u;
+    s_raw14_mock_writes = 0u;
+
+    /* ORIL v4 header at PA 0x035C6000 */
+    raw14_mock_region_t *hdr = raw14_mock_add(0x035C6000u, 0xC0u);
+    raw14_mock_put_le32(hdr->data + 0x00u, 0xEA00000Au);
+    raw14_mock_put_le32(hdr->data + 0x04u, 0x4C49524Fu);
+    raw14_mock_put_le32(hdr->data + 0x08u, 0x00000004u);
+    raw14_mock_put_le32(hdr->data + 0xB8u, 0x64560700u);
+    raw14_mock_put_le32(hdr->data + 0xBCu, 0x000D7A20u);
+
+    /* Object at VA 0x6426B384 (PA 0x0426B384) -> acc at VA 0x64300000 -> entries at VA 0x64310000 */
+    raw14_mock_region_t *obj = raw14_mock_add(0x0426B384u, 0x440u);
+    raw14_mock_put_le32(obj->data + 0x000u, 0x64588E88u);
+    raw14_mock_put_le32(obj->data + 0x284u, 0x64300000u);
+
+    raw14_mock_region_t *acc = raw14_mock_add(0x04300000u, 0x18u);
+    raw14_mock_put_le32(acc->data + 0x04u, 23u);
+    raw14_mock_put_le32(acc->data + 0x10u, 0x64310000u);
+
+    raw14_mock_region_t *sgc = raw14_mock_add(0x04310000u + 2u * 0x30u, 0x30u);
+    sgc->data[0x1Bu] = 0x0Cu;
+
+    /* src_idx2 at VA 0x63E779A8 (PA 0x03E779A8) */
+    raw14_mock_region_t *src = raw14_mock_add(0x03E779A8u, 0x20u);
+    src->data[0x15u] = 0x0Cu;
+
+    /* Code region covering 0x6390B26C..0x6390B400 (PA 0x0390B26C) */
+    raw14_mock_region_t *code = raw14_mock_add(0x0390B26Cu, 0x1A0u);
+    static const uint8_t k_silent_stock[36] = {
+        0x01, 0x9B, 0xC4, 0xF8, 0x04, 0x35, 0x09, 0x4B, 0xEB, 0x58, 0x93, 0xF8,
+        0x86, 0x30, 0x0B, 0xB1, 0xC4, 0xF8, 0x04, 0x35, 0xD4, 0xF8, 0x04, 0x05,
+        0xC4, 0xF7, 0x14, 0xFB, 0xC4, 0xF8, 0x88, 0x07, 0x3E, 0xBD, 0x00, 0xBF
+    };
+    static const uint8_t k_348_stock[4] = { 0xC4, 0xF8, 0xD0, 0x39 };
+    static const uint8_t k_366_stock[8] = { 0x68, 0x23, 0x02, 0xE0, 0x01, 0x23, 0x00, 0xE0 };
+    static const uint8_t k_3a6_stock[8] = { 0x01, 0x23, 0xC4, 0xF8, 0xD0, 0x39, 0x70, 0xBD };
+    static const uint8_t k_3c6_stock[2] = { 0x36, 0xD1 };
+    static const uint8_t k_3d0_stock[24] = {
+        0x9D, 0x42, 0x30, 0xD0, 0x9F, 0xF6, 0x20, 0xFC,
+        0x29, 0x46, 0x1F, 0xF0, 0x21, 0xF1, 0x00, 0x28,
+        0x29, 0xD0, 0x28, 0x46, 0xC4, 0xF8, 0x04, 0x55
+    };
+    memcpy(code->data + (0x6390B26Cu - 0x6390B26Cu), k_silent_stock, sizeof(k_silent_stock));
+    memcpy(code->data + (0x6390B348u - 0x6390B26Cu), k_348_stock, sizeof(k_348_stock));
+    memcpy(code->data + (0x6390B366u - 0x6390B26Cu), k_366_stock, sizeof(k_366_stock));
+    memcpy(code->data + (0x6390B3A6u - 0x6390B26Cu), k_3a6_stock, sizeof(k_3a6_stock));
+    memcpy(code->data + (0x6390B3C6u - 0x6390B26Cu), k_3c6_stock, sizeof(k_3c6_stock));
+    memcpy(code->data + (0x6390B3D0u - 0x6390B26Cu), k_3d0_stock, sizeof(k_3d0_stock));
+
+    zvp_raw14_patch_set_test_ops(raw14_mock_rd, raw14_mock_wr);
+}
+
+static void test_raw14_patch_guards_and_legacy_restore(void)
+{
+    /* 1. 默认值必须关闭且静音固定 12-bit (Issue #116) */
+    zvp_raw14_config_t cfg;
+    zvp_raw14_patch_defaults(&cfg);
+    assert(cfg.enabled == 0u);
+    assert(cfg.mech_single == 1u && cfg.mech_burst == 1u && cfg.mech_bracket == 1u);
+    assert(cfg.silent_single == 0u && cfg.silent_burst == 0u && cfg.silent_bracket == 0u);
+
+    /* 2. sanitize 强制拦截静音 14-bit */
+    cfg.enabled = 3u;
+    cfg.silent_single = 1u;
+    cfg.silent_burst = 1u;
+    cfg.silent_bracket = 1u;
+    zvp_raw14_patch_sanitize(&cfg);
+    assert(cfg.enabled == 1u);
+    assert(cfg.silent_single == 0u && cfg.silent_burst == 0u && cfg.silent_bracket == 0u);
+
+    /* 3. 开启补丁：仅修改机械 idx2/路径 A/路径 B(r5==0x68 守卫)，严禁改动 0x6390b3c6 与静音位点 */
+    raw14_mock_init_stock();
+    assert(zvp_raw14_patch_apply(&cfg));
+    assert(zvp_raw14_patch_is_applied());
+
+    uint8_t b3c6[2] = { 0 };
+    assert(raw14_mock_rd(0x0390B3C6u, b3c6, 2u) == 0);
+    assert(b3c6[0] == 0x36u && b3c6[1] == 0xD1u); /* 绝不能被改成 0xEE 0xE7 */
+
+    uint8_t b3d0[24] = { 0 };
+    assert(raw14_mock_rd(0x0390B3D0u, b3d0, 24u) == 0);
+    assert(b3d0[18] == 0x68u && b3d0[19] == 0x2Du); /* cmp r5, #0x68 */
+    assert(b3d0[20] == 0xDFu && b3d0[21] == 0xD0u); /* beq.n 0x6390b3a6 */
+
+    uint8_t silent_cur[36] = { 0 };
+    assert(raw14_mock_rd(0x0390B26Cu, silent_cur, 36u) == 0);
+    assert(silent_cur[6] == 0x09u && silent_cur[7] == 0x4Bu); /* 静音位点保持原厂 */
+
+    uint8_t enob = 0u;
+    assert(raw14_mock_rd(0x03E779A8u + 0x15u, &enob, 1u) == 0 && enob == 0x0Eu);
+
+    /* 4. 恢复原厂字节 */
+    assert(zvp_raw14_patch_restore());
+    assert(!zvp_raw14_patch_is_applied());
+    assert(raw14_mock_rd(0x03E779A8u + 0x15u, &enob, 1u) == 0 && enob == 0x0Cu);
+    assert(raw14_mock_rd(0x0390B3D0u, b3d0, 24u) == 0);
+    assert(b3d0[0] == 0x9Du && b3d0[1] == 0x42u);
+
+    /* 5. 兼容旧版 v1.0.7 已污染的 RAM（0x6390b3c6=EE E7, 0x6390b3e2=C4 F8 04 55 DE E7, 静音钩子）并自动修复 */
+    static const uint8_t k_old_3c6[2] = { 0xEE, 0xE7 };
+    static const uint8_t k_old_3e2[6] = { 0xC4, 0xF8, 0x04, 0x55, 0xDE, 0xE7 };
+    static const uint8_t k_old_silent[36] = {
+        0x01, 0x9B, 0xC4, 0xF8, 0x04, 0x35, 0x44, 0x2B, 0x01, 0xD0, 0x4E, 0x2B,
+        0x02, 0xD1, 0x01, 0x23, 0xC4, 0xF8, 0xD0, 0x39, 0xD4, 0xF8, 0x04, 0x05,
+        0xC4, 0xF7, 0x14, 0xFB, 0xC4, 0xF8, 0x88, 0x07, 0x3E, 0xBD, 0x00, 0xBF
+    };
+    assert(raw14_mock_wr(0x0390B3C6u, k_old_3c6, 2u) == 0);
+    assert(raw14_mock_wr(0x0390B3E2u, k_old_3e2, 6u) == 0);
+    assert(raw14_mock_wr(0x0390B26Cu, k_old_silent, 36u) == 0);
+
+    assert(zvp_raw14_patch_apply(&cfg));
+    assert(raw14_mock_rd(0x0390B3C6u, b3c6, 2u) == 0 && b3c6[0] == 0x36u && b3c6[1] == 0xD1u);
+    assert(raw14_mock_rd(0x0390B26Cu, silent_cur, 36u) == 0 && silent_cur[6] == 0x09u && silent_cur[7] == 0x4Bu);
+
+    /* 6. preflight 拦截未知字节，写前中止零写入 */
+    raw14_mock_init_stock();
+    const uint8_t bad[2] = { 0xAA, 0xBB };
+    assert(raw14_mock_wr(0x0390B3C6u, bad, 2u) == 0);
+    s_raw14_mock_writes = 0u;
+    assert(!zvp_raw14_patch_apply(&cfg));
+    assert(s_raw14_mock_writes == 0u);
+
+    zvp_raw14_patch_set_test_ops(NULL, NULL);
+    printf("  [OK] test_raw14_patch_guards_and_legacy_restore\n");
+}
+#endif /* ZVP_ENABLE_RAW14_PATCH */
+
 int main(void)
 {
     test_gate_logic();
@@ -10542,6 +10730,9 @@ int main(void)
     test_skip_sq_mode_remap();
 #if ZVP_FEAT_HIRES
     test_movie_snapshot_persist_and_guard();
+#endif
+#if ZVP_ENABLE_RAW14_PATCH
+    test_raw14_patch_guards_and_legacy_restore();
 #endif
     test_mini_widget_touch_isolation();
 #if ZVP_FEAT_SOUND

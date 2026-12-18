@@ -631,7 +631,10 @@ typedef struct zvp_prefs_disk {
     uint8_t  pose_outline;
     uint8_t  pose_sel_idx;
     uint8_t  pose_reserved[2];
-    /* --- v17 追加区：RAW 位深六路开关（0=12bit / 1=14bit；reserved[0]: 0=启用, 1=关闭） --- */
+    /* --- v17 追加区：RAW 位深六路开关（0=12bit / 1=14bit） ---
+     * Issue #116: raw14_reserved[1] == ZVP_RAW14_PREFS_OPTIN_MAGIC (0x5A) 时
+     * 采信 raw14_reserved[0] (1=启用, 0=关闭)；旧版 v1.0.7 文件 (reserved[1]==0)
+     * 升级后自动回落为默认关闭（纯原厂），防止残留触发偏色。 */
     uint8_t  raw14_mech_single;
     uint8_t  raw14_mech_burst;
     uint8_t  raw14_mech_bracket;
@@ -819,15 +822,16 @@ void zvp_runtime_save_prefs(void)
     cfg.pose_reserved[1] = 0u;
 #endif
 #if ZVP_ENABLE_RAW14_PATCH
-    cfg.raw14_mech_single   = g_rt.raw14.mech_single ? 1u : 0u;
-    cfg.raw14_mech_burst    = g_rt.raw14.mech_burst ? 1u : 0u;
-    cfg.raw14_mech_bracket  = g_rt.raw14.mech_bracket ? 1u : 0u;
-    cfg.raw14_silent_single = g_rt.raw14.silent_single ? 1u : 0u;
-    cfg.raw14_silent_burst  = g_rt.raw14.silent_burst ? 1u : 0u;
-    cfg.raw14_silent_bracket = g_rt.raw14.silent_bracket ? 1u : 0u;
-    cfg.raw14_reserved[0] = g_rt.raw14.enabled ? 0u : 1u;
-    cfg.temp_overlay_enabled = g_rt.temp_display_enabled ? 1u : 0u;
+    cfg.raw14_mech_single    = g_rt.raw14.mech_single ? 1u : 0u;
+    cfg.raw14_mech_burst     = g_rt.raw14.mech_burst ? 1u : 0u;
+    cfg.raw14_mech_bracket   = g_rt.raw14.mech_bracket ? 1u : 0u;
+    cfg.raw14_silent_single  = 0u;
+    cfg.raw14_silent_burst   = 0u;
+    cfg.raw14_silent_bracket = 0u;
+    cfg.raw14_reserved[0]    = g_rt.raw14.enabled ? 1u : 0u;
+    cfg.raw14_reserved[1]    = ZVP_RAW14_PREFS_OPTIN_MAGIC;
 #endif
+    cfg.temp_overlay_enabled = g_rt.temp_display_enabled ? 1u : 0u;
 
     int fd = open(ZVP_PREFS_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) {
@@ -1514,9 +1518,11 @@ static void load_prefs_and_apply(void)
     }
 #endif
 #if ZVP_ENABLE_RAW14_PATCH
-    /* RAW 位深：v17 之前无该配置，沿用发布版的全 14-bit 默认值 */
-    if (cfg.version >= ZVP_PREFS_VERSION_V17) {
-        g_rt.raw14.enabled        = (cfg.raw14_reserved[0] == 0u) ? 1u : 0u;
+    /* RAW 位深（Issue #116）：默认关闭；仅采信带 0x5A 显式 opt-in 魔数的新版配置，
+     * 从 v1.0.7 升级的旧配置文件（raw14_reserved[1]==0）自动回落为关闭（纯原厂）。 */
+    if (cfg.version >= ZVP_PREFS_VERSION_V17 &&
+        cfg.raw14_reserved[1] == ZVP_RAW14_PREFS_OPTIN_MAGIC) {
+        g_rt.raw14.enabled        = (cfg.raw14_reserved[0] != 0u) ? 1u : 0u;
         g_rt.raw14.mech_single    = cfg.raw14_mech_single;
         g_rt.raw14.mech_burst     = cfg.raw14_mech_burst;
         g_rt.raw14.mech_bracket   = cfg.raw14_mech_bracket;
@@ -1828,7 +1834,7 @@ static void ensure_boot_evaluated_ui_thread(uint64_t now)
     g_rt.pb_focus_enabled = true;
 #endif
 #if ZVP_ENABLE_RAW14_PATCH
-    /* RAW 位深默认全 14-bit（与 Issue #113 发布版一致），旧版配置不覆盖 */
+    /* RAW 位深默认关闭（纯原厂零写入），用户可在影像页按需手动开启 */
     zvp_raw14_patch_defaults(&g_rt.raw14);
 #endif
     load_prefs_and_apply();

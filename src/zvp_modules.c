@@ -995,16 +995,7 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
 #if ZVP_ENABLE_RAW14_PATCH
 static int mod_raw14_patch_reset_factory(zvp_runtime_t *rt)
 {
-    zvp_raw14_config_t factory = {
-        .enabled        = 0u,
-        .mech_single    = 1u,
-        .mech_burst     = 0u,
-        .mech_bracket   = 0u,
-        .silent_single  = 0u,
-        .silent_burst   = 0u,
-        .silent_bracket = 0u,
-    };
-    rt->raw14 = factory;
+    zvp_raw14_patch_defaults(&rt->raw14);
     (void)zvp_raw14_patch_restore();
     return 0;
 }
