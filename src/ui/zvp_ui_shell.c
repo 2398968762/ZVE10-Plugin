@@ -397,7 +397,7 @@ void zvp_ui_refresh(zvp_ui_t *ui)
             zvp_ui_overlay_lut_drawer_refresh(ui, rt);
         }
 #endif
-        if (rt->battery_external_power || rt->temp_display_enabled) {
+        if (rt->temp_display_enabled) {
             zvp_ui_overlay_status_refresh(ui, rt);
         }
 #if ZVP_FEAT_FOCUS_BRACKET
@@ -569,11 +569,9 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #if ZVP_FEAT_POSE_GUIDE
     show_pose = zvp_ui_pose_overlay_should_show(ui, rt);
 #endif
-    bool show_batt = (!show_menu && !show_drawer && rt->battery_external_power &&
-                      rt->battery_percent >= 0);
     bool show_temp = (!show_menu && !show_drawer && rt->temp_display_enabled &&
                       rt->temp_valid);
-    bool show_status = show_batt || show_temp;
+    bool show_status = show_temp;
 
 #if ZVP_FEAT_ASPECT
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,
