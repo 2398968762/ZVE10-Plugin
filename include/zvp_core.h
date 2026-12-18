@@ -475,7 +475,15 @@ void zvp_input_set_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_pose_edge_swipe_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_fn_long_enabled(zvp_input_state_t *st, bool enable);
 void zvp_input_set_skip_sq_enabled(zvp_input_state_t *st, bool enable);
-/* 机顶模式键跳过 S&Q 映射：cur_mode(0=拍照/1=录像/2=S&Q) 在录像态开启跳过时直切拍照(2)并修正 0x01071d27 为 0 */
+/* 机顶模式键跳过 S&Q（Issue #115 两阶段安全实现）：
+ * 阶段 1：录像态 (cur_mode == 1) 按模式键时按原厂流程进入 S&Q 准备态并记录 armed；
+ * 阶段 2：openNextShootingView 打开视图前，若 armed 仍在窗口内则改写类别为 0（拍照）、
+ *         调用 changeShootingMode(self, 2) 并直接打开拍照视图，使 S&Q 视图不实际出现。
+ * 以下纯函数用于宿主单测覆盖判定逻辑。 */
+bool zvp_input_skip_sq_should_arm(bool skip_sq_enabled, uint8_t cur_mode);
+bool zvp_input_skip_sq_pending_valid(bool skip_sq_enabled, bool armed,
+                                     uint64_t armed_ms, uint64_t now_ms,
+                                     uint32_t window_ms);
 uint8_t zvp_input_remap_shooting_mode(bool skip_sq_enabled,
                                       uint8_t cur_mode,
                                       uint8_t *out_category_fixup,

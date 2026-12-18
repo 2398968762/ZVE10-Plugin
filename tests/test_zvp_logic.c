@@ -10411,7 +10411,7 @@ static void test_skip_sq_mode_remap(void)
     assert(zvp_input_remap_shooting_mode(false, 2u, &fix_cat, &need_fixup) == 2u);
     assert(!need_fixup);
 
-    /* 2. 开启状态：拍照(0)->0(进录像)，录像(1)->2(直切拍照并修正0x01071d27=0)，S&Q(2)->2(安全退出回拍照) */
+    /* 2. Issue #115：开启状态同样透传原厂模式（1 -> 2 改写与 Backup 预写已停用） */
     zvp_input_set_skip_sq_enabled(&st, true);
     assert(st.skip_sq_enabled);
 
@@ -10419,20 +10419,116 @@ static void test_skip_sq_mode_remap(void)
     assert(!need_fixup);
 
     fix_cat = 0xFFu;
-    need_fixup = false;
-    assert(zvp_input_remap_shooting_mode(st.skip_sq_enabled, 1u, &fix_cat, &need_fixup) == 2u);
-    assert(need_fixup && fix_cat == 0u);
+    need_fixup = true;
+    assert(zvp_input_remap_shooting_mode(st.skip_sq_enabled, 1u, &fix_cat, &need_fixup) == 1u);
+    assert(!need_fixup);
 
     assert(zvp_input_remap_shooting_mode(st.skip_sq_enabled, 2u, &fix_cat, &need_fixup) == 2u);
     assert(!need_fixup);
 
     /* 空指针安全 */
-    assert(zvp_input_remap_shooting_mode(true, 1u, NULL, NULL) == 2u);
+    assert(zvp_input_remap_shooting_mode(true, 1u, NULL, NULL) == 1u);
+
+    /* 3. Issue #115 两阶段跳过 S&Q 判定 */
+    assert(zvp_input_skip_sq_should_arm(true, 1u));
+    assert(!zvp_input_skip_sq_should_arm(true, 0u));
+    assert(!zvp_input_skip_sq_should_arm(true, 2u));
+    assert(!zvp_input_skip_sq_should_arm(false, 1u));
+
+    assert(zvp_input_skip_sq_pending_valid(true, true, 1000u, 1000u, 1500u));
+    assert(zvp_input_skip_sq_pending_valid(true, true, 1000u, 2499u, 1500u));
+    assert(!zvp_input_skip_sq_pending_valid(true, true, 1000u, 2501u, 1500u));
+    assert(!zvp_input_skip_sq_pending_valid(true, true, 1000u, 999u, 1500u));
+    assert(!zvp_input_skip_sq_pending_valid(true, false, 1000u, 1200u, 1500u));
+    assert(!zvp_input_skip_sq_pending_valid(false, true, 1000u, 1200u, 1500u));
 
     zvp_input_set_skip_sq_enabled(&st, false);
     assert(!st.skip_sq_enabled);
     printf("  [OK] test_skip_sq_mode_remap\n");
 }
+
+#if ZVP_FEAT_HIRES
+static void test_movie_snapshot_persist_and_guard(void)
+{
+    /* CRC32 标准测试向量 "123456789" -> 0xCBF43926 */
+    assert(zvp_movie_snap_crc32("123456789", 9u) == 0xCBF43926u);
+
+    /* tv_sys 读取校验：仅读取成功且取值 0/1 才可信 */
+    assert(!zvp_movie_sync_tv_sys_valid(-EIO, 0u));
+    assert(!zvp_movie_sync_tv_sys_valid(-ENOSYS, 1u));
+    assert(!zvp_movie_sync_tv_sys_valid(0, 2u));
+    assert(!zvp_movie_sync_tv_sys_valid(0, 0xFFu));
+    assert(zvp_movie_sync_tv_sys_valid(0, 0u));
+    assert(zvp_movie_sync_tv_sys_valid(0, 1u));
+
+    /* 制式保护：仅 NTSC 允许写入 4K30P/HD24P/HD30P 表；PAL 一律拒绝；STOCK/越界拒绝 */
+    assert(zvp_movie_sync_spec_allowed(true, ZVP_MOVIE_SPEC_4K_30P));
+    assert(zvp_movie_sync_spec_allowed(true, ZVP_MOVIE_SPEC_HD_24P));
+    assert(zvp_movie_sync_spec_allowed(true, ZVP_MOVIE_SPEC_HD_30P));
+    assert(!zvp_movie_sync_spec_allowed(true, ZVP_MOVIE_SPEC_STOCK));
+    assert(!zvp_movie_sync_spec_allowed(true, (zvp_movie_spec_t)4));
+    assert(!zvp_movie_sync_spec_allowed(false, ZVP_MOVIE_SPEC_4K_30P));
+    assert(!zvp_movie_sync_spec_allowed(false, ZVP_MOVIE_SPEC_HD_24P));
+    assert(!zvp_movie_sync_spec_allowed(false, ZVP_MOVIE_SPEC_HD_30P));
+
+    /* 快照序列化 / 校验 / dirty 重封 */
+    uint8_t vals[ZVP_MOVIE_SNAP_MAX_KEYS];
+    uint8_t valid[ZVP_MOVIE_SNAP_MAX_KEYS];
+    memset(vals, 0, sizeof(vals));
+    memset(valid, 0, sizeof(valid));
+    const uint8_t sample[6] = { 9u, 10u, 14u, 2u, 3u, 1u };
+    memcpy(vals, sample, sizeof(sample));
+    for (size_t i = 0u; i < sizeof(sample); ++i) {
+        valid[i] = 1u;
+    }
+
+    zvp_movie_snap_disk_t snap;
+    zvp_movie_snap_finalize(&snap, 6u, 0u, 1u, vals, valid);
+    assert(snap.magic == ZVP_MOVIE_SNAP_MAGIC);
+    assert(snap.version == (uint16_t)ZVP_MOVIE_SNAP_VERSION);
+    assert(snap.count == 6u && snap.dirty == 0u && snap.tv_sys == 1u);
+    assert(memcmp(snap.vals, sample, sizeof(sample)) == 0);
+    assert(zvp_movie_snap_validate(&snap, sizeof(snap)));
+    assert(!zvp_movie_snap_validate(&snap, sizeof(snap) - 1u));
+    assert(!zvp_movie_snap_validate(&snap, sizeof(snap) + 1u));
+
+    /* 任意数据字节损坏都应被 CRC 捕获 */
+    zvp_movie_snap_disk_t bad = snap;
+    bad.vals[0] ^= 0x01u;
+    assert(!zvp_movie_snap_validate(&bad, sizeof(bad)));
+
+    /* dirty 重封后 CRC 仍有效，且可跨「断电」字节级还原 */
+    zvp_movie_snap_set_dirty(&snap, 1u);
+    assert(snap.dirty == 1u);
+    assert(zvp_movie_snap_validate(&snap, sizeof(snap)));
+    uint8_t raw[sizeof(snap)];
+    memcpy(raw, &snap, sizeof(raw));
+    zvp_movie_snap_disk_t restored;
+    memcpy(&restored, raw, sizeof(restored));
+    assert(zvp_movie_snap_validate(&restored, sizeof(restored)));
+    assert(restored.dirty == 1u && restored.count == 6u);
+    assert(memcmp(restored.vals, sample, sizeof(sample)) == 0);
+
+    /* 头字段非法必须拒绝 */
+    bad = snap;
+    bad.magic ^= 1u;
+    assert(!zvp_movie_snap_validate(&bad, sizeof(bad)));
+    bad = snap;
+    bad.version = 2u;
+    assert(!zvp_movie_snap_validate(&bad, sizeof(bad)));
+    bad = snap;
+    bad.count = 0u;
+    assert(!zvp_movie_snap_validate(&bad, sizeof(bad)));
+    bad = snap;
+    bad.count = ZVP_MOVIE_SNAP_MAX_KEYS + 1u;
+    assert(!zvp_movie_snap_validate(&bad, sizeof(bad)));
+    bad = snap;
+    bad.crc32 ^= 1u;
+    assert(!zvp_movie_snap_validate(&bad, sizeof(bad)));
+
+    printf("  [OK] test_movie_snapshot_persist_and_guard\n");
+}
+#endif /* ZVP_FEAT_HIRES */
 
 int main(void)
 {
@@ -10444,6 +10540,9 @@ int main(void)
 #endif
     test_input_c1_and_flip();
     test_skip_sq_mode_remap();
+#if ZVP_FEAT_HIRES
+    test_movie_snapshot_persist_and_guard();
+#endif
     test_mini_widget_touch_isolation();
 #if ZVP_FEAT_SOUND
     test_sound_wav_and_f0_conversion();

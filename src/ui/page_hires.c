@@ -1471,7 +1471,7 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
             zvp_ui_set_label_if_changed(s_img.lbl_hr_status, s_img.status_override);
             lv_obj_set_style_text_color(s_img.lbl_hr_status, ZVP_COLOR_FOCUS_AMBER, 0);
         } else {
-            char st[144];
+            char st[192];
             if (is_off) {
                 snprintf(st, sizeof(st), "%s",
                          ZVP_TR("当前为原厂默认规格。选择上方 4.9K 超采或全幅合并可解锁高规格选项。",
@@ -1483,9 +1483,14 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                 const char *pb = (s_img.pick_fmt == 1u)
                     ? ZVP_TR("支持机内回放", "In-cam playback OK", "Xem trên máy OK", "カメラ内再生可", "ดูในกล้องได้")
                     : ZVP_TR("需导出电脑回放", "PC playback only", "Xem trên PC", "PC再生のみ", "ดูบน PC เท่านั้น");
-                const char *ms = (rt->movie_sync_rc == -EBUSY)
-                    ? ZVP_TR(" · [录影中]", " · [Rec locked]", " · [Đang quay]", " · [録画中]", " · [กำลังอัด]")
-                    : "";
+                const char *ms = "";
+                if (rt->movie_sync_rc == -EBUSY) {
+                    ms = ZVP_TR(" · [录影中]", " · [Rec locked]", " · [Đang quay]", " · [録画中]", " · [กำลังอัด]");
+                } else if (rt->movie_sync_rc == -ENOTSUP) {
+                    ms = ZVP_TR(" · [PAL 需手动切规格]", " · [PAL: set spec manually]", " · [PAL: chọn thủ công]", " · [PAL: 手動で仕様選択]", " · [PAL: ตั้งค่าเอง]");
+                } else if (rt->movie_sync_rc == -ENOSYS) {
+                    ms = ZVP_TR(" · [制式读取失败]", " · [TV sys read failed]", " · [Lỗi đọc hệ TV]", " · [方式読取失敗]", " · [อ่านระบบทีวีไม่สำเร็จ]");
+                }
                 snprintf(st, sizeof(st), "%s · %s%s", hr_sum, pb, ms);
             }
             zvp_ui_set_label_if_changed(s_img.lbl_hr_status, st);

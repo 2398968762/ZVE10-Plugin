@@ -1264,6 +1264,11 @@ int zvp_runtime_full_reset_cb(void *user_data)
     return 0;
 }
 
+#if ZVP_FEAT_HIRES
+/* 本次开机是否已从持久化快照回滚上次遗留的录像 Backup（Issue #115） */
+static bool s_movie_boot_recovered = false;
+#endif
+
 static void load_prefs_and_apply(void)
 {
     int fd = open(ZVP_PREFS_PATH, O_RDONLY);
@@ -1326,7 +1331,13 @@ static void load_prefs_and_apply(void)
 #else
         zvp_input_set_fn_long_enabled(&g_rt.input, false);
 #endif
+        /* Issue #115：录像 Backup 崩溃自愈的本次开机强制关闭 skip_sq，正常开机按配置恢复 */
+#if ZVP_FEAT_HIRES
+        zvp_input_set_skip_sq_enabled(&g_rt.input,
+                                      cfg.pb_reserved[2] == 1u && !s_movie_boot_recovered);
+#else
         zvp_input_set_skip_sq_enabled(&g_rt.input, cfg.pb_reserved[2] == 1u);
+#endif
     } else {
         zvp_input_set_edge_swipe_enabled(&g_rt.input, true);
 #if ZVP_FEAT_PALETTE
@@ -1393,23 +1404,29 @@ static void load_prefs_and_apply(void)
     }
 #endif
 #if ZVP_FEAT_HIRES
-    if (cfg.version >= ZVP_PREFS_VERSION_V7 &&
-        cfg.hires_mode > (uint8_t)ZVP_HIRES_MODE_OFF &&
-        cfg.hires_mode < (uint8_t)ZVP_HIRES_MODE_COUNT) {
-        int hrc = zvp_hires_set_mode(&g_rt.hires, (zvp_hires_mode_t)cfg.hires_mode);
-        zvp_logf("[hires] restore prefs -> mode=%u rc=%d msg=%s",
-                 (unsigned)cfg.hires_mode, hrc, g_rt.hires.status_msg);
-    }
-    if (cfg.version >= ZVP_PREFS_VERSION_V7) {
-        zvp_opengate_mode_t og_mode = zvp_opengate_sanitize_mode(cfg.opengate_mode);
-        if (og_mode != ZVP_OPENGATE_MODE_OFF) {
-            int ogrc = zvp_opengate_set_mode(&g_rt.opengate, og_mode);
-            zvp_logf("[opengate] restore prefs -> mode=%u rc=%d msg=%s",
-                     (unsigned)og_mode, ogrc, g_rt.opengate.status_msg);
-        } else if (cfg.opengate_mode != (uint8_t)ZVP_OPENGATE_MODE_OFF) {
-            g_rt.opengate.mode = ZVP_OPENGATE_MODE_OFF;
-            zvp_logf("[opengate] legacy/invalid prefs mode=%u -> reset to OFF",
-                     (unsigned)cfg.opengate_mode);
+    if (s_movie_boot_recovered) {
+        /* 上次会话遗留未还原的录像 Backup：已回滚原厂值，本次不再自动套用 hires/opengate */
+        zvp_logf("[hires] boot recovery: keep hires/opengate OFF (prefs mode=%u og=%u ignored)",
+                 (unsigned)cfg.hires_mode, (unsigned)cfg.opengate_mode);
+    } else {
+        if (cfg.version >= ZVP_PREFS_VERSION_V7 &&
+            cfg.hires_mode > (uint8_t)ZVP_HIRES_MODE_OFF &&
+            cfg.hires_mode < (uint8_t)ZVP_HIRES_MODE_COUNT) {
+            int hrc = zvp_hires_set_mode(&g_rt.hires, (zvp_hires_mode_t)cfg.hires_mode);
+            zvp_logf("[hires] restore prefs -> mode=%u rc=%d msg=%s",
+                     (unsigned)cfg.hires_mode, hrc, g_rt.hires.status_msg);
+        }
+        if (cfg.version >= ZVP_PREFS_VERSION_V7) {
+            zvp_opengate_mode_t og_mode = zvp_opengate_sanitize_mode(cfg.opengate_mode);
+            if (og_mode != ZVP_OPENGATE_MODE_OFF) {
+                int ogrc = zvp_opengate_set_mode(&g_rt.opengate, og_mode);
+                zvp_logf("[opengate] restore prefs -> mode=%u rc=%d msg=%s",
+                         (unsigned)og_mode, ogrc, g_rt.opengate.status_msg);
+            } else if (cfg.opengate_mode != (uint8_t)ZVP_OPENGATE_MODE_OFF) {
+                g_rt.opengate.mode = ZVP_OPENGATE_MODE_OFF;
+                zvp_logf("[opengate] legacy/invalid prefs mode=%u -> reset to OFF",
+                         (unsigned)cfg.opengate_mode);
+            }
         }
     }
 #endif
@@ -1517,6 +1534,12 @@ static void load_prefs_and_apply(void)
         (void)zvp_sound_prepare_current(&g_rt.sound);
     }
 #endif
+#if ZVP_FEAT_HIRES
+    if (s_movie_boot_recovered) {
+        /* 固化 hires/opengate=OFF 与 skip_sq=0，避免下次开机按旧 prefs 重新套用 */
+        zvp_runtime_save_prefs();
+    }
+#endif
 }
 
 #if ZVP_FEAT_PALETTE
@@ -1621,10 +1644,26 @@ static void rollback_state_on_gate_block(zvp_gate_status_t st,
             zoom_bk_restored = true;
         }
     }
+#if ZVP_FEAT_HIRES
+    /* Issue #115：拔卡 / ZVP_OFF / ZVP_UNINSTALL 退场前统一还原录像 Backup（含持久化快照） */
+    {
+        int movie_rc = zvp_bridge_restore_movie_rec_snapshot();
+        zvp_logf("门禁自恢复 Movie Backup: rc=%d", movie_rc);
+    }
+#endif
 
     if (st == ZVP_GATE_DISABLED_NO_CARD) {
         /* 拔卡时仅把 NVRAM 修改相关开关置回原厂防止下次误写，保留其余配置 */
         bool need_rewrite = false;
+#if ZVP_FEAT_HIRES
+        if (has_cfg && cfg.version >= ZVP_PREFS_VERSION_V7 &&
+            (cfg.hires_mode != (uint8_t)ZVP_HIRES_MODE_OFF ||
+             cfg.opengate_mode != (uint8_t)ZVP_OPENGATE_MODE_OFF)) {
+            cfg.hires_mode = (uint8_t)ZVP_HIRES_MODE_OFF;
+            cfg.opengate_mode = (uint8_t)ZVP_OPENGATE_MODE_OFF;
+            need_rewrite = true;
+        }
+#endif
         if (has_cfg && cfg.wifi5g_enabled != 0u) {
             cfg.wifi5g_enabled = 0u;
             need_rewrite = true;
@@ -1723,6 +1762,20 @@ static void ensure_boot_evaluated_ui_thread(uint64_t now)
     zvp_logf("卡控门禁放行: %s drives=0x%x elapsed=%llums",
              zvp_gate_status_str(st), (unsigned)cur_drives,
              (unsigned long long)(now - g_rt.boot_start_ms));
+
+#if ZVP_FEAT_HIRES
+    /* Issue #115：若上次会话遗留未还原的录像 Backup 快照（断电/拔电池），开机立即回滚原厂值，
+     * 本会话不再自动套用 hires/opengate，避免以插件值覆盖真实原厂快照。 */
+    {
+        int movie_rc = zvp_bridge_movie_rec_recover_boot();
+        if (movie_rc > 0) {
+            s_movie_boot_recovered = true;
+            zvp_logf("[movie_sync] boot recovery done: hires/opengate forced OFF for this session");
+        } else if (movie_rc < 0) {
+            zvp_logf("[movie_sync] boot recovery pending rc=%d", movie_rc);
+        }
+    }
+#endif
 
     if (access("/tmp/ZVP_PROBE", F_OK) == 0) {
         zvp_capture_probe_set_enabled(true);
@@ -4079,16 +4132,33 @@ void _ZN12InputService16setViewCoordR180Eb(void *self, bool r180)
 }
 
 /* ============================================================================
- * 机顶模式键跳过 S&Q 钩子 (Issue #103):
- *   viewUnified8.so ViewModeButton (0x38250) 与 viewUnified2.so ViewMovieExpMode (0x1c4338)
- *   均通过 PLT 调用 CmnViewExpMode::changeShootingMode(this, cur_mode)。
- *   在录像态 (cur_mode == 1) 开启跳过时，先将 0x01071D27 类别备份修正回 0 (拍照)，
- *   再将参数改写为 2 (S&Q->拍照分支)，直接一步从录像切回拍照，全程不进入 S&Q、不中断 Timecode。
+ * 机顶模式键跳过 S&Q 钩子 (Issue #103 / Issue #115 两阶段安全实现)
+ *
+ * 原厂链路（viewUnified8.so ViewModeButton 0x38250）：
+ *   读 0x01071D27 当前类别 cur -> 写入下一档类别 next -> changeShootingMode(this, cur)
+ *   -> 定时器回调 -> openNextShootingView() 打开 next 对应的视图。
+ * 其中 changeShootingMode(cur) 内部会读取/切换 0x010703AC 属性并写入“下一视图 ID”
+ * 全局量，随后 openNextShootingView 依据该全局量打开实际视图。
+ *
+ * 旧实现（v1.0.6/v1.0.7）在录像态直接预写 0x01071D27=0 并伪造 cur_mode=2，跳过了
+ * 原厂 录像->S&Q 的准备步骤，导致状态机失配、整机卡死（Issue #115）。
+ *
+ * 新实现分两阶段，全部复用原厂状态迁移：
+ *   阶段 1（changeShootingMode, cur_mode==1）：完全按原厂执行 录像->S&Q 准备，仅记录 armed；
+ *   阶段 2（openNextShootingView）：若 armed 且在时间窗内，则写入类别 0（拍照）、调用原厂
+ *          changeShootingMode(self, 2) 完成 S&Q->拍照 准备，再打开拍照视图。
+ * 这样 S&Q 视图从未真正显示，同时状态迁移与临时对象 self 均保持原厂语义。
  * ========================================================================== */
 
-typedef void (*fn_change_shooting_mode_t)(void *self, uint8_t cur_mode);
+#define ZVP_SKIP_SQ_PENDING_WINDOW_MS 1500u
 
-void _ZN14CmnViewExpMode18changeShootingModeEh(void *self, uint8_t cur_mode)
+typedef void (*fn_change_shooting_mode_t)(void *self, uint8_t cur_mode);
+typedef void (*fn_open_next_shooting_view_t)(void *self);
+
+static uint64_t s_skip_sq_armed_ms = 0u;
+static volatile int s_skip_sq_armed = 0;
+
+static fn_change_shooting_mode_t skip_sq_resolve_change_mode(void)
 {
     static fn_change_shooting_mode_t real_fn = NULL;
     fn_change_shooting_mode_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
@@ -4104,29 +4174,86 @@ void _ZN14CmnViewExpMode18changeShootingModeEh(void *self, uint8_t cur_mode)
             __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
         }
     }
+    return fn;
+}
+
+static fn_open_next_shooting_view_t skip_sq_resolve_open_next(void)
+{
+    static fn_open_next_shooting_view_t real_fn = NULL;
+    fn_open_next_shooting_view_t fn = __atomic_load_n(&real_fn, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        fn = (fn_open_next_shooting_view_t)dlsym(RTLD_NEXT, "_ZN14CmnViewExpMode20openNextShootingViewEv");
+        if (!fn) {
+            void *vu2 = dlopen("/usr/lib/viewUnified2.so", RTLD_NOLOAD | RTLD_LAZY);
+            if (vu2) {
+                fn = (fn_open_next_shooting_view_t)dlsym(vu2, "_ZN14CmnViewExpMode20openNextShootingViewEv");
+            }
+        }
+        if (fn) {
+            __atomic_store_n(&real_fn, fn, __ATOMIC_RELEASE);
+        }
+    }
+    return fn;
+}
+
+void _ZN14CmnViewExpMode18changeShootingModeEh(void *self, uint8_t cur_mode)
+{
+    fn_change_shooting_mode_t fn = skip_sq_resolve_change_mode();
     if (!fn) {
         return;
     }
     if (should_bypass_all() || !g_rt.input.skip_sq_enabled) {
+        __atomic_store_n(&s_skip_sq_armed, 0, __ATOMIC_RELEASE);
         fn(self, cur_mode);
         return;
     }
-
-    uint8_t fix_cat = 0u;
-    bool need_fixup = false;
-    uint8_t eff_mode = zvp_input_remap_shooting_mode(true, cur_mode, &fix_cat, &need_fixup);
-    if (need_fixup) {
-        int rc = zvp_bridge_write_shoot_category(fix_cat);
-        if (rc == 0) {
-            zvp_logf("[skip_sq] mode %u -> %u (bk 0x01071d27 -> %u)",
-                     (unsigned)cur_mode, (unsigned)eff_mode, (unsigned)fix_cat);
-            fn(self, eff_mode);
-            return;
-        }
-        zvp_logf("[skip_sq] bk write failed rc=%d, fallback stock mode=%u",
-                 rc, (unsigned)cur_mode);
+    if (zvp_input_skip_sq_should_arm(true, cur_mode)) {
+        /* 阶段 1：按原厂流程准备 录像->S&Q；此时 ViewModeButton 已把 0x01071D27 写为 2 */
+        s_skip_sq_armed_ms = zvp_monotonic_ms();
+        __atomic_store_n(&s_skip_sq_armed, 1, __ATOMIC_RELEASE);
+        zvp_logf("[skip_sq] arm: stock movie->SQ setup (cur=%u)", (unsigned)cur_mode);
+        fn(self, cur_mode);
+        zvp_logf("[skip_sq] armed: changeShootingMode returned");
+        return;
     }
     fn(self, cur_mode);
+}
+
+void _ZN14CmnViewExpMode20openNextShootingViewEv(void *self)
+{
+    fn_open_next_shooting_view_t open_fn = skip_sq_resolve_open_next();
+    if (!open_fn) {
+        return;
+    }
+    bool armed = __atomic_load_n(&s_skip_sq_armed, __ATOMIC_ACQUIRE) != 0;
+    uint64_t now = zvp_monotonic_ms();
+    bool pending = !should_bypass_all() &&
+                   zvp_input_skip_sq_pending_valid(g_rt.input.skip_sq_enabled, armed,
+                                                   s_skip_sq_armed_ms, now,
+                                                   ZVP_SKIP_SQ_PENDING_WINDOW_MS);
+    if (!pending) {
+        if (armed) {
+            __atomic_store_n(&s_skip_sq_armed, 0, __ATOMIC_RELEASE);
+            zvp_logf("[skip_sq] armed expired/disabled, open stock next view");
+        }
+        open_fn(self);
+        return;
+    }
+
+    __atomic_store_n(&s_skip_sq_armed, 0, __ATOMIC_RELEASE);
+    int rc = zvp_bridge_write_shoot_category(0u);
+    fn_change_shooting_mode_t chg_fn = skip_sq_resolve_change_mode();
+    if (rc == 0 && chg_fn) {
+        /* 阶段 2：补做原厂 S&Q->拍照 准备（会刷新“下一视图 ID”为拍照视图），再打开视图 */
+        zvp_logf("[skip_sq] redirect SQ->still (bk 0x01071d27 -> 0)");
+        chg_fn(self, 2u);
+        zvp_logf("[skip_sq] still branch prepared, opening still view");
+        open_fn(self);
+        zvp_logf("[skip_sq] openNextShootingView returned");
+        return;
+    }
+    zvp_logf("[skip_sq] redirect failed rc=%d, fallback stock SQ view", rc);
+    open_fn(self);
 }
 
 /* ============================================================================

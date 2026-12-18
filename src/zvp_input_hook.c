@@ -565,22 +565,32 @@ uint8_t zvp_input_remap_shooting_mode(bool skip_sq_enabled,
                                       uint8_t *out_category_fixup,
                                       bool *out_need_fixup)
 {
+    (void)skip_sq_enabled;
     if (out_need_fixup) {
         *out_need_fixup = false;
     }
     if (out_category_fixup) {
         *out_category_fixup = 0u;
     }
-    if (skip_sq_enabled && cur_mode == 1u) {
-        if (out_category_fixup) {
-            *out_category_fixup = 0u; /* 0 = Still (拍照) */
-        }
-        if (out_need_fixup) {
-            *out_need_fixup = true;
-        }
-        return 2u; /* 让 changeShootingMode 走 S&Q->拍照 分支，直接一步切回拍照 */
-    }
+    /* Issue #115：不再在 changeShootingMode 内直接改写 1 -> 2 或预写 0x01071D27；
+     * 该函数仅为接口/单测兼容保留，跳过逻辑改由 zvp_entry.c 的两阶段钩子完成。 */
     return cur_mode;
+}
+
+bool zvp_input_skip_sq_should_arm(bool skip_sq_enabled, uint8_t cur_mode)
+{
+    /* 仅在录像态 (cur_mode == 1) 需要把原厂 录像->S&Q 重定向为 录像->拍照 */
+    return skip_sq_enabled && cur_mode == 1u;
+}
+
+bool zvp_input_skip_sq_pending_valid(bool skip_sq_enabled, bool armed,
+                                     uint64_t armed_ms, uint64_t now_ms,
+                                     uint32_t window_ms)
+{
+    if (!skip_sq_enabled || !armed || now_ms < armed_ms) {
+        return false;
+    }
+    return (now_ms - armed_ms) <= (uint64_t)window_ms;
 }
 
 void zvp_input_set_lut_drawer_open(zvp_input_state_t *st, bool open)

@@ -874,25 +874,70 @@ static const zvp_movie_bk_desc_t k_movie_bk_desc[] = {
 };
 
 #define ZVP_MOVIE_SNAP_CNT (sizeof(k_movie_bk_desc) / sizeof(k_movie_bk_desc[0]))
-static bool    s_movie_orig_captured = false;
-static uint8_t s_movie_orig_vals[ZVP_MOVIE_SNAP_CNT];
-static bool    s_movie_orig_valid[ZVP_MOVIE_SNAP_CNT];
+_Static_assert(ZVP_MOVIE_SNAP_CNT <= ZVP_MOVIE_SNAP_MAX_KEYS,
+               "movie backup snapshot capacity exceeded");
 
-static void movie_capture_orig_snapshot(void)
+/* 内存缓存（权威副本在 /setting/zvp/movie_snap.bin；跨重启/拔电池不丢失） */
+static bool                   s_movie_snap_loaded = false;
+static zvp_movie_snap_disk_t  s_movie_snap;
+
+static void movie_snap_log_values(const char *tag, const zvp_movie_snap_disk_t *snap)
 {
-    if (s_movie_orig_captured) {
-        return;
+    zvp_logf("[movie_sync] %s: dirty=%u tv_sys=%u fmt=%u spec52=%u sz=%u 4k=%u/%u/%u hd=%u/%u/%u",
+             tag, (unsigned)snap->dirty, (unsigned)snap->tv_sys,
+             (unsigned)snap->vals[0], (unsigned)snap->vals[1], (unsigned)snap->vals[11],
+             (unsigned)snap->vals[2], (unsigned)snap->vals[3], (unsigned)snap->vals[14],
+             (unsigned)snap->vals[4], (unsigned)snap->vals[5], (unsigned)snap->vals[15]);
+}
+
+/* 从磁盘加载持久化快照到内存缓存。
+ * 返回 0=有效快照已加载; -ENOENT=不存在; -EINVAL=文件损坏/不匹配; 其他=IO/HAL 错误。 */
+static int movie_snap_load_persisted(void)
+{
+    if (s_movie_snap_loaded) {
+        return 0;
     }
+    zvp_movie_snap_disk_t disk;
+    memset(&disk, 0, sizeof(disk));
+    size_t len = 0u;
+    int rc = zvp_hal_read_file(ZVP_MOVIE_SNAP_PATH, &disk, sizeof(disk), &len);
+    if (rc != 0) {
+        return rc;
+    }
+    if (!zvp_movie_snap_validate(&disk, len) || disk.count != (uint8_t)ZVP_MOVIE_SNAP_CNT) {
+        zvp_logf("[movie_sync] persisted snapshot invalid (len=%u), ignored", (unsigned)len);
+        return -EINVAL;
+    }
+    s_movie_snap = disk;
+    s_movie_snap_loaded = true;
+    movie_snap_log_values("loaded persisted snapshot", &s_movie_snap);
+    return 0;
+}
+
+/* 仅在磁盘不存在有效快照时，才从 Backup 抓取原厂值；任一键读取失败即中止。 */
+static int movie_capture_orig_snapshot(uint8_t tv_sys)
+{
+    if (s_movie_snap_loaded) {
+        return 0;
+    }
+    uint8_t vals[ZVP_MOVIE_SNAP_MAX_KEYS];
+    uint8_t valid[ZVP_MOVIE_SNAP_MAX_KEYS];
+    memset(vals, 0, sizeof(vals));
+    memset(valid, 0, sizeof(valid));
     for (size_t i = 0; i < ZVP_MOVIE_SNAP_CNT; ++i) {
         uint8_t v = 0u;
-        s_movie_orig_valid[i] = movie_read_u8(k_movie_bk_desc[i].bkid, k_movie_bk_desc[i].non_mr_only, &v);
-        s_movie_orig_vals[i] = v;
+        if (!movie_read_u8(k_movie_bk_desc[i].bkid, k_movie_bk_desc[i].non_mr_only, &v)) {
+            zvp_logf("[movie_sync] abort: snapshot read fail bkid=0x%08x idx=%u",
+                     (unsigned)k_movie_bk_desc[i].bkid, (unsigned)i);
+            return -EIO;
+        }
+        vals[i] = v;
+        valid[i] = 1u;
     }
-    s_movie_orig_captured = true;
-    zvp_logf("[movie_sync] orig snapshot: fmt=%u spec52=%u sz=%u 4k=%u/%u/%u hd=%u/%u/%u",
-             (unsigned)s_movie_orig_vals[0], (unsigned)s_movie_orig_vals[1], (unsigned)s_movie_orig_vals[11],
-             (unsigned)s_movie_orig_vals[2], (unsigned)s_movie_orig_vals[3], (unsigned)s_movie_orig_vals[14],
-             (unsigned)s_movie_orig_vals[4], (unsigned)s_movie_orig_vals[5], (unsigned)s_movie_orig_vals[15]);
+    zvp_movie_snap_finalize(&s_movie_snap, (uint8_t)ZVP_MOVIE_SNAP_CNT, 0u, tv_sys, vals, valid);
+    s_movie_snap_loaded = true;
+    movie_snap_log_values("orig snapshot", &s_movie_snap);
+    return 0;
 }
 
 static bool movie_already_at_spec(zvp_movie_spec_t spec, bool is_mr)
@@ -941,10 +986,12 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
         return -EBUSY;
     }
 
-    movie_capture_orig_snapshot();
-
+    /* Issue #115：必须先读取并校验 TV 制式；读取失败/非法值一律中止，不得回落到固定表 */
     uint8_t tv_sys = 0u;
-    if (!movie_read_u8(ZVP_BKID_MV_TV_SYS, true, &tv_sys) && !s_movie_orig_captured) {
+    bool tv_ok = movie_read_u8(ZVP_BKID_MV_TV_SYS, true, &tv_sys);
+    if (!zvp_movie_sync_tv_sys_valid(tv_ok ? 0 : -EIO, tv_sys)) {
+        zvp_logf("[movie_sync] abort spec=%u: tv_sys read invalid (ok=%d val=%u)",
+                 (unsigned)spec, tv_ok ? 1 : 0, (unsigned)tv_sys);
         return -ENOSYS;
     }
     bool is_ntsc = (tv_sys == 1u);
@@ -955,6 +1002,30 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
                  (unsigned)spec, is_ntsc ? "NTSC" : "PAL", is_mr ? 1 : 0);
         return 0;
     }
+    /* Issue #115：PAL 无经过实机验证的 Backup 表，拒绝把 NTSC 帧率组合写入 PAL 机身 */
+    if (!zvp_movie_sync_spec_allowed(is_ntsc, spec)) {
+        zvp_logf("[movie_sync] abort spec=%u: PAL tables not verified (tv_sys=%u, mr=%d)",
+                 (unsigned)spec, (unsigned)tv_sys, is_mr ? 1 : 0);
+        return -ENOTSUP;
+    }
+
+    /* 先取快照：优先复用磁盘上已有的有效原厂快照，避免把插件值当成原值再次抓取 */
+    int lrc = movie_snap_load_persisted();
+    if (lrc != 0) {
+        int crc = movie_capture_orig_snapshot(tv_sys);
+        if (crc != 0) {
+            return crc;
+        }
+    }
+    /* 先落盘 dirty=1 快照并确认成功，再触碰任何 Backup 键；落盘失败则整个同步中止 */
+    zvp_movie_snap_set_dirty(&s_movie_snap, 1u);
+    int src = zvp_hal_atomic_write_file(ZVP_MOVIE_SNAP_DIR, ZVP_MOVIE_SNAP_PATH,
+                                        &s_movie_snap, sizeof(s_movie_snap));
+    if (src != 0) {
+        zvp_logf("[movie_sync] abort spec=%u: persist snapshot failed rc=%d", (unsigned)spec, src);
+        return -EIO;
+    }
+    zvp_logf("[movie_sync] persisted dirty snapshot (%u keys)", (unsigned)s_movie_snap.count);
 
     static const zvp_movie_bk_entry_t k_4k_30p_tbl[] = {
         { 0x01070087u, 0x03A3u, 9u,  false },
@@ -1007,8 +1078,11 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
 
 int zvp_bridge_restore_movie_rec_snapshot(void)
 {
-    if (!s_movie_orig_captured) {
-        return 0;
+    if (!s_movie_snap_loaded) {
+        int lrc = movie_snap_load_persisted();
+        if (lrc != 0) {
+            return 0; /* 无持久化快照可还原 */
+        }
     }
     if (zvp_hal_is_movie_recording()) {
         zvp_logf("[movie_sync] skip restore: camera is recording");
@@ -1017,12 +1091,12 @@ int zvp_bridge_restore_movie_rec_snapshot(void)
     bool is_mr = zvp_hal_is_mr_mode();
     int last_err = 0;
     for (size_t i = 0; i < ZVP_MOVIE_SNAP_CNT; ++i) {
-        if (!s_movie_orig_valid[i]) {
+        if (i >= (size_t)s_movie_snap.count || !s_movie_snap.valid[i]) {
             continue;
         }
         int wrc = movie_write_entry(k_movie_bk_desc[i].bkid,
                                     k_movie_bk_desc[i].cache_item_id,
-                                    s_movie_orig_vals[i],
+                                    s_movie_snap.vals[i],
                                     k_movie_bk_desc[i].non_mr_only,
                                     is_mr);
         if (wrc != 0 && last_err == 0) {
@@ -1030,10 +1104,43 @@ int zvp_bridge_restore_movie_rec_snapshot(void)
         }
     }
     if (last_err == 0) {
-        s_movie_orig_captured = false;
+        /* 全部写回并校验成功后才清理持久化快照；失败则保留供下次启动/复位重试 */
+        int rrc = zvp_hal_remove_file(ZVP_MOVIE_SNAP_PATH);
+        if (rrc != 0) {
+            zvp_logf("[movie_sync] remove persisted snapshot failed rc=%d", rrc);
+        }
+        memset(&s_movie_snap, 0, sizeof(s_movie_snap));
+        s_movie_snap_loaded = false;
     }
     zvp_logf("[movie_sync] restored orig snapshot (mr=%d) rc=%d", is_mr ? 1 : 0, last_err);
     return last_err;
+}
+
+int zvp_bridge_movie_rec_recover_boot(void)
+{
+    int lrc = movie_snap_load_persisted();
+    if (lrc != 0) {
+        if (lrc == -EINVAL) {
+            /* 损坏/不匹配的快照文件不保留，避免阻塞后续重新抓取 */
+            (void)zvp_hal_remove_file(ZVP_MOVIE_SNAP_PATH);
+            zvp_logf("[movie_sync] boot recovery: removed invalid snapshot");
+        }
+        return 0;
+    }
+    if (!s_movie_snap.dirty) {
+        (void)zvp_hal_remove_file(ZVP_MOVIE_SNAP_PATH);
+        memset(&s_movie_snap, 0, sizeof(s_movie_snap));
+        s_movie_snap_loaded = false;
+        return 0;
+    }
+    zvp_logf("[movie_sync] boot recovery: restoring dirty snapshot (tv_sys=%u)",
+             (unsigned)s_movie_snap.tv_sys);
+    int rrc = zvp_bridge_restore_movie_rec_snapshot();
+    if (rrc != 0) {
+        zvp_logf("[movie_sync] boot recovery failed rc=%d (snapshot kept)", rrc);
+        return rrc;
+    }
+    return 1;
 }
 
 int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops)

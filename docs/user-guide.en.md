@@ -88,6 +88,9 @@ Open **Image -> Video Sampling & Bitrate** to switch readout and encoding pipeli
 | **4.9K Oversampling** | **XAVC S 4K 30p (29.97p)** | Non-binned 4.9K readout encoded as **1080p `8/10-bit 4:2:2` (`100/150/200M`)** or **4K `8-bit 4:2:0` (`150M`)** | `4:2:2` requires PC playback |
 | **Full-FOV Binning 1080p** (Mode 10 `3×3` Binning) | **XAVC S HD 24p / 25p / 30p** | 12-bit hardware `3×3` pixel binning retaining **`1.00×` full APS-C 16:9 FOV** with **significantly lower rolling shutter**; supports `8-bit 4:2:0` (`100/150/200M`) and `8/10-bit 4:2:2` (`50/100/150/200M`) | `8-bit 4:2:0` plays back in camera; `4:2:2` requires PC playback |
 
+> [!IMPORTANT]
+> Automatic movie-spec sync (`movie_sync`) only writes Backup keys on NTSC cameras, and persists the original movie Backup keys to `/setting/zvp/movie_snap.bin` before writing. PAL cameras are refused (`PAL: set spec manually`); select 4K 25p / HD 25p in the camera menu instead. If a power loss/battery pull left un-restored movie Backup values, the next boot, no-SD-card boot, Safety Reset, or `ZVP_UNINSTALL` boot restores them automatically; if the plugin is already uninstalled, use **Setup -> Setting Reset -> Camera Settings Reset** in camera.
+
 ---
 
 ## 5. Custom Shutter Sounds
@@ -106,7 +109,7 @@ Open **Image -> Video Sampling & Bitrate** to switch readout and encoding pipeli
 ## 6. Virtual Mode Dial, Shooting Tools & Native Enhancements
 
 - **Virtual Mode Dial** (details in [virtual-mode-dial.md](virtual-mode-dial.md)): Assign **Zoom Lever W/T** or **Hold Center** under **Control** to switch P/A/S/M/Auto/Scene/Movie/S&Q and Picture Profiles on-screen.
-- **Skip S&Q Mode**: Enable **Control -> Skip S&Q Mode** so the top mode button cycles directly between **Still and Movie** without ever entering S&Q (preventing S&Q from stopping Free Run Timecode; if already in S&Q, pressing the mode button still returns cleanly to Still).
+- **Skip S&Q Mode**: Enable **Control -> Skip S&Q Mode** so the top mode button cycles directly between **Still and Movie** without actually showing the S&Q view (preventing S&Q from stopping Free Run Timecode; if already in S&Q, pressing the mode button still returns cleanly to Still).
 - **Focus Bracket / Film Bracket / Double Exposure** (under **Tools**):
   - **Focus Bracket**: Automated multi-step focus sequence with lens telemetry.
   - **Film Bracket**: Automatic 2/3-shot multi-look film bracketing in RAM (zero flash wear).

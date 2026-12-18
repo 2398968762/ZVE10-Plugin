@@ -22,7 +22,7 @@ class TestCleanupManifest(unittest.TestCase):
                          for x in n.value.elts]
         self.assertEqual(len(set(paths)), len(paths))
         files = {"/setting/zvc/cal.cfg", "/setting/zvp/zvp_color.cfg",
-                 "/setting/zvp/zvp_looks.zplook"}
+                 "/setting/zvp/zvp_looks.zplook", "/setting/zvp/movie_snap.bin"}
         self.assertEqual(set(paths), files | {p+".tmp" for p in files} |
                          {"/tmp/zvp_prefs.bin", "/tmp/zvp_boot_guard", "/tmp/zvp_shutter.bin",
                           "/tmp/ZVP_OFF", "/tmp/ZVP_UNINSTALL"})

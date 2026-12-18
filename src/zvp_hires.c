@@ -855,3 +855,82 @@ zvp_movie_spec_t zvp_hires_required_movie_spec(uint8_t hires_mode, uint8_t og_mo
     }
     return ZVP_MOVIE_SPEC_STOCK;
 }
+
+/* ============================================================================
+ * 录像录制规格 Backup 快照序列化 / 校验（Issue #115）
+ * ========================================================================== */
+
+uint32_t zvp_movie_snap_crc32(const void *data, size_t len)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    uint32_t c = ~0u;
+    for (size_t i = 0u; i < len; ++i) {
+        c ^= p[i];
+        for (uint32_t j = 0u; j < 8u; ++j) {
+            c = (c >> 1) ^ ((0u - (c & 1u)) & 0xedb88320u);
+        }
+    }
+    return ~c;
+}
+
+void zvp_movie_snap_finalize(zvp_movie_snap_disk_t *snap,
+                             uint8_t count,
+                             uint8_t dirty,
+                             uint8_t tv_sys,
+                             const uint8_t *vals,
+                             const uint8_t *valid)
+{
+    if (!snap) {
+        return;
+    }
+    memset(snap, 0, sizeof(*snap));
+    snap->magic = ZVP_MOVIE_SNAP_MAGIC;
+    snap->version = (uint16_t)ZVP_MOVIE_SNAP_VERSION;
+    snap->count = (count <= ZVP_MOVIE_SNAP_MAX_KEYS) ? count : (uint8_t)ZVP_MOVIE_SNAP_MAX_KEYS;
+    snap->dirty = dirty ? 1u : 0u;
+    snap->tv_sys = tv_sys;
+    if (vals) {
+        memcpy(snap->vals, vals, snap->count);
+    }
+    if (valid) {
+        memcpy(snap->valid, valid, snap->count);
+    }
+    snap->crc32 = zvp_movie_snap_crc32(snap, offsetof(zvp_movie_snap_disk_t, crc32));
+}
+
+void zvp_movie_snap_set_dirty(zvp_movie_snap_disk_t *snap, uint8_t dirty)
+{
+    if (!snap) {
+        return;
+    }
+    snap->dirty = dirty ? 1u : 0u;
+    snap->crc32 = zvp_movie_snap_crc32(snap, offsetof(zvp_movie_snap_disk_t, crc32));
+}
+
+bool zvp_movie_snap_validate(const zvp_movie_snap_disk_t *snap, size_t read_len)
+{
+    if (!snap || read_len != sizeof(*snap)) {
+        return false;
+    }
+    if (snap->magic != ZVP_MOVIE_SNAP_MAGIC ||
+        snap->version != (uint16_t)ZVP_MOVIE_SNAP_VERSION ||
+        snap->count == 0u || snap->count > ZVP_MOVIE_SNAP_MAX_KEYS) {
+        return false;
+    }
+    uint32_t expect = zvp_movie_snap_crc32(snap, offsetof(zvp_movie_snap_disk_t, crc32));
+    return snap->crc32 == expect;
+}
+
+bool zvp_movie_sync_tv_sys_valid(int tv_read_rc, uint8_t tv_sys)
+{
+    return tv_read_rc == 0 && (tv_sys == 0u || tv_sys == 1u);
+}
+
+bool zvp_movie_sync_spec_allowed(bool is_ntsc, zvp_movie_spec_t spec)
+{
+    if (spec < ZVP_MOVIE_SPEC_4K_30P || spec > ZVP_MOVIE_SPEC_HD_30P) {
+        return false;
+    }
+    /* Issue #115：目前只有 NTSC 固定表经过实机验证；PAL 无已验证表时拒绝写 Backup */
+    return is_ntsc;
+}
