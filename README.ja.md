@@ -9,7 +9,7 @@
 <p>
   <img src="https://img.shields.io/badge/Camera-Sony%20ZV--E10%20(Gen%201)-black?style=flat-square" height="20" alt="対応機種">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" height="20" alt="GPL-3.0 License"></a>
-  <a href="https://nolan2628.github.io/ZVE10-Looks/"><img src="https://img.shields.io/badge/ZVE10--Looks-Online%20Look%20Hub-e06d53?style=flat-square" height="20" alt="オンラインフィルタ市場"></a>
+  <a href="https://nolan2628.github.io/ZVP-Share/"><img src="https://img.shields.io/badge/ZVP--Share-Looks%20%26%20Poses%20Hub-2563eb?style=flat-square" height="20" alt="ZVP-Share フィルタ＆ポーズ市場"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/stargazers"><img src="https://img.shields.io/github/stars/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Stars"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/issues"><img src="https://img.shields.io/github/issues/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Issues"></a>
   <a href="https://discord.gg/wdF3y3xCYR"><img src="https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white" height="20" alt="Discord"></a>
@@ -18,7 +18,7 @@
 
 [English](README.en.md) · [简体中文](README.md) · [Tiếng Việt](README.vi.md) · **日本語** · [ภาษาไทย](README.th.md)
 
-[機能一覧](#-機能一覧) · [クイックスタート](#-クイックスタート) · [よく使う操作](#-よく使う操作) · [ドキュメントと作成ガイド](#-ドキュメントと作成ガイド) · [オンラインフィルタ市場](https://nolan2628.github.io/ZVE10-Looks/) · [コミュニティ](#-コミュニティ) · [スポンサー支援](#スポンサー支援)
+[機能一覧](#-機能一覧) · [クイックスタート](#-クイックスタート) · [よく使う操作](#-よく使う操作) · [ドキュメントと作成ガイド](#-ドキュメントと作成ガイド) · [ZVP-Share フィルタ＆ポーズ市場](https://nolan2628.github.io/ZVP-Share/) · [コミュニティ](#-コミュニティ) · [スポンサー支援](#スポンサー支援)
 
 </div>
 
@@ -31,8 +31,8 @@
 
 | 分類 | 主な機能 | 状態 | 概要 |
 | :---: | :--- | :---: | :--- |
-| **オーバーレイ** | **左スワイプ・フィルタドロワー** | ✅ | SD不要の内蔵フィルタパック（V2 67種 / V1 56種の2系統）、9軸リアルタイム微調整、SDカード `.zplook` ホットインポート、[オンラインフィルタ市場](https://nolan2628.github.io/ZVE10-Looks/) 連携 |
-| **表示** | **ポーズガイド（線画オーバーレイ）** | ✅ | 右端から内側へスワイプしてライブ表示。下部バーを避けた 16:9 中央配置、`.zppose` パック切替、5視点サイクル、`2×3` 一覧プレビュー、反転・4方向回転対応 |
+| **オーバーレイ** | **左スワイプ・フィルタドロワー** | ✅ | SD不要の内蔵フィルタパック（V2 67種 / V1 56種の2系統）、9軸リアルタイム微調整、SDカード `.zplook` ホットインポート、[ZVP-Share フィルタ市場](https://nolan2628.github.io/ZVP-Share/) 連携 |
+| **表示** | **ポーズガイド（線画オーバーレイ）** | ✅ | 右端から内側へスワイプしてライブ表示。下部バーを避けた 16:9 中央配置、`.zppose` パック切替、5視点サイクル、`2×3` 一覧プレビュー、反転・4方向回転対応、[ZVP-Share ポーズ市場](https://nolan2628.github.io/ZVP-Share/) 連携 |
 | **表示** | **液晶キャリブ / アスペクト枠** | ✅ | 背面液晶の見え方のみを改善する透過リアルタイム色調整（記録ファイルへ影響なし）。12種のアスペクト比マスク＆三分割ガイド |
 | **表示** | **モニタLUT / カラーパッド / 再生AF枠** | ✅ | Log/HLG モニタLUT還元、`Fn` 長押しで撮って出しに反映する2次元カラー/WBパッド、単写再生時の合焦点AF枠表示 |
 | **画質** | **4.9K超解像 & 全幅ビニング録画** | ✅ | 4.9Kオーバーサンプリング（1080p `8/10bit 4:2:2`、4K 150M）および 1080p `3×3` ハードウェア全幅ビニングによる低ローリングシャッター録画（RAMのみ・フラッシュ非書込） |
@@ -92,8 +92,8 @@ Agent が **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases
 | :--- | :--- |
 | 各機能の詳しい使い方・SDカード配置・仕様を確認する | **[ユーザーガイド（英語）](docs/user-guide.en.md)** · [中国語](docs/user-guide.md) |
 | 手動USB導入・完全アンインストール・ビルド手順・構成を見る | **[開発者ガイド（英語）](docs/developer-guide.en.md)** · [中国語](docs/developer-guide.md) |
-| `.cube` / `.xmp` / `.dcp` や参照写真から `.zplook` フィルタを作成する | **[フィルタ学習 Skill](.agents/skills/zve10-look-train/SKILL.md)** · [オンラインフィルタ市場](https://nolan2628.github.io/ZVE10-Looks/) |
-| AI生成・写真トレース・ローカル抽出で5視点 `.zppose` パックを作る | **[ポーズ作成＆パック Skill](.agents/skills/zve10-pose-pack/SKILL.md)** |
+| `.cube` / `.xmp` / `.dcp` や参照写真から `.zplook` フィルタを作成する | **[フィルタ学習 Skill](.agents/skills/zve10-look-train/SKILL.md)** · [ZVP-Share フィルタ市場](https://nolan2628.github.io/ZVP-Share/) |
+| AI生成・写真トレース・ローカル抽出で5視点 `.zppose` パックを作る | **[ポーズ作成＆パック Skill](.agents/skills/zve10-pose-pack/SKILL.md)** · [ZVP-Share ポーズ市場](https://nolan2628.github.io/ZVP-Share/) |
 | 仮想モードダイヤル・カラーパイプライン解析・UI設計仕様を読む | [仮想モードダイヤル](docs/virtual-mode-dial.md) · [カラーパイプライン解析](docs/zve10_color_pipeline_map.md) · [DESIGN.md](DESIGN.md) |
 
 ---

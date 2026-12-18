@@ -9,7 +9,7 @@
 <p>
   <img src="https://img.shields.io/badge/Camera-Sony%20ZV--E10%20(Gen%201)-black?style=flat-square" height="20" alt="กล้องที่รองรับ">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" height="20" alt="GPL-3.0 License"></a>
-  <a href="https://nolan2628.github.io/ZVE10-Looks/"><img src="https://img.shields.io/badge/ZVE10--Looks-Online%20Look%20Hub-e06d53?style=flat-square" height="20" alt="คลังฟิลเตอร์ออนไลน์"></a>
+  <a href="https://nolan2628.github.io/ZVP-Share/"><img src="https://img.shields.io/badge/ZVP--Share-Looks%20%26%20Poses%20Hub-2563eb?style=flat-square" height="20" alt="ZVP-Share คลังฟิลเตอร์และท่าโพส"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/stargazers"><img src="https://img.shields.io/github/stars/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Stars"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/issues"><img src="https://img.shields.io/github/issues/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Issues"></a>
   <a href="https://discord.gg/wdF3y3xCYR"><img src="https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white" height="20" alt="Discord"></a>
@@ -18,7 +18,7 @@
 
 [English](README.en.md) · [简体中文](README.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · **ภาษาไทย**
 
-[ฟีเจอร์ทั้งหมด](#-ฟีเจอร์ทั้งหมด) · [เริ่มต้นใช้งาน](#-เริ่มต้นใช้งาน) · [ปุ่มลัดและท่าทาง](#-ปุ่มลัดและท่าทาง) · [คู่มือและเครื่องมือสร้างคอนเทนต์](#-คู่มือและเครื่องมือสร้างคอนเทนต์) · [คลังฟิลเตอร์ออนไลน์](https://nolan2628.github.io/ZVE10-Looks/) · [ชุมชน](#-ชุมชน) · [สนับสนุนโครงการ](#สนับสนุนโครงการ)
+[ฟีเจอร์ทั้งหมด](#-ฟีเจอร์ทั้งหมด) · [เริ่มต้นใช้งาน](#-เริ่มต้นใช้งาน) · [ปุ่มลัดและท่าทาง](#-ปุ่มลัดและท่าทาง) · [คู่มือและเครื่องมือสร้างคอนเทนต์](#-คู่มือและเครื่องมือสร้างคอนเทนต์) · [ZVP-Share คลังฟิลเตอร์และท่าโพส](https://nolan2628.github.io/ZVP-Share/) · [ชุมชน](#-ชุมชน) · [สนับสนุนโครงการ](#สนับสนุนโครงการ)
 
 </div>
 
@@ -31,8 +31,8 @@
 
 | หมวดหมู่ | ฟีเจอร์หลัก | สถานะ | คำอธิบายสั้นๆ |
 | :---: | :--- | :---: | :--- |
-| **หน้าต่างซ้อน** | **ลิ้นชักฟิลเตอร์ปัดซ้าย** | ✅ | ฝังแพ็กฟิล์มในตัว 2 ชุด (V2 67 แบบ & V1 56 แบบ ไม่ต้องใช้การ์ด SD), ปรับจูนสด 9 ค่า, นำเข้า `.zplook` จากการ์ด SD และใช้งานร่วมกับ [คลังฟิลเตอร์ออนไลน์](https://nolan2628.github.io/ZVE10-Looks/) |
-| **จอภาพ** | **ไกด์ท่าโพสลายเส้น (Pose Guide)** | ✅ | ปัดจากขอบขวาเพื่อซ้อนลายเส้นบนหน้าจอ จัดกลางกรอบ 16:9 หลบแถบข้อมูลล่าง สลับแพ็ก `.zppose` เปลี่ยน 5 มุมกล้อง ดูคลัง `2×3` กลับด้าน และหมุนได้ 4 ทิศทาง |
+| **หน้าต่างซ้อน** | **ลิ้นชักฟิลเตอร์ปัดซ้าย** | ✅ | ฝังแพ็กฟิล์มในตัว 2 ชุด (V2 67 แบบ & V1 56 แบบ ไม่ต้องใช้การ์ด SD), ปรับจูนสด 9 ค่า, นำเข้า `.zplook` จากการ์ด SD และใช้งานร่วมกับ [ZVP-Share](https://nolan2628.github.io/ZVP-Share/) |
+| **จอภาพ** | **ไกด์ท่าโพสลายเส้น (Pose Guide)** | ✅ | ปัดจากขอบขวาเพื่อซ้อนลายเส้นบนหน้าจอ จัดกลางกรอบ 16:9 หลบแถบข้อมูลล่าง สลับแพ็ก `.zppose` เปลี่ยน 5 มุมกล้อง ดูคลัง `2×3` กลับด้าน หมุนได้ 4 ทิศทาง พร้อมโหลดและรวมแพ็กจาก [ZVP-Share](https://nolan2628.github.io/ZVP-Share/) |
 | **จอภาพ** | **ปรับสีจอ LCD / กรอบสัดส่วน** | ✅ | แผงปรับสีจอโปร่งแสง (แก้สีเฉพาะจอหลัง ไม่มีผลต่อไฟล์ภาพจริง) พร้อมกรอบสัดส่วน 12 แบบและเส้นกฎสามส่วน |
 | **จอภาพ** | **LUT จอ / พาเลตต์สี / กรอบ AF** | ✅ | แปลงสีมอนิเตอร์ Log/HLG, กด `Fn` ค้างเปิดพาเลตต์สี/WB 2 มิติจบหลังกล้อง และแสดงกรอบจุดโฟกัสตอนดูภาพเดี่ยว |
 | **ภาพ** | **4.9K Oversampling & Full-FOV Binning** | ✅ | ปลดล็อก 4.9K Oversampling (1080p `8/10bit 4:2:2`, 4K 150M) และ 1080p `3×3` Full-FOV Binning ลดอาการ Rolling Shutter ทำงานใน RAM ไม่เขียนทับ Flash |
@@ -92,8 +92,8 @@ AI Agent จะดาวน์โหลดไบนารีรุ่น **Full 
 | :--- | :--- |
 | อ่านวิธีใช้งานฟีเจอร์ทั้งหมด โครงสร้างโฟลเดอร์บน SD และสเปก | **[คู่มือผู้ใช้ (ภาษาอังกฤษ)](docs/user-guide.en.md)** · [ภาษาจีน](docs/user-guide.md) |
 | ติดตั้งผ่านคำสั่ง USB ถอนการติดตั้ง คอมไพล์เอง และดูโครงสร้างโค้ด | **[คู่มือนักพัฒนา (ภาษาอังกฤษ)](docs/developer-guide.en.md)** · [ภาษาจีน](docs/developer-guide.md) |
-| เทรนฟิลเตอร์ `.zplook` เองจาก `.cube` / `.xmp` / `.dcp` หรือคู่ภาพอ้างอิง | **[Skill เทรนฟิลเตอร์](.agents/skills/zve10-look-train/SKILL.md)** · [คลังฟิลเตอร์ออนไลน์](https://nolan2628.github.io/ZVE10-Looks/) |
-| สร้างแพ็กท่าโพส 5 มุม `.zppose` ด้วย AI วาดใหม่จากรูปจริง หรือ `--from-photo` | **[Skill สร้างและแพ็กท่าโพส](.agents/skills/zve10-pose-pack/SKILL.md)** |
+| เทรนฟิลเตอร์ `.zplook` เองจาก `.cube` / `.xmp` / `.dcp` หรือคู่ภาพอ้างอิง | **[Skill เทรนฟิลเตอร์](.agents/skills/zve10-look-train/SKILL.md)** · [ZVP-Share](https://nolan2628.github.io/ZVP-Share/) |
+| สร้างแพ็กท่าโพส 5 มุม `.zppose` ด้วย AI วาดใหม่จากรูปจริง หรือ `--from-photo` | **[Skill สร้างและแพ็กท่าโพส](.agents/skills/zve10-pose-pack/SKILL.md)** · [ZVP-Share](https://nolan2628.github.io/ZVP-Share/) |
 | เจาะลึกสถาปัตยกรรมแป้นหมุนโหมดเสมือน ท่อสี หรือข้อกำหนด UI 640×480 | [Virtual Mode Dial](docs/virtual-mode-dial.md) · [Color Pipeline Map](docs/zve10_color_pipeline_map.md) · [DESIGN.md](DESIGN.md) |
 
 ---

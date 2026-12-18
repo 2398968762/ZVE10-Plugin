@@ -9,7 +9,7 @@
 <p>
   <img src="https://img.shields.io/badge/适用机型-Sony%20ZV--E10%20(一代)-black?style=flat-square" height="20" alt="适用机型">
   <a href="LICENSE"><img src="https://img.shields.io/badge/开源协议-GPLv3-blue?style=flat-square" height="20" alt="GPL-3.0 License"></a>
-  <a href="https://nolan2628.github.io/ZVE10-Looks/"><img src="https://img.shields.io/badge/ZVE10--Looks-在线滤镜市场-e06d53?style=flat-square" height="20" alt="在线滤镜市场"></a>
+  <a href="https://nolan2628.github.io/ZVP-Share/"><img src="https://img.shields.io/badge/ZVP--Share-滤镜与姿势市场-2563eb?style=flat-square" height="20" alt="ZVP-Share 滤镜与姿势市场"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/stargazers"><img src="https://img.shields.io/github/stars/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Stars"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/issues"><img src="https://img.shields.io/github/issues/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Issues"></a>
   <a href="https://discord.gg/wdF3y3xCYR"><img src="https://img.shields.io/badge/Discord-交流群-5865F2?style=flat-square&logo=discord&logoColor=white" height="20" alt="Discord"></a>
@@ -18,7 +18,7 @@
 
 [English](README.en.md) · **简体中文** · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [ภาษาไทย](README.th.md)
 
-[功能一览](#-功能一览) · [快速开始](#-快速开始) · [常用快捷操作](#-常用快捷操作) · [文档与创作指南](#-文档与创作指南) · [在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) · [社区交流](#-社区交流) · [赞助支持](#赞助支持)
+[功能一览](#-功能一览) · [快速开始](#-快速开始) · [常用快捷操作](#-常用快捷操作) · [文档与创作指南](#-文档与创作指南) · [ZVP-Share 滤镜与姿势市场](https://nolan2628.github.io/ZVP-Share/) · [社区交流](#-社区交流) · [赞助支持](#赞助支持)
 
 </div>
 
@@ -31,8 +31,8 @@
 
 | 分类 | 核心功能 | 状态 | 一句话说明 |
 | :---: | :--- | :---: | :--- |
-| **浮层** | **左滑滤镜抽屉** | ✅ | 免卡内置 V2 / V1 共两套 56 款胶片滤镜、9 项实时微调与 SD 卡 `.zplook` 热导入，搭配 [在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) 试色打包 |
-| **显示** | **人像姿势线稿引导** | ✅ | 右缘内滑直达主屏浮窗，16:9 居中避让底栏、按包名切换 `.zppose`、同套 5 视角与 `2×3` 多图预览、镜像与 4 向旋转 |
+| **浮层** | **左滑滤镜抽屉** | ✅ | 免卡内置 V2 / V1 共两套 56 款胶片滤镜、9 项实时微调与 SD 卡 `.zplook` 热导入，搭配 [ZVP-Share 滤镜市场](https://nolan2628.github.io/ZVP-Share/) 试色打包 |
+| **显示** | **人像姿势线稿引导** | ✅ | 右缘内滑直达主屏浮窗，16:9 居中避让底栏、按包名切换 `.zppose`、同套 5 视角与 `2×3` 多图预览、镜像与 4 向旋转，搭配 [ZVP-Share 姿势市场](https://nolan2628.github.io/ZVP-Share/) 预览合包 |
 | **显示** | **屏幕校色 / 构图遮罩** | ✅ | 仅改善机背 LCD 观感（不影响原片）的透明实时校色工作台；12 档画幅遮罩与三分辅助线 |
 | **显示** | **监看还原 / 伪色 / 调色盘 / 对焦框** | ✅ | Log/HLG 监看还原与仅监看伪色曝光辅助（阈值支持 SD 卡 `FALSECOLOR.TXT`）、长按 `Fn` 二维调色盘直出成片、单张照片回放自动显示合焦框 |
 | **影像** | **4.9K 超采 & 全幅合并采样** | ✅ | 解锁 4.9K 超采（1080p `8/10bit 422`、4K 150M）与 1080p `3×3` 硬件全幅合并低果冻录制，纯内存不写闪存 |
@@ -87,8 +87,8 @@ Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE
 | :--- | :--- |
 | 查看各项功能的完整玩法、SD 卡目录与参数说明 | **[使用指南（中文）](docs/user-guide.md)** · [English](docs/user-guide.en.md) |
 | 手动命令行推机、卸载、从源码交叉编译与目录结构 | **[安装与开发者说明（中文）](docs/developer-guide.md)** · [English](docs/developer-guide.en.md) |
-| 用 `.cube` / `.xmp` / `.dcp` 或参考图训练自定义滤镜并打 `.zplook` 包 | **[滤镜训练 Skill](.agents/skills/zve10-look-train/SKILL.md)** · [在线滤镜市场](https://nolan2628.github.io/ZVE10-Looks/) |
-| 用 AI 生图、真实照片重绘或本地抽线制作 5 视角 `.zppose` 姿势包 | **[姿势制作与打包 Skill](.agents/skills/zve10-pose-pack/SKILL.md)** |
+| 用 `.cube` / `.xmp` / `.dcp` 或参考图训练自定义滤镜并打 `.zplook` 包 | **[滤镜训练 Skill](.agents/skills/zve10-look-train/SKILL.md)** · [ZVP-Share 滤镜市场](https://nolan2628.github.io/ZVP-Share/) |
+| 用 AI 生图、真实照片重绘或本地抽线制作 5 视角 `.zppose` 姿势包 | **[姿势制作与打包 Skill](.agents/skills/zve10-pose-pack/SKILL.md)** · [ZVP-Share 姿势市场](https://nolan2628.github.io/ZVP-Share/) |
 | 了解虚拟模式拨盘、色彩管线逆向或 640×480 UI 规范 | [虚拟模式拨盘](docs/virtual-mode-dial.md) · [色彩管道映射](docs/zve10_color_pipeline_map.md) · [DESIGN.md](DESIGN.md) |
 
 ---

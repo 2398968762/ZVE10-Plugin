@@ -19,7 +19,7 @@
 ## 2. Film Color Filters & 2D Color Pad
 
 > [!TIP]
-> **🌐 [ZVE10-Looks Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/)**: Preview looks in-browser with 4-channel hardware response simulation across 4 reference scenes or your own photos, and export custom `.zplook` bundles (up to 64 looks).
+> **🌐 [ZVP-Share Online Looks & Poses Hub](https://nolan2628.github.io/ZVP-Share/)**: Preview looks in-browser with 4-channel hardware response simulation across 4 reference scenes or your own photos, and export custom `.zplook` bundles (up to 64 looks).
 
 ### Dual Built-In Packs & SD Hot-Import
 - Ships card-free with both **Built V2 (default, 56 calibrated presets)** and **Built V1 (classic 56 presets)** covering Sony 12 / Fuji 11 / Ricoh GR 7 / Lumix G9M2 7 / Pentax 5 / Leica M8 / ARRI 10 / Hasselblad X2D & HNCS 3, switchable anytime from the drawer's **SD** list with reboot persistence.
@@ -41,6 +41,9 @@
 ---
 
 ## 3. Portrait Pose Line-Art Guides (`.zppose` / Loose Images)
+
+> [!TIP]
+> **🌐 [ZVP-Share Portrait Pose Guides](https://nolan2628.github.io/ZVP-Share/)**: Switch to the **Pose Guides** tab to preview multi-angle `.zppose` packs in a 1:1 camera viewfinder simulator (colors, opacity, mirror, rotate, and custom photo backdrop), merge multiple packs with a live `<= 512 KiB` RAM fast-cache meter, or submit your own packs.
 
 ### Creating Line Art & Packing into `.zppose` (Recommended, `< 5ms` Switching)
 Pose guides can be created through 4 workflows and packed via [`tools/pack_pose_bundle.py`](../tools/pack_pose_bundle.py) into compact 2-bit RLE `.zppose` packs (~70 KB per 5-angle set; packs `<= 512 KiB` remain cached in RAM while active):

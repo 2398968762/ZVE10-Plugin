@@ -9,7 +9,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 <p>
   <img src="https://img.shields.io/badge/Camera-Sony%20ZV--E10%20(Gen%201)-black?style=flat-square" height="20" alt="Target Camera">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" height="20" alt="GPL-3.0 License"></a>
-  <a href="https://nolan2628.github.io/ZVE10-Looks/"><img src="https://img.shields.io/badge/ZVE10--Looks-Online%20Look%20Hub-e06d53?style=flat-square" height="20" alt="Online Look Hub"></a>
+  <a href="https://nolan2628.github.io/ZVP-Share/"><img src="https://img.shields.io/badge/ZVP--Share-Looks%20%26%20Poses%20Hub-2563eb?style=flat-square" height="20" alt="ZVP-Share Hub"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/stargazers"><img src="https://img.shields.io/github/stars/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Stars"></a>
   <a href="https://github.com/nolan2628/ZVE10-Plugin/issues"><img src="https://img.shields.io/github/issues/nolan2628/ZVE10-Plugin?style=flat-square" height="20" alt="GitHub Issues"></a>
   <a href="https://discord.gg/wdF3y3xCYR"><img src="https://img.shields.io/badge/Discord-Join%20Community-5865F2?style=flat-square&logo=discord&logoColor=white" height="20" alt="Discord"></a>
@@ -18,7 +18,7 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 
 **English** · [简体中文](README.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [ภาษาไทย](README.th.md)
 
-[Features](#-features) · [Quick Start](#-quick-start) · [Quick Controls](#-quick-controls) · [Docs & Creator Guides](#-docs--creator-guides) · [Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/) · [Community](#-community) · [Sponsor](#sponsor)
+[Features](#-features) · [Quick Start](#-quick-start) · [Quick Controls](#-quick-controls) · [Docs & Creator Guides](#-docs--creator-guides) · [ZVP-Share Hub](https://nolan2628.github.io/ZVP-Share/) · [Community](#-community) · [Sponsor](#sponsor)
 
 </div>
 
@@ -31,8 +31,8 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 
 | Area | Feature | Status | Summary |
 | :---: | :--- | :---: | :--- |
-| **Overlay** | **Swipe-Right Filter Drawer** | ✅ | Dual card-free built-in 56-look film packs (V2 & V1), 9-axis live tuning, SD `.zplook` hot-import & [Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/) |
-| **Display** | **Portrait Pose Line-Art Guide** | ✅ | Right-edge swipe live overlay centered in 16:9 above the stock bar, `.zppose` pack switcher, 5-angle cycling, `2×3` thumbnail picker, mirror & 4-way rotate |
+| **Overlay** | **Swipe-Right Filter Drawer** | ✅ | Dual card-free built-in 56-look film packs (V2 & V1), 9-axis live tuning, SD `.zplook` hot-import & [ZVP-Share Hub](https://nolan2628.github.io/ZVP-Share/) |
+| **Display** | **Portrait Pose Line-Art Guide** | ✅ | Right-edge swipe live overlay centered in 16:9 above the stock bar, `.zppose` pack switcher, 5-angle cycling, `2×3` thumbnail picker, mirror, 4-way rotate & [ZVP-Share Poses](https://nolan2628.github.io/ZVP-Share/) |
 | **Display** | **LCD Calibration / Aspect Mask** | ✅ | Rear-LCD-only transparent calibration workbench (zero effect on recorded files); 12 aspect masks & rule-of-thirds guides |
 | **Display** | **Monitor LUT / Color Pad / AF Box** | ✅ | Log/HLG Monitor LUT restore, long-press `Fn` 2D Color/WB pad baked SOOC, and single-photo playback focus box |
 | **Image** | **4.9K Oversampling & Full-FOV Binning** | ✅ | 4.9K oversampling (1080p `8/10-bit 4:2:2`, 4K 150M) and 1080p `3×3` hardware full-FOV binning for reduced rolling shutter, RAM-only |
@@ -87,8 +87,8 @@ The Agent automatically fetches the matching **`full`** or **`lite`** release bi
 | :--- | :--- |
 | Detailed feature walkthrough, SD card folders & specs | **[User Guide (English)](docs/user-guide.en.md)** · [简体中文](docs/user-guide.md) |
 | Manual USB install, full uninstall, source build & repo layout | **[Developer Guide (English)](docs/developer-guide.en.md)** · [简体中文](docs/developer-guide.md) |
-| Train custom `.zplook` filters from `.cube` / `.xmp` / `.dcp` or photo pairs | **[Filter Training Skill](.agents/skills/zve10-look-train/SKILL.md)** · [Online Look Hub](https://nolan2628.github.io/ZVE10-Looks/) |
-| Create 5-angle `.zppose` pose packs via AI generation, photo redraw, or `--from-photo` | **[Pose Creation & Packing Skill](.agents/skills/zve10-pose-pack/SKILL.md)** |
+| Train custom `.zplook` filters from `.cube` / `.xmp` / `.dcp` or photo pairs | **[Filter Training Skill](.agents/skills/zve10-look-train/SKILL.md)** · [ZVP-Share Looks](https://nolan2628.github.io/ZVP-Share/) |
+| Create 5-angle `.zppose` pose packs via AI generation, photo redraw, or `--from-photo` | **[Pose Creation & Packing Skill](.agents/skills/zve10-pose-pack/SKILL.md)** · [ZVP-Share Poses](https://nolan2628.github.io/ZVP-Share/) |
 | Deep dives: Virtual Mode Dial, color pipeline RE, or 640×480 UI spec | [Virtual Mode Dial](docs/virtual-mode-dial.md) · [Color Pipeline Map](docs/zve10_color_pipeline_map.md) · [DESIGN.md](DESIGN.md) |
 
 ---
