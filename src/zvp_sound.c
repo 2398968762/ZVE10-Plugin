@@ -1182,6 +1182,7 @@ static void scan_fsys_dir(zvp_sound_mgr_t *mgr, const char *dir_path)
     }
 
     uint32_t added = 0u;
+    int lfn_state = 0; /* 0=未探测, 1=支持LFN(exFAT), 2=需SFN(FAT32) */
     do {
         const char *fname = NULL;
         memcpy(&fname, find_info + 0u, sizeof(fname));
@@ -1190,12 +1191,42 @@ static void scan_fsys_dir(zvp_sound_mgr_t *mgr, const char *dir_path)
             char full[ZVP_SOUND_PATH_LEN];
             int fn = snprintf(full, sizeof(full), "%s/%s", dir_path, fname);
             if (fn > 0 && (size_t)fn < sizeof(full)) {
+                const char *open_path = full;
+                char alt_full[ZVP_SOUND_PATH_LEN];
+                alt_full[0] = '\0';
+                if (!zvp_fsys_is_valid_83_segment(fname)) {
+                    char sfn[16];
+                    if (zvp_fsys_extract_find_info_sfn(find_info, sfn, sizeof(sfn)) &&
+                        strcmp(sfn, fname) != 0) {
+                        int an = snprintf(alt_full, sizeof(alt_full), "%s/%s", dir_path, sfn);
+                        if (an <= 0 || (size_t)an >= sizeof(alt_full)) {
+                            alt_full[0] = '\0';
+                        }
+                    }
+                    if (alt_full[0] != '\0') {
+                        if (lfn_state == 0 && g_fsys_open && g_fsys_close) {
+                            int fh = -1;
+                            int orc = g_fsys_open(full, &fh, 0);
+                            if (orc == ZVP_FSYS_ERR_INVALID_PATH) {
+                                lfn_state = 2;
+                            } else {
+                                if (orc == 0 && fh >= 0) {
+                                    (void)g_fsys_close(fh);
+                                }
+                                lfn_state = 1;
+                            }
+                        }
+                        if (lfn_state == 2) {
+                            open_path = alt_full;
+                        }
+                    }
+                }
                 uint32_t prev_cnt = mgr->count;
-                add_item(mgr, fname, full, false, 0u);
+                add_item(mgr, fname, open_path, false, 0u);
                 if (mgr->count > prev_cnt) {
                     added++;
                     sound_logf("sound Fsys 发现 WAV: %s (attr=0x%02x pat=%s)",
-                               full, (unsigned)attr, matched_pattern);
+                               open_path, (unsigned)attr, matched_pattern);
                 }
             }
         }

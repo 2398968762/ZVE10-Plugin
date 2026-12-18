@@ -795,18 +795,30 @@ static void try_add_sd_bundle(zvp_lut_sd_item_t *items,
                               uint32_t *io_count,
                               uint8_t *scratch_buf,
                               const char *name,
-                              const char *full_path)
+                              const char *full_path,
+                              const char *alt_sfn_path)
 {
     if (!items || !io_count || *io_count >= max_items || !scratch_buf || !name || !full_path) {
         return;
     }
     for (uint32_t i = 0u; i < *io_count; i++) {
-        if (strcmp(items[i].path, full_path) == 0) {
+        if (strcmp(items[i].path, full_path) == 0 ||
+            (alt_sfn_path && alt_sfn_path[0] && strcmp(items[i].path, alt_sfn_path) == 0)) {
             return;
         }
     }
+    const char *used_path = full_path;
     size_t got = 0u;
     int rrc = zvp_hal_read_sd_file(full_path, scratch_buf, ZVP_LUT_BUNDLE_MAX_BYTES, &got);
+    if (rrc == ZVP_FSYS_ERR_INVALID_PATH && alt_sfn_path && alt_sfn_path[0]) {
+        /* FAT32 分区拒绝长文件名 (0x80000041)：回退用 PrFILE2 SFN 别名读取，UI 保留可读长名 */
+        got = 0u;
+        rrc = zvp_hal_read_sd_file(alt_sfn_path, scratch_buf, ZVP_LUT_BUNDLE_MAX_BYTES, &got);
+        if (rrc == 0) {
+            used_path = alt_sfn_path;
+            zvp_logf("[lut] sd FAT32 SFN 回退成功: %s -> %s", full_path, alt_sfn_path);
+        }
+    }
     if (rrc != 0) {
         zvp_logf("[lut] sd read(%s) skip rc=%d", full_path, rrc);
         return;
@@ -814,17 +826,17 @@ static void try_add_sd_bundle(zvp_lut_sd_item_t *items,
     uint32_t lcnt = 0u;
     int vrc = zvp_lut_validate_bundle(scratch_buf, got, &lcnt, NULL);
     if (vrc != 0) {
-        zvp_logf("[lut] sd validate(%s len=%u) skip rc=%d", full_path, (unsigned)got, vrc);
+        zvp_logf("[lut] sd validate(%s len=%u) skip rc=%d", used_path, (unsigned)got, vrc);
         return;
     }
     zvp_lut_sd_item_t *it = &items[(*io_count)++];
     memset(it, 0, sizeof(*it));
     snprintf(it->name, sizeof(it->name), "%s", name);
-    snprintf(it->path, sizeof(it->path), "%s", full_path);
+    snprintf(it->path, sizeof(it->path), "%s", used_path);
     it->size = (uint32_t)got;
     it->look_count = (uint8_t)lcnt;
     it->is_embedded = false;
-    zvp_logf("[lut] sd 发现有效包: %s (%u款, %uB)", full_path, (unsigned)lcnt, (unsigned)got);
+    zvp_logf("[lut] sd 发现有效包: %s (%u款, %uB)", used_path, (unsigned)lcnt, (unsigned)got);
 }
 
 static void scan_fsys_dir(const char *dir_path,
@@ -856,9 +868,20 @@ static void scan_fsys_dir(const char *dir_path,
             uint8_t attr = find_info[38u];
             if (fname && fname[0] && fname[0] != '.' && (attr & 0x10u) == 0u && ends_with_zplook_ci(fname)) {
                 char full[ZVP_LUT_SD_PATH_LEN];
+                char sfn[16];
+                char alt_full[ZVP_LUT_SD_PATH_LEN];
+                alt_full[0] = '\0';
+                if (zvp_fsys_extract_find_info_sfn(find_info, sfn, sizeof(sfn)) &&
+                    strcmp(sfn, fname) != 0) {
+                    int an = snprintf(alt_full, sizeof(alt_full), "%s/%s", dir_path, sfn);
+                    if (an <= 0 || (size_t)an >= sizeof(alt_full)) {
+                        alt_full[0] = '\0';
+                    }
+                }
                 int fn = snprintf(full, sizeof(full), "%s/%s", dir_path, fname);
                 if (fn > 0 && (size_t)fn < sizeof(full)) {
-                    try_add_sd_bundle(items, max_items, io_count, scratch_buf, fname, full);
+                    try_add_sd_bundle(items, max_items, io_count, scratch_buf, fname, full,
+                                      alt_full[0] ? alt_full : NULL);
                 }
             }
         } while (*io_count < max_items && s_fsys_find_next(find_info) == 0);
@@ -881,7 +904,7 @@ static void scan_posix_dir(const char *dir_path,
             char full[ZVP_LUT_SD_PATH_LEN];
             int n = snprintf(full, sizeof(full), "%s/%s", dir_path, ent->d_name);
             if (n > 0 && (size_t)n < sizeof(full)) {
-                try_add_sd_bundle(items, max_items, io_count, scratch_buf, ent->d_name, full);
+                try_add_sd_bundle(items, max_items, io_count, scratch_buf, ent->d_name, full, NULL);
             }
         }
     }
@@ -1005,6 +1028,7 @@ static void scan_pose_fsys_dir(const char *dir_path,
     char pat[ZVP_POSE_PATH_LEN];
     int pn = snprintf(pat, sizeof(pat), "%s/*.*", dir_path);
     if (pn > 0 && (size_t)pn < sizeof(pat)) {
+        int lfn_state = 0; /* 0=未探测, 1=支持LFN(exFAT), 2=需SFN(FAT32) */
         zvp_hal_fsys_io_lock();
         int rc = s_fsys_find_first(pat, 0x80u, find_info);
         if (rc == 0) {
@@ -1017,8 +1041,38 @@ static void scan_pose_fsys_dir(const char *dir_path,
                     char full[ZVP_POSE_PATH_LEN];
                     int fn = snprintf(full, sizeof(full), "%s/%s", dir_path, fname);
                     if (fn > 0 && (size_t)fn < sizeof(full)) {
+                        const char *open_path = full;
+                        char alt_full[ZVP_POSE_PATH_LEN];
+                        alt_full[0] = '\0';
+                        if (!zvp_fsys_is_valid_83_segment(fname)) {
+                            char sfn[16];
+                            if (zvp_fsys_extract_find_info_sfn(find_info, sfn, sizeof(sfn)) &&
+                                strcmp(sfn, fname) != 0) {
+                                int an = snprintf(alt_full, sizeof(alt_full), "%s/%s", dir_path, sfn);
+                                if (an <= 0 || (size_t)an >= sizeof(alt_full)) {
+                                    alt_full[0] = '\0';
+                                }
+                            }
+                            if (alt_full[0] != '\0') {
+                                if (lfn_state == 0 && s_fsys_open && s_fsys_close) {
+                                    int fh = -1;
+                                    int orc = s_fsys_open(full, &fh, 0);
+                                    if (orc == ZVP_FSYS_ERR_INVALID_PATH) {
+                                        lfn_state = 2;
+                                    } else {
+                                        if (orc == 0 && fh >= 0) {
+                                            (void)s_fsys_close(fh);
+                                        }
+                                        lfn_state = 1;
+                                    }
+                                }
+                                if (lfn_state == 2) {
+                                    open_path = alt_full;
+                                }
+                            }
+                        }
                         add_pose_sd_entry(items, max_items, io_count, io_bundles, io_imgs,
-                                          fname, full, fmt);
+                                          fname, open_path, fmt);
                     }
                 }
             } while (*io_count < max_items && s_fsys_find_next(find_info) == 0);

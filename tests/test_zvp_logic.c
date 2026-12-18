@@ -8827,6 +8827,7 @@ static int g_dx_mkdir_calls = 0;
 static char g_dx_last_write_dir[256];
 static int g_dx_detach_calls = 0;
 static zvp_dexp_ctx_t *g_dx_detach_ctx = NULL;
+static bool g_dx_fat32_strict = false;
 
 static void dx_mock_ghost_detach(void)
 {
@@ -8855,6 +8856,7 @@ static void dx_mock_reset(void)
     g_dx_last_write_dir[0] = '\0';
     g_dx_detach_calls = 0;
     g_dx_detach_ctx = NULL;
+    g_dx_fat32_strict = false;
     zvp_dexp_reset_noted_jpg();
 }
 
@@ -8901,6 +8903,15 @@ static int dx_mock_read_range(const char *path, size_t offset, void *buf, size_t
 static int dx_mock_write(const char *dir, const char *path, const void *buf, size_t len)
 {
     if (dir) snprintf(g_dx_last_write_dir, sizeof(g_dx_last_write_dir), "%s", dir);
+    if (g_dx_fat32_strict && path) {
+        const char *base = strrchr(path, '/');
+        const char *bs = strrchr(path, '\\');
+        if (bs && (!base || bs > base)) base = bs;
+        base = base ? (base + 1) : path;
+        if (!zvp_fsys_is_valid_83_segment(base)) {
+            return ZVP_FSYS_ERR_INVALID_PATH;
+        }
+    }
     return dx_mock_put(path, (const uint8_t *)buf, len);
 }
 
@@ -9233,6 +9244,61 @@ static void test_dexp_state_machine_and_fallback(void)
     assert(ctx.last_err == ZVP_DEXP_ERR_NONE);
     assert(ctx.job_used_fallback);
     assert(strcmp(ctx.last_output_name, "DE_0326_0327_2.JPG") == 0);
+
+    /* Issue #114: FAT32 严格 8.3 校验 + 原片在 B: 盘时优先写 B:/ZVP/DOUBLE 8.3 短名 */
+    {
+        const char *bp1 = "B:\\DCIM\\10461218\\DSC00468.JPG";
+        const char *bp2 = "B:\\DCIM\\10461218\\DSC00469.JPG";
+        dx_make_src_jpeg(bp1, 50u, 70u, 90u);
+        dx_make_src_jpeg(bp2, 120u, 40u, 60u);
+        g_dx_fat32_strict = true;
+        zvp_dexp_config_t std_cfg;
+        zvp_dexp_default_config(&std_cfg);
+        zvp_dexp_set_config(&ctx, &std_cfg);
+
+        /* 第 1 组：DE_0468_0469.JPG 返回 0x80000041 -> 同盘符回退 DE046869.JPG */
+        g_dx_seq = 20u;
+        zvp_dexp_note_jpg_write(bp1, 6);
+        now += 10u;
+        (void)zvp_dexp_tick(&ctx, now);
+        now += ZVP_DEXP_QUIET_MS;
+        assert(zvp_dexp_tick(&ctx, now));
+        assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_2, &now));
+
+        g_dx_seq = 21u;
+        zvp_dexp_note_jpg_write(bp2, 6);
+        now += 10u;
+        (void)zvp_dexp_tick(&ctx, now);
+        now += ZVP_DEXP_QUIET_MS;
+        assert(zvp_dexp_tick(&ctx, now));
+        assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_1, &now));
+        assert(ctx.last_err == ZVP_DEXP_ERR_NONE);
+        assert(strcmp(ctx.last_output_name, "DE046869.JPG") == 0);
+        assert(strcmp(ctx.last_output_path, "B:/ZVP/DOUBLE/DE046869.JPG") == 0);
+        assert(dx_mock_find("B:/ZVP/DOUBLE/DE046869.JPG") != NULL);
+
+        /* 第 2 组同编号冲突：自动递增为 8.3 短名 D0468_01.JPG */
+        g_dx_seq = 22u;
+        zvp_dexp_note_jpg_write(bp1, 6);
+        now += 10u;
+        (void)zvp_dexp_tick(&ctx, now);
+        now += ZVP_DEXP_QUIET_MS;
+        assert(zvp_dexp_tick(&ctx, now));
+        assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_2, &now));
+
+        g_dx_seq = 23u;
+        zvp_dexp_note_jpg_write(bp2, 6);
+        now += 10u;
+        (void)zvp_dexp_tick(&ctx, now);
+        now += ZVP_DEXP_QUIET_MS;
+        assert(zvp_dexp_tick(&ctx, now));
+        assert(dx_wait_state(&ctx, ZVP_DEXP_ARMED_1, &now));
+        assert(ctx.last_err == ZVP_DEXP_ERR_NONE);
+        assert(strcmp(ctx.last_output_name, "D0468_01.JPG") == 0);
+        assert(strcmp(ctx.last_output_path, "B:/ZVP/DOUBLE/D0468_01.JPG") == 0);
+        assert(dx_mock_find("B:/ZVP/DOUBLE/D0468_01.JPG") != NULL);
+        g_dx_fat32_strict = false;
+    }
 
     /* 关机/退出清理：停止后台线程并释放缓冲 */
     g_dx_seq = 11u;
@@ -10247,6 +10313,7 @@ static struct {
     uint32_t append_calls;
     char     logs[16][256];
     uint32_t log_count;
+    bool     fat32_strict;
     zvp_filter_log_snap_t snap;
 } g_flog_mock;
 
@@ -10283,6 +10350,15 @@ static int mock_flog_append_hdr(const char *dir, const char *path,
                                 const void *data, size_t data_len)
 {
     (void)dir;
+    if (g_flog_mock.fat32_strict && path) {
+        const char *base = strrchr(path, '/');
+        const char *bs = strrchr(path, '\\');
+        if (bs && (!base || bs > base)) base = bs;
+        base = base ? (base + 1) : path;
+        if (!zvp_fsys_is_valid_83_segment(base)) {
+            return ZVP_FSYS_ERR_INVALID_PATH;
+        }
+    }
     snprintf(g_flog_mock.csv_path, sizeof(g_flog_mock.csv_path), "%s", path);
     g_flog_mock.append_calls++;
     if (g_flog_mock.csv_len == 0u && hdr && hdr_len > 0u) {
@@ -10378,7 +10454,17 @@ static void test_filter_log_pipeline(void)
     assert(first_hdr != NULL);
     assert(strstr(first_hdr + 10, "file,path,slot,") == NULL);
 
-    /* 4. 开关持久化与复位 */
+    /* 4. Issue #114: FAT32 拒绝 filter_log.csv (0x80000041) -> 同盘符回退 FLOG.CSV */
+    g_flog_mock.fat32_strict = true;
+    zvp_filter_log_note_photo_write("B:\\DCIM\\10461218\\DSC00468.JPG", 6);
+    assert(zvp_filter_log_tick(&ctx, 2000u));
+    assert(ctx.recorded_count == 3u);
+    assert(ctx.failed_count == 0u);
+    assert(strcmp(g_flog_mock.csv_path, "B:/ZVP/FLOG.CSV") == 0);
+    assert(strcmp(ctx.last_sd_path, "B:/ZVP/FLOG.CSV") == 0);
+    g_flog_mock.fat32_strict = false;
+
+    /* 5. 开关持久化与复位 */
     assert(!zvp_filter_log_toggle(&ctx));
     assert(g_flog_mock.has_cfg);
     zvp_filter_log_ctx_t ctx2;
@@ -10718,9 +10804,50 @@ static void test_raw14_patch_guards_and_legacy_restore(void)
 }
 #endif /* ZVP_ENABLE_RAW14_PATCH */
 
+static void test_fsys_fat32_83_helpers(void)
+{
+    /* 1. 合法 8.3 段 */
+    assert(zvp_fsys_is_valid_83_segment("CANON.WAV"));
+    assert(zvp_fsys_is_valid_83_segment("DE046869.JPG"));
+    assert(zvp_fsys_is_valid_83_segment("D0468_01.JPG"));
+    assert(zvp_fsys_is_valid_83_segment("FLOG.CSV"));
+    assert(zvp_fsys_is_valid_83_segment("C0036.JSN"));
+    assert(zvp_fsys_is_valid_83_segment("ZVP_AR~1.ZPL"));
+    assert(zvp_fsys_is_valid_83_segment("DOUBLE"));
+
+    /* 2. 非法（超 8.3 / 空 / 多点 / 空格 / 非法字符） */
+    assert(!zvp_fsys_is_valid_83_segment(NULL));
+    assert(!zvp_fsys_is_valid_83_segment(""));
+    assert(!zvp_fsys_is_valid_83_segment(".hidden"));
+    assert(!zvp_fsys_is_valid_83_segment("DE_0468_0469.JPG"));
+    assert(!zvp_fsys_is_valid_83_segment("filter_log.csv"));
+    assert(!zvp_fsys_is_valid_83_segment("zvp_arri10.zplook"));
+    assert(!zvp_fsys_is_valid_83_segment("C0036.JSON"));
+    assert(!zvp_fsys_is_valid_83_segment("a.b.c"));
+    assert(!zvp_fsys_is_valid_83_segment("bad name.jpg"));
+    assert(!zvp_fsys_is_valid_83_segment("trail."));
+
+    /* 3. find_info + 0x4A2 提取 FAT 8.3 SFN */
+    uint8_t fi[2088];
+    memset(fi, 0, sizeof(fi));
+    memcpy(fi + ZVP_FSYS_FIND_INFO_SFN_OFF, "ZVP_AR~1.ZPL", 12u);
+    char sfn[16];
+    assert(zvp_fsys_extract_find_info_sfn(fi, sfn, sizeof(sfn)));
+    assert(strcmp(sfn, "ZVP_AR~1.ZPL") == 0);
+
+    /* 非法 SFN（全零或超长无合法结构）必须拒绝 */
+    memset(fi, 0, sizeof(fi));
+    assert(!zvp_fsys_extract_find_info_sfn(fi, sfn, sizeof(sfn)));
+    memcpy(fi + ZVP_FSYS_FIND_INFO_SFN_OFF, "bad name.jpg", 12u);
+    assert(!zvp_fsys_extract_find_info_sfn(fi, sfn, sizeof(sfn)));
+
+    printf("  [OK] test_fsys_fat32_83_helpers\n");
+}
+
 int main(void)
 {
     test_gate_logic();
+    test_fsys_fat32_83_helpers();
 #if ZVP_FEAT_WIFI5G
     test_wifi5g_cn_lazy_patch_and_recovery();
     test_wifi5g_byte_mismatch_guard();

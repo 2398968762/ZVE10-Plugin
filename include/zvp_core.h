@@ -553,6 +553,79 @@ static inline bool zvp_hal_is_fsys_drive_path(const char *p)
            (p[2] == '/' || p[2] == '\\');
 }
 
+/* Sony libInfraFsys.so fsys_CreatePathInfo() 路径校验失败错误码 (0x80000041)。
+ * FAT12/FAT16/FAT32 分区 (fs_type != 3) 上，libInfraFsys.so 会强制执行严格 DOS 8.3
+ * 校验，长文件名直接被拒并返回该错误码；exFAT (fs_type == 3) 支持 LFN。 */
+#define ZVP_FSYS_ERR_INVALID_PATH   ((int)0x80000041u)
+
+/* Sony libInfraFsys.so Fsys_FindFirst/FindNext 2088 字节 find_info 缓冲中
+ * FAT 8.3 短文件名 (SFN) 偏移（0x4A2..0x4AE，含末尾 NUL 共 13 字节；0x4AF 为 LFN）。 */
+#define ZVP_FSYS_FIND_INFO_SFN_OFF  0x4A2u
+
+/* 判断单个文件名段（不含路径分隔符）是否满足严格 DOS 8.3 规范 */
+static inline bool zvp_fsys_is_valid_83_segment(const char *seg)
+{
+    if (!seg || !seg[0] || seg[0] == '.') {
+        return false;
+    }
+    size_t base_len = 0u;
+    size_t ext_len = 0u;
+    bool in_ext = false;
+    for (size_t i = 0u; seg[i] != '\0'; ++i) {
+        unsigned char c = (unsigned char)seg[i];
+        if (c == '.') {
+            if (in_ext) {
+                return false;
+            }
+            in_ext = true;
+            continue;
+        }
+        if (c <= 0x20u || c >= 0x7Fu ||
+            c == '/' || c == '\\' || c == ':' || c == '*' ||
+            c == '?' || c == '"' || c == '<' || c == '>' || c == '|') {
+            return false;
+        }
+        if (!in_ext) {
+            base_len++;
+            if (base_len > 8u) {
+                return false;
+            }
+        } else {
+            ext_len++;
+            if (ext_len > 3u) {
+                return false;
+            }
+        }
+    }
+    if (base_len == 0u) {
+        return false;
+    }
+    if (in_ext && ext_len == 0u) {
+        return false;
+    }
+    return true;
+}
+
+/* 从 PrFILE2 find_info 缓冲安全提取 8.3 短文件名（仅在合法有效时返回 true） */
+static inline bool zvp_fsys_extract_find_info_sfn(const uint8_t *find_info,
+                                                  char *out_sfn, size_t cap)
+{
+    if (!find_info || !out_sfn || cap < 13u) {
+        return false;
+    }
+    size_t n = 0u;
+    while (n < 12u && find_info[ZVP_FSYS_FIND_INFO_SFN_OFF + n] != 0u) {
+        out_sfn[n] = (char)find_info[ZVP_FSYS_FIND_INFO_SFN_OFF + n];
+        n++;
+    }
+    out_sfn[n] = '\0';
+    if (!zvp_fsys_is_valid_83_segment(out_sfn)) {
+        out_sfn[0] = '\0';
+        return false;
+    }
+    return true;
+}
+
 /* 全局上下文访问与跨模块桥梁（供 UI、LVGL port 与入口层协调） */
 void zvp_logf(const char *fmt, ...);
 uint64_t zvp_monotonic_ms(void);
