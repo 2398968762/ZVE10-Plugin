@@ -2338,48 +2338,9 @@ static void zvp_battery_poll_tick(uint64_t now)
         }
     }
 
-    /* 电量变化率：整数百分比每秒采样，直接算每秒差几乎恒为 0。
-     * 改为记录"涨/跌 1% 用了多少秒"，换算成 %/分钟(×10) 并做 EMA 平滑。 */
-    {
-        static int      s_last_pct = -1;
-        static uint64_t s_change_ms = 0u;
-        static int      s_rate_x10 = 0; /* %/分钟 ×10 */
-        if (ok_p && pct >= 0 && pct <= 100) {
-            if (s_last_pct < 0 || s_change_ms == 0u) {
-                s_last_pct = pct;
-                s_change_ms = now;
-            } else if (pct != s_last_pct) {
-                uint64_t dt = now - s_change_ms;
-                int dp = pct - s_last_pct;
-                if (dt > 0u && dt < 600000u) { /* >10min 视为异常(休眠/跳变)，忽略 */
-                    int rate_x10 = (int)(((int64_t)dp * 600000 + (int64_t)(dt / 2)) / (int64_t)dt);
-                    if (rate_x10 > 300) rate_x10 = 300;
-                    if (rate_x10 < -300) rate_x10 = -300;
-                    s_rate_x10 = (s_rate_x10 * 2 + rate_x10) / 3; /* EMA */
-                }
-                s_last_pct = pct;
-                s_change_ms = now;
-            } else if ((now - s_change_ms) > 90000u && s_rate_x10 != 0) {
-                /* 长时间无变化：电量已满/供电维持，速率缓慢归零 */
-                s_rate_x10 = (s_rate_x10 * 8) / 10;
-            }
-        }
-        /* 阈值基于 NP-FW50 + PD：快充约 1.4~2.2%/分钟，慢充更低 */
-        int st;
-        if (s_rate_x10 <= -3)      st = 1; /* 掉电 */
-        else if (s_rate_x10 < 3)   st = 2; /* 维持 */
-        else if (s_rate_x10 < 10)  st = 3; /* 慢充 */
-        else                       st = 4; /* 快充 */
-        if (g_rt.battery_src == 0) st = 0; /* 纯电池供电时不显示充电状态 */
-        if (st != g_rt.battery_charge_state) {
-            g_rt.battery_charge_state = st;
-            changed = true;
-        }
-    }
     if (changed) {
-        zvp_logf("[bat_ovr] src=%d ext=%d pct=%d chg=%d", g_rt.battery_src,
-                 g_rt.battery_external_power ? 1 : 0, g_rt.battery_percent,
-                 g_rt.battery_charge_state);
+        zvp_logf("[bat_ovr] src=%d ext=%d pct=%d", g_rt.battery_src,
+                 g_rt.battery_external_power ? 1 : 0, g_rt.battery_percent);
         zvp_ui_sync_overlay(&g_rt.ui);
     }
 }

@@ -5,9 +5,8 @@
  *
  * 把外接供电与温度合并为一条右侧对齐的单行文字，取消方框背景与边框，
  * 取消“机身/电池”等文字标签，用颜色区分两路温度：
- *   [98%] [快充] | [31.6°] [36.7°]
+ *   [98%] | [31.6°] [36.7°]
  *   - 电量%：白（≤30% 琥珀，≤15% 红）
- *   - 充电状态短词：掉电红 / 稳定灰 / 慢充琥珀 / 快充绿
  *   - 机身温度：白（≥50.0°C 琥珀，≥60.0°C 红）
  *   - 电池温度：绿（≥45.0°C 琥珀，≥55.0°C 红）
  * 无底色时用 4 向 1px 黑色文字副本描边保证在画面上的可读性。
@@ -23,7 +22,6 @@
 
 enum {
     OV_PCT = 0,
-    OV_CHG,
     OV_SEP,
     OV_BOX,
     OV_BATT,
@@ -97,7 +95,6 @@ void zvp_ui_overlay_status_build(zvp_ui_t *ui, lv_obj_t *scr)
     lv_obj_add_flag(s_ov.win, LV_OBJ_FLAG_HIDDEN);
 
     ov_item_build(&s_ov.it[OV_PCT], s_ov.win, ZVP_COLOR_WHITE);
-    ov_item_build(&s_ov.it[OV_CHG], s_ov.win, ZVP_COLOR_TEXT_SUB);
     ov_item_build(&s_ov.it[OV_SEP], s_ov.win, ZVP_COLOR_TEXT_DIS);
     ov_item_build(&s_ov.it[OV_BOX], s_ov.win, ZVP_COLOR_WHITE);
     ov_item_build(&s_ov.it[OV_BATT], s_ov.win, ZVP_COLOR_EDIT_GREEN);
@@ -158,9 +155,7 @@ static void ov_set_vis(ov_item_t *it, bool vis)
 
 static int32_t ov_gap(int left, int right)
 {
-    if (left == OV_PCT && right == OV_CHG) {
-        return 5;
-    }
+    (void)left;
     if (right == OV_SEP || left == OV_SEP) {
         return 8;
     }
@@ -173,7 +168,7 @@ static int32_t ov_gap(int left, int right)
 /* 从右向左对齐到原厂电池位右缘；只做增量摆放，位置不变不触碰对象 */
 static void ov_relayout(void)
 {
-    static const int k_order[OV_ITEM_CNT] = { OV_PCT, OV_CHG, OV_SEP, OV_BOX, OV_BATT };
+    static const int k_order[OV_ITEM_CNT] = { OV_PCT, OV_SEP, OV_BOX, OV_BATT };
     int seq[OV_ITEM_CNT];
     int n = 0;
     int32_t total = 0;
@@ -239,7 +234,7 @@ void zvp_ui_overlay_status_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         return;
     }
 
-    /* 供电段：电量% + 充电状态短词 */
+    /* 供电段：仅显示电量%（ZV-E10 无快充，不做充电速度推断） */
     bool batt_on = rt->battery_external_power && rt->battery_percent >= 0;
     int pct = rt->battery_percent;
     if (pct < 0) {
@@ -258,28 +253,6 @@ void zvp_ui_overlay_status_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                      (pct <= 15) ? ZVP_COLOR_DANGER_RED
                      : (pct <= 30) ? ZVP_COLOR_FOCUS_AMBER
                                    : ZVP_COLOR_WHITE);
-    }
-
-    static const char *const k_chg_text[5] = {
-        "",
-        ZVP_TR("掉电", "DRN", "XUONG", "放電", "แบตตก"),
-        ZVP_TR("稳定", "HOLD", "GIU", "維持", "คงที่"),
-        ZVP_TR("慢充", "SLOW", "CHAM", "低速充電", "ช้า"),
-        ZVP_TR("快充", "FAST", "NHANH", "高速充電", "เร็ว"),
-    };
-    int chg = rt->battery_charge_state;
-    if (chg < 0 || chg > 4) {
-        chg = 0;
-    }
-    bool chg_vis = batt_on && chg >= 1;
-    ov_set_vis(&s_ov.it[OV_CHG], chg_vis);
-    if (chg_vis) {
-        ov_set_text(&s_ov.it[OV_CHG], k_chg_text[chg]);
-        ov_set_color(&s_ov.it[OV_CHG],
-                     (chg == 1) ? ZVP_COLOR_DANGER_RED
-                     : (chg == 4) ? ZVP_COLOR_EDIT_GREEN
-                     : (chg == 3) ? ZVP_COLOR_FOCUS_AMBER
-                                  : ZVP_COLOR_TEXT_SUB);
     }
 
     /* 温度段：仅两个数值，白=机身 / 绿=电池 */
@@ -309,7 +282,7 @@ void zvp_ui_overlay_status_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     }
 
     /* 供电与温度同时存在时用暗灰竖线分隔 */
-    bool sep_vis = (pct_vis || chg_vis) && (box_vis || batt_vis);
+    bool sep_vis = pct_vis && (box_vis || batt_vis);
     ov_set_vis(&s_ov.it[OV_SEP], sep_vis);
     if (sep_vis) {
         ov_set_text(&s_ov.it[OV_SEP], "|");
