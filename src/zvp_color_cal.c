@@ -289,7 +289,7 @@ static double rec709_filmic_oetf(double lin)
 /* 输入 gamma -> 场景线性光 */
 static double monitor_slog3_linear(double x)
 {
-    double c = clamp01(x) * 1023.0;
+    double c = 64.0 + 876.0 * clamp01(x); /* S-Log3 is defined on the 10-bit code, x is the video level */
     if (c >= 171.2102946929) {
         return zvp_cal_pow(10.0, (c - 420.0) / 261.5) * 0.19 - 0.01;
     }
@@ -353,6 +353,23 @@ static double sample_base_lut_linear(const uint16_t lut_pts[ZVP_CAL_LUT_POINTS],
     double y0 = (double)(lut_pts[i0] & ZVP_CAL_LUT_MAX_VAL) / (double)ZVP_CAL_LUT_MAX_VAL;
     double y1 = (double)(lut_pts[i0 + 1u] & ZVP_CAL_LUT_MAX_VAL) / (double)ZVP_CAL_LUT_MAX_VAL;
     return clamp01(y0 + frac * (y1 - y0));
+}
+
+/* The VPH matrix/LUT stage sees the 10-bit video code in an 11-bit domain, shifted by +64: LUT position
+ * u = (code + 64) / 2047, so video black (64) sits at 128 (point 2) and video white (940) at 1004 (0.49).
+ * Measured on a ZV-E10 (FW 2.02), 18.12.2026: the 15 % band edge fell between recorded codes 231 and 291,
+ * a clipped HLG window (code 945, brightest parts 964) sat at the 0.5 edge, and skin at code 640 read as
+ * code 704. The points above 0.49 are headroom the picture never reaches.
+ * signal: 0 = video black, 1 = video white / 信号归一化：0=视频黑 1=视频白 */
+#define ZVP_PANEL_BLACK 128.0
+static double lut_pos_to_signal(double u)
+{
+    return clamp01((u * 2047.0 - ZVP_PANEL_BLACK) / 876.0);
+}
+
+static double signal_to_lut_pos(double s)
+{
+    return (ZVP_PANEL_BLACK + 876.0 * clamp01(s)) / 2047.0;
 }
 
 static void get_monitor_gamut_matrix(uint8_t mode, double out_m[3][3])
@@ -466,8 +483,8 @@ void zvp_cal_build_payload_ex(const zvp_cal_hw_payload_t *factory_base,
         for (uint32_t hw_ch = 0u; hw_ch < 3u; hw_ch++) {
             for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; i++) {
                 double u = (double)i / (double)(ZVP_CAL_LUT_POINTS - 1u);
-                if (mon_active) {
-                    u = eval_monitor_1d(monitor_lut, u);
+                if (mon_active && i > 0u) { /* point 0 is below video black and stays factory */
+                    u = signal_to_lut_pos(eval_monitor_1d(monitor_lut, lut_pos_to_signal(u)));
                 }
                 double x = sample_base_lut_linear(base.lut_ch[hw_ch], u);
                 double y = x;
@@ -593,8 +610,10 @@ void zvp_cal_falsecolor_defaults(zvp_cal_falsecolor_cfg_t *out_cfg)
     out_cfg->black = 10.0;
     out_cfg->skin_low = 35.0;
     out_cfg->skin_high = 55.0;
-    out_cfg->near_clip = 75.0;
-    out_cfg->clip = 90.0;
+    /* warn only just below video white: every monitor curve reaches 100 at code 940-960, and red at 90
+     * would mark S-Log3 highlights 2-3 stops below clipping */
+    out_cfg->near_clip = 97.0;
+    out_cfg->clip = 99.0;
 }
 
 static char fc_ascii_lower(char c)
@@ -774,11 +793,14 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
     }
     for (uint32_t i = 0u; i < ZVP_CAL_LUT_POINTS; ++i) {
         double u = (double)i / (double)(ZVP_CAL_LUT_POINTS - 1u);
-        double restored = clamp01(mon_active ? eval_monitor_1d(monitor_lut, u) : u);
+        double sig = lut_pos_to_signal(u);
+        double restored = clamp01(mon_active ? eval_monitor_1d(monitor_lut, sig) : sig);
         double ire_frac = clamp01(restored / mon_white);
         double ire = ire_frac * 100.0;
         const double *col = NULL;
-        if (ire < fc->below_black) {
+        if (i == 0u) {
+            /* pure black stays black: letterbox bars are code 0 and would otherwise turn purple */
+        } else if (ire < fc->below_black) {
             col = k_c_purple;
         } else if (ire < fc->black) {
             col = k_c_blue;
@@ -790,7 +812,8 @@ void zvp_cal_build_payload_falsecolor(const zvp_cal_hw_payload_t *factory_base,
             col = k_c_red;
         }
         for (uint32_t ch = 0u; ch < 3u; ++ch) {
-            double rgb = col ? col[ch] : restored; /* 色带之外显示正常监看画面的灰度 */
+            /* 色带之外显示正常监看画面的灰度 / between the bands: the normal monitor picture in grey */
+            double rgb = col ? col[ch] : ((mon_active && i > 0u) ? signal_to_lut_pos(restored) : u);
             double y = sample_base_lut_linear(base.lut_ch[k_hw_map[ch]], rgb);
             int32_t q = cal_round_i32(clamp01(y) * (double)ZVP_CAL_LUT_MAX_VAL);
             if (q < 0) q = 0;
