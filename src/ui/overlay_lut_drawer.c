@@ -1471,6 +1471,28 @@ void zvp_ui_overlay_lut_drawer_sync(zvp_ui_t *ui, zvp_runtime_t *rt, bool open)
     zvp_ui_overlay_lut_drawer_refresh(ui, rt);
 }
 
+static void focus_list_row_from_edge(zvp_ui_t *ui, zvp_runtime_t *rt,
+                                     uint32_t row_idx, uint32_t vis,
+                                     lv_obj_t *fallback_obj, const char *src)
+{
+    if (vis == 0u || row_idx >= vis || !s_drw.row_btns[row_idx]) {
+        if (fallback_obj) {
+            zvp_ui_set_focus_obj(ui, fallback_obj);
+        }
+        zvp_ui_sync_overlay(ui);
+        return;
+    }
+    zvp_ui_set_focus_obj(ui, s_drw.row_btns[row_idx]);
+    if (!s_drw.sd_mode) {
+        uint32_t slot = s_drw.row_slots[row_idx];
+        if (slot > 0u && slot != 0xFFu && slot < rt->lut.num_slots) {
+            zvp_ui_lut_trigger_preview_slot(rt, slot, false, src);
+            return;
+        }
+    }
+    zvp_ui_sync_overlay(ui);
+}
+
 bool zvp_ui_overlay_lut_drawer_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     if (!ui || !rt || !rt->input.lut_drawer_open) {
@@ -1488,7 +1510,7 @@ bool zvp_ui_overlay_lut_drawer_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t 
         } else if (act_mask & (ZVP_ACT_NAV_RIGHT | ZVP_ACT_NAV_ENTER)) {
             on_top_cat_clicked(NULL);
         } else if (act_mask & ZVP_ACT_NAV_DOWN) {
-            zvp_ui_set_focus_obj(ui, (vis > 0u && s_drw.row_btns[0]) ? s_drw.row_btns[0] : s_drw.btn_off);
+            focus_list_row_from_edge(ui, rt, 0u, vis, s_drw.btn_off, "drawer_top_down");
         }
         return true;
     }
@@ -1545,8 +1567,9 @@ bool zvp_ui_overlay_lut_drawer_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t 
                     enter_sd_mode(rt, "key_sd_enter");
                 }
             } else if (act_mask & ZVP_ACT_NAV_DOWN) {
-                set_top_expanded(rt, false, (vis > 0u && s_drw.row_btns[0]) ? s_drw.row_btns[0] : s_drw.btn_off);
-                zvp_ui_sync_overlay(ui);
+                set_top_expanded(rt, false, NULL);
+                uint32_t cur_vis = s_drw.sd_mode ? sd_visible_rows() : s_drw.visible_count;
+                focus_list_row_from_edge(ui, rt, 0u, cur_vis, s_drw.btn_off, "drawer_exp_down");
             }
             return true;
         }
@@ -1609,7 +1632,7 @@ bool zvp_ui_overlay_lut_drawer_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t 
             }
             toggle_cur_favorite(rt, slot, "drawer_ok_fav");
         } else if (act_mask & ZVP_ACT_NAV_RIGHT) {
-            if (rt->lut.active_sel == 0u) {
+            if (rt->lut.active_sel != s_drw.row_slots[r]) {
                 zvp_ui_lut_trigger_preview_slot(rt, s_drw.row_slots[r], true, "drawer_right_apply");
             }
             if (rt->lut.active_sel > 0u) {
@@ -1629,7 +1652,7 @@ bool zvp_ui_overlay_lut_drawer_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t 
         if (act_mask & ZVP_ACT_NAV_LEFT) {
             close_drawer(rt, "key_off_left");
         } else if (act_mask & ZVP_ACT_NAV_UP) {
-            zvp_ui_set_focus_obj(ui, (vis > 0u && s_drw.row_btns[vis - 1u]) ? s_drw.row_btns[vis - 1u] : s_drw.btn_top_cat);
+            focus_list_row_from_edge(ui, rt, (vis > 0u) ? (vis - 1u) : 0u, vis, s_drw.btn_top_cat, "drawer_off_up");
         } else if (act_mask & ZVP_ACT_NAV_RIGHT) {
             if (show_fine) {
                 s_drw.ruler_open = true;
