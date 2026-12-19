@@ -3768,6 +3768,7 @@ static void test_zoom_lever_remap(void)
 #endif
 }
 
+#if ZVP_FEAT_HIRES
 typedef struct mock_hires_mem {
     uint8_t oril_hdr[0xC0];
     uint8_t site_buf[ZVP_HIRES_SITE_COUNT][ZVP_HIRES_MAX_SITE_BYTES];
@@ -3843,6 +3844,7 @@ static int mock_hires_phys_write(uint32_t pa, const void *in_buf, size_t len)
     }
     return -1;
 }
+#endif /* ZVP_FEAT_HIRES */
 
 static void test_mode_dial_lever_edges(void)
 {

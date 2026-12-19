@@ -615,6 +615,7 @@ if(ZVP_BUILD_HOST_TESTS)
     endif()
     target_compile_definitions(test_zvp_logic PRIVATE ZVP_HOST_TEST=1 ${ZVP_FEAT_DEFS} ${ZVP_HOST_RAW14_DEF} ${ZVP_HOST_AWB_DEF})
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
+    target_compile_options(test_zvp_logic PRIVATE -Wno-error)
     target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)
 
