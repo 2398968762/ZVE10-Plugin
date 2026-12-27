@@ -658,6 +658,8 @@ if(ZVP_BUILD_HOST_TESTS)
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)
+    # The WAV round-trip part of this test opens assets/sounds relative to the cwd.
+    set_tests_properties(zvp_logic_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
     foreach(lang IN ITEMS en vi ja th id tw)
         string(TOUPPER "${lang}" lang_upper)
