@@ -18,7 +18,7 @@ import { startMock } from './mock_camera.mjs';
 
 // Resolve through CJS so a globally installed Playwright (NODE_PATH, or the one that
 // ships with the dev container) works as well as a local `npm i -D playwright`.
-const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -109,7 +109,7 @@ describe('i18n (issue #185)', () => {
     const txt = await visibleText(t.page);
     assert.ok(!CJK.test(txt), 'Chinese text leaked into the vi build: ' +
       (txt.match(new RegExp('.{0,24}' + CJK.source + '.{0,24}')) || [''])[0]);
-    assert.ok(txt.includes('Chưa lưu'));
+    assert.ok(txt.includes('Nhóm theo ngày'));
     await t.page.screenshot({ path: path.join(SHOTS, 'vi-gallery.png'), fullPage: false });
     await t.close();
   });
@@ -224,7 +224,6 @@ describe('gallery', () => {
     assert.ok(first.includes('.MP4'), first);
     assert.ok(await t.page.isDisabled('#mod-prev'), 'no previous item for the first card');
     assert.equal(await t.page.textContent('#mod-dl'), 'Tải video');
-    assert.ok(await t.page.isHidden('#mod-save'), 'a video cannot go straight to Photos');
 
     await t.page.click('#mod-next');
     await t.page.click('#mod-next');                       // skip the ARW
@@ -232,7 +231,6 @@ describe('gallery', () => {
     assert.ok(third.includes('.JPG'), third);
     assert.notEqual(third, first);
     assert.equal(await t.page.textContent('#mod-dl'), 'Tải ảnh gốc');
-    assert.ok(await t.page.isVisible('#mod-save'));
     assert.ok(!(await t.page.isDisabled('#mod-prev')));
     await t.page.screenshot({ path: path.join(SHOTS, 'vi-lightbox.png') });
     await t.page.keyboard.press('Escape');
@@ -250,132 +248,85 @@ describe('gallery', () => {
   });
 });
 
-/* ------------------------------------------------------- save to Photos */
-describe('save to Photos (issue #179)', () => {
-  const iPhone = devices['iPhone 13'];
+/* ----------------------------------------------------- batch ZIP download */
+describe('download (ZIP)', () => {
+  function readZip(buf) {
+    const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    assert.ok(eocd >= 0, 'missing ZIP end-of-central-directory');
+    const total = buf.readUInt16LE(eocd + 10);
+    const cdSize = buf.readUInt32LE(eocd + 12);
+    const cdOff = buf.readUInt32LE(eocd + 16);
+    const entries = [];
+    let p = cdOff;
+    for (let i = 0; i < total; i++) {
+      assert.equal(buf.readUInt32LE(p), 0x02014b50);
+      const flags = buf.readUInt16LE(p + 8);
+      const method = buf.readUInt16LE(p + 10);
+      const crc = buf.readUInt32LE(p + 16);
+      const size = buf.readUInt32LE(p + 24);
+      const nlen = buf.readUInt16LE(p + 28);
+      const elen = buf.readUInt16LE(p + 30);
+      const clen = buf.readUInt16LE(p + 32);
+      const off = buf.readUInt32LE(p + 42);
+      const name = buf.subarray(p + 46, p + 46 + nlen).toString('utf8');
+      assert.equal(buf.readUInt32LE(off), 0x04034b50);
+      const lnlen = buf.readUInt16LE(off + 26);
+      const lelen = buf.readUInt16LE(off + 28);
+      const dataStart = off + 30 + lnlen + lelen;
+      entries.push({ name, size, flags, method, crc, data: buf.subarray(dataStart, dataStart + size) });
+      p += 46 + nlen + elen + clen;
+    }
+    assert.equal(p - cdOff, cdSize, 'central directory size');
+    return entries;
+  }
+  function crc32(buf) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < buf.length; i++) {
+      c ^= buf[i];
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
 
-  test('iOS without the share sheet gets the long-press assistant', async () => {
-    const t = await open('vi', { device: iPhone });
-    assert.equal(await t.page.evaluate(() => Z._share.mode()), 'ios');
-
-    await t.page.click('.dgrp-hd .dgrp-sel');          // 8 files of the newest day
-    await t.page.click('.dock .btn.pri');               // "Lưu vào Ảnh"
-    await t.page.waitForSelector('.saver.on');
-    // 6 JPG + 1 ARW + 1 MP4 that day -> only the 6 photos enter the assistant
-    assert.equal(await t.page.textContent('#sv-prog'), '1 / 6');
-    const hint = await t.page.textContent('#sv-hint');
-    assert.ok(hint.includes('Add to Photos'), hint);
-    const src = await t.page.getAttribute('#sv-img', 'src');
-    assert.ok(src.startsWith('/api/file?'), 'assistant must show the original file, got ' + src);
-    await t.page.screenshot({ path: path.join(SHOTS, 'ios-saver.png') });
-
-    for (let i = 0; i < 6; i++) await t.page.click('#sv-next');
-    await t.page.waitForSelector('.saver.on', { state: 'hidden' });
-    assert.equal(await t.page.$$eval('.svd', (s) => s.length), 6, 'saved badges');
-
-    await t.page.click('#btn-unsaved');
-    await t.page.waitForFunction(() => document.querySelectorAll('.item').length === 18);
-    const stored = await t.page.evaluate(() => JSON.parse(localStorage.getItem('zvp.saved')).length);
-    assert.equal(stored, 6);
-    await t.close();
-  });
-
-  test('saved marks survive a reload and can be cleared', async () => {
-    const t = await open('vi', { device: iPhone });
-    await t.page.click('.item[data-kind="jpg"] .chk');
-    await t.page.click('.dock .btn.pri');
-    await t.page.waitForSelector('.saver.on');
-    await t.page.click('#sv-next');
-    await t.page.waitForSelector('.saver.on', { state: 'hidden' });
-    await t.page.reload();
-    await t.page.waitForSelector('.item');
-    assert.equal(await t.page.$$eval('.svd', (s) => s.length), 1);
-    await t.page.click('#t-cfg');
-    await t.page.click('#v-cfg .card:nth-of-type(3) .btn.wide');
-    await t.page.click('#t-gal');
-    assert.equal(await t.page.$$eval('.svd', (s) => s.length), 0);
-    await t.close();
-  });
-
-  test('share sheet path hands every selected file to navigator.share', async () => {
-    const t = await open('vi', {
-      device: iPhone,
-      initScript: () => {
-        window.__shared = null;
-        navigator.canShare = (d) => !!(d && d.files && d.files.length);
-        navigator.share = (d) => {
-          window.__shared = d.files.map((f) => ({ name: f.name, type: f.type, size: f.size }));
-          return Promise.resolve();
-        };
-      },
-    });
-    assert.equal(await t.page.evaluate(() => Z._share.mode()), 'share');
-    await t.page.click('.dgrp-hd .dgrp-sel');
-    await t.page.click('.dock .btn.pri');
-    await t.page.waitForSelector('#toast.on button');
-    assert.ok((await t.page.textContent('#toast')).includes('7'), 'ARW is not offered to Photos');
-    await t.page.click('#toast button');
-    await t.page.waitForFunction(() => window.__shared !== null);
-    const shared = await t.page.evaluate(() => window.__shared);
-    assert.equal(shared.length, 7, 'the 6 JPG + 1 MP4 of that day, not the ARW');
-    assert.ok(shared.every((f) => f.size > 0), 'files must carry real bytes');
-    assert.ok(shared.some((f) => f.type === 'image/jpeg'));
-    assert.ok(shared.some((f) => f.type === 'video/mp4'));
-    assert.equal(await t.page.$$eval('.svd', (s) => s.length), 7);
-    await t.close();
-  });
-
-  test('desktop falls back to a plain download of the photos', async () => {
+  test('single selection downloads the original file directly', async () => {
     const t = await open('vi');
-    assert.equal(await t.page.evaluate(() => Z._share.mode()), 'download');
     await t.page.click('.item[data-kind="jpg"] .chk');
-    const dl = t.page.waitForEvent('download', { timeout: 15000 });
+    const dlPromise = t.page.waitForEvent('download', { timeout: 15000 });
     await t.page.click('.dock .btn.pri');
-    const d = await dl;
-    assert.ok(/\.JPG$/.test(d.suggestedFilename()), d.suggestedFilename());
+    const dl = await dlPromise;
+    assert.match(dl.suggestedFilename(), /\.JPG$/);
     await t.close();
   });
 
-  test('preview quality switches the assistant to the small image', async () => {
-    const t = await open('vi', { device: iPhone });
-    await t.page.click('#t-cfg');
-    await t.page.selectOption('#save_quality', 'prev');
-    await t.page.click('#t-gal');
-    await t.page.click('.item[data-kind="jpg"] .chk');
-    await t.page.click('.dock .btn.pri');
-    await t.page.waitForSelector('.saver.on');
-    assert.ok((await t.page.getAttribute('#sv-img', 'src')).includes('preview=1'));
-    await t.close();
-  });
+  test('multi-selection downloads one ZIP with every selected file', async () => {
+    const t = await open('vi');
+    await t.page.click('.dgrp-hd .dgrp-sel');   // 6 JPG + 1 ARW + 1 MP4 of the newest day
+    assert.equal(await t.page.textContent('#sel-cnt'), 'Đã chọn 8');
+    const picked = await t.page.evaluate(() => Object.keys(Z._s.galSel).map((p) => p.split('/').pop()));
+    assert.equal(picked.length, 8);
 
-  test('an oversized share batch is refused instead of exhausting memory', async () => {
-    const t = await open('vi', {
-      device: iPhone,
-      initScript: () => {
-        navigator.canShare = (d) => !!(d && d.files && d.files.length);
-        navigator.share = () => Promise.resolve();
-      },
-    });
-    // Pretend every file is 100 MB: the day's 8 files blow past the 350 MB cap.
-    await t.page.evaluate(() => { Z._s.items.forEach((it) => { it.size = 100 * 1048576; }); });
-    await t.page.click('.dgrp-hd .dgrp-sel');
+    const seen = [];
+    t.page.on('download', (d) => seen.push(d));
+    const dlPromise = t.page.waitForEvent('download', { timeout: 15000 });
     await t.page.click('.dock .btn.pri');
-    await t.page.waitForFunction(() => document.getElementById('toast').textContent.includes('MB'));
-    assert.ok((await t.page.textContent('#toast')).includes('700'));
-    assert.equal(await t.page.$eval('#busy', (b) => b.className), 'busy', 'nothing was fetched');
-    await t.close();
-  });
+    const dl = await dlPromise;
+    assert.match(dl.suggestedFilename(), /^ZVE10_Share_\d{8}_\d{6}\.zip$/);
+    const zipPath = path.join(TMP, 'batch-selection.zip');
+    await dl.saveAs(zipPath);
+    await new Promise((r) => setTimeout(r, 350));
+    assert.equal(seen.length, 1, 'the whole selection is one download, not one per file');
+    assert.equal(await t.page.$eval('#busy', (b) => b.className), 'busy', 'progress overlay is closed');
 
-  test('selecting only an ARW explains that it cannot go to Photos', async () => {
-    const t = await open('vi', { device: iPhone });
-    await t.page.click('#c-arw');
-    await t.page.waitForFunction(() => document.querySelectorAll('.item').length === 3);
-    await t.page.click('.item .chk');
-    const dl = t.page.waitForEvent('download', { timeout: 15000 });
-    await t.page.click('.dock .btn.pri');
-    assert.ok((await t.page.textContent('#toast')).includes('JPG'));
-    assert.equal(await t.page.$eval('#saver', (s) => s.className), 'saver', 'no assistant for ARW');
-    await (await dl).suggestedFilename();
+    const entries = readZip(fs.readFileSync(zipPath));
+    assert.deepEqual(entries.map((e) => e.name).sort(), picked.slice().sort());
+    for (const e of entries) {
+      const orig = fs.readFileSync(path.join(fixtures, 'DCIM', '100MSDCF', e.name));
+      assert.equal(e.method, 0, 'ZIP entry should be stored (no deflate needed)');
+      assert.equal(e.size, orig.length, e.name + ' size');
+      assert.equal(e.crc, crc32(e.data), e.name + ' crc');
+      assert.ok(e.data.equals(orig), e.name + ' bytes');
+      assert.ok((e.flags & 0x0800) === 0x0800, e.name + ' UTF-8 name flag');
+    }
     await t.close();
   });
 });

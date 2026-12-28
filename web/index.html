@@ -46,7 +46,6 @@
       <div class="subbar">
         <select class="sel-in" id="date-sel" onchange="Z.setDate(this.value)"></select>
         <button class="chip on sm" id="btn-grp" data-t="group.byDate" onclick="Z.toggleGrp()"></button>
-        <button class="chip sm" id="btn-unsaved" data-t="saved.onlyUnsaved" onclick="Z.toggleUnsaved()"></button>
       </div>
       <div class="bar-fix">
         <div class="dens" id="dens">
@@ -114,17 +113,6 @@
     <button class="btn wide" data-t="cfg.ftp.pushNow" onclick="Z.pushPending()"></button>
   </div>
 
-  <div class="card">
-    <h3 data-t="cfg.save.title"></h3>
-    <div class="row"><label data-t="save.quality"></label>
-      <select id="save_quality" onchange="Z.setSaveQuality(this.value)">
-        <option value="orig" data-t="save.quality.orig"></option>
-        <option value="prev" data-t="save.quality.preview"></option>
-      </select></div>
-    <div class="hint" id="save-mode-hint"></div>
-    <button class="btn wide" data-t="saved.clear" onclick="Z.clearSavedMarks()"></button>
-  </div>
-
   <div class="cfg-foot">
     <button class="btn pri" data-t="cfg.save" onclick="Z.saveCfg(false)"></button>
     <button class="btn ok" data-t="cfg.saveApply" onclick="Z.saveCfg(true)"></button>
@@ -136,8 +124,7 @@
   <div class="dock-act">
     <button class="btn sm" data-t="sel.cancel" onclick="Z.clearSel()"></button>
     <button class="btn sm ok" data-t="sel.push" onclick="Z.pushSel()"></button>
-    <button class="btn sm" data-t="sel.download" onclick="Z.dlSel()"></button>
-    <button class="btn sm pri" data-t="sel.save" onclick="Z.saveSel()"></button>
+    <button class="btn sm pri" data-t="sel.download" onclick="Z.dlSel()"></button>
   </div>
 </div>
 
@@ -151,25 +138,9 @@
   <div class="mbar">
     <div class="mod-name" id="mod-name"></div>
     <div class="mod-act">
-      <button class="btn sm pri" id="mod-save" data-t="lb.save" onclick="Z.saveOne()"></button>
       <a class="btn sm" id="mod-dl" download data-t="lb.download"></a>
       <button class="btn sm" data-t="lb.close" onclick="Z.closeMod()"></button>
     </div>
-  </div>
-</div>
-
-<div class="saver" id="saver">
-  <div class="sv-top">
-    <div class="sv-ttl" data-t="save.title"></div>
-    <button class="icn" onclick="Z.svClose()">&#10005;</button>
-  </div>
-  <div class="sv-hint" id="sv-hint"></div>
-  <div class="sv-stage" id="sv-stage"><img id="sv-img" alt=""></div>
-  <div class="sv-meta" id="sv-meta"></div>
-  <div class="sv-bar">
-    <button class="btn" id="sv-prev" data-t="save.prev" onclick="Z.svStep(-1)"></button>
-    <div class="sv-prog" id="sv-prog"></div>
-    <button class="btn pri" id="sv-next" data-t="save.saved" onclick="Z.svMarkNext()"></button>
   </div>
 </div>
 

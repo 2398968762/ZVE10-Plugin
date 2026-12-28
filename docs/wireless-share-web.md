@@ -8,10 +8,11 @@ Trang web mà máy ảnh phục vụ ở `http://<IP máy ảnh>:8080` đã đư
   mọi bản dựng (`vi`, `en`, `ja`, `th`, `id`, `tw`) đều hiện tiếng Trung
   ([issue #185](https://github.com/nolan2628/ZVE10-Plugin/issues/185)). Mỗi bản dựng firmware
   chỉ nhúng **đúng một ngôn ngữ** — ngôn ngữ UI của chính nó.
-* **Lưu thẳng vào thư viện Ảnh** của điện thoại thay vì chỉ tải về thư mục Download / Files
-  ([issue #179](https://github.com/nolan2628/ZVE10-Plugin/issues/179)).
+* **Tải nhiều tệp bằng một tệp ZIP**: chọn nhiều ảnh/video/ARW rồi bấm “Tải về”; trang tự
+  đóng gói mọi tệp đang chọn vào một tệp ZIP duy nhất trong trình duyệt, nên trình duyệt chỉ
+  hỏi một lần thay vì hỏi xác nhận từng tệp.
 * **Giao diện mới**: tối/sáng tự động, thanh lọc cuộn ngang gọn trên điện thoại, nhóm theo ngày
-  có dính mép, 3 mức mật độ lưới, xem ảnh toàn màn hình vuốt qua lại, đánh dấu “đã lưu”,
+  có dính mép, 3 mức mật độ lưới, xem ảnh toàn màn hình vuốt qua lại,
   trình duyệt thẻ SD và trang cấu hình Wi-Fi/FTP gọn hơn.
 
 ---
@@ -22,7 +23,7 @@ Trang web mà máy ảnh phục vụ ở `http://<IP máy ảnh>:8080` đã đư
 | :--- | :--- |
 | `web/index.html` | Khung trang. Mọi chữ hiển thị đều qua `data-t` / `data-tp` / `data-tt`, không viết cứng. |
 | `web/app.css` | Toàn bộ giao diện (biến CSS, chủ đề tối/sáng, safe-area cho iPhone). |
-| `web/app.js` | Logic: i18n, thư viện ảnh, chọn nhiều, lưu vào Ảnh, thẻ SD, cấu hình. |
+| `web/app.js` | Logic: i18n, thư viện ảnh, chọn nhiều, đóng gói ZIP, thẻ SD, cấu hình. |
 | `web/i18n/<lang>.json` | Từ điển cho `zh` `tw` `en` `vi` `ja` `th` `id`. `en.json` là bản gốc chuẩn. |
 | `tools/gen_share_web.py` | Sinh ra `include/zvp_share_web.h` từ các tệp trên. |
 | `include/zvp_share_web.h` | **Tệp sinh tự động — đừng sửa tay.** |
@@ -54,35 +55,22 @@ tham chiếu nên chỉ nó đi vào `.so`**; sáu ngôn ngữ còn lại không
   ngẫu nhiên mỗi lần. Cookie `zvp_tok` được lưu 1 năm (`Max-Age=31536000`) nên cùng trình duyệt
   không phải nhập lại, và tự làm mới khi đổi PIN.
 
-## 3. Lưu ảnh thẳng vào thư viện Ảnh
+## 3. Tải nhiều tệp dưới dạng ZIP
 
-Nút **“Lưu vào Ảnh”** (trong thanh chọn ở dưới, và trong khung xem ảnh) chọn một trong ba
-đường đi, tự động theo trình duyệt:
-
-| Trình duyệt | Cách làm | Kết quả |
-| :--- | :--- | :--- |
-| Có Web Share API (`navigator.canShare({files})`) | Tải các tệp về bộ nhớ rồi đưa cả lô sang bảng chia sẻ hệ thống | iOS: “Save N Images” → vào thẳng app Ảnh. Một bước cho cả lô. |
-| **iOS/iPadOS qua HTTP thường** | Mở trình trợ giúp toàn màn hình, từng ảnh một | Bạn **nhấn giữ ảnh → “Add to Photos”**, rồi bấm “Đã lưu → tiếp” |
-| Android / máy tính | Tải tuần tự về thư mục Download | App thư viện ảnh tự nhận |
-
-**Vì sao iOS cần thao tác tay?** Safari chỉ mở bảng chia sẻ cho trang chạy **HTTPS**, còn máy
-ảnh chỉ phát **HTTP thường** trên Wi-Fi của nó. Không có cách nào vòng qua giới hạn này từ phía
-trang web, nên bản này làm cho thao tác tay nhanh nhất có thể: ảnh gốc hiện toàn màn hình, một
-nút để chuyển ảnh, và đếm tiến độ `3 / 12`.
-
-Vài điểm nữa:
-
-* Chỉ **JPG** mới vào được app Ảnh bằng cách nhấn giữ. ARW và MP4 sẽ được tải về (Files /
-  Download) và trang sẽ nói rõ điều đó. Khi có bảng chia sẻ thì MP4 cũng vào được app Ảnh.
-* Ảnh đã lưu được đánh dấu **ĐÃ LƯU** và nhớ trong `localStorage` của trình duyệt. Nút
-  **“Chưa lưu”** lọc ra những ảnh còn lại — rất tiện khi lưu cả buổi chụp làm nhiều đợt.
-  Xoá dấu này ở tab **Wi-Fi / FTP → Lưu vào thư viện Ảnh**.
-* **Ảnh dùng khi lưu**: *Tệp gốc* (mặc định) hoặc *Bản xem trước* nếu Wi-Fi yếu.
+* Chọn **một tệp** rồi bấm **“Tải về”** → trình duyệt tải trực tiếp tệp gốc
+  (`/api/file?dl=1&path=...`).
+* Chọn **từ hai tệp trở lên** rồi bấm **“Tải về”** → trang tải từng tệp vào bộ nhớ và đóng gói
+  thành một tệp `ZVE10_Share_YYYYMMDD_HHMMSS.zip` (ZIP không nén vì JPG/MP4/ARW vốn đã nén),
+  sau đó kích hoạt **một lần tải duy nhất**. Mọi loại tệp đang chọn (JPG/ARW/MP4) đều nằm
+  trong ZIP; trong lúc gói, màn hình hiện tiến độ `Đang đóng gói ZIP i/n…`.
+* Trong khung xem ảnh lớn, nút “Tải ảnh gốc”/“Tải video” vẫn tải trực tiếp tệp đang xem.
+* Toàn bộ tệp được gói trong bộ nhớ trình duyệt, nên với lô rất lớn nên chia nhỏ bớt để tránh
+  quá tải bộ nhớ điện thoại.
 
 ## 4. Chạy thử trên máy tính (không cần máy ảnh)
 
 ```bash
-# giao diện trong Chromium + máy ảnh giả lập (27 kiểm thử)
+# giao diện trong Chromium + máy ảnh giả lập (22 kiểm thử)
 node --test tests/web/ui.test.mjs
 
 # kiểm tra header sinh ra + đủ khoá dịch (chỉ cần trình biên dịch C)
@@ -101,17 +89,17 @@ của macro i18n hay của phần escape chuỗi C đều làm test đỏ.
 
 ## 5. Ảnh hưởng tới kích thước
 
-| | PR #190 (ngôn ngữ UI + tiếng Anh) | Bản này (chỉ ngôn ngữ UI) |
+| | PR #190 (ngôn ngữ UI + tiếng Anh) | Bản này (một ngôn ngữ, PIN + ZIP) |
 | :--- | ---: | ---: |
-| Trang phục vụ (`vi`) | 72 537 B | 65 264 B (**−7 273 B, −10,0 %**) |
-| Trang phục vụ (`zh`) | 71 836 B | 64 568 B (**−7 268 B, −10,1 %**) |
-| Trang phục vụ (`en`) | 66 913 B | 64 484 B (**−2 429 B, −3,6 %**) |
-| `g_zvp_share_index_html` trong `.so` (FULL, `zh`) | 71 837 B | 64 569 B (**−7 268 B**) |
-| `.rodata` trong `libzve10plugin.so` (FULL, `zh`) | 1 025 368 B | 1 018 100 B (**−7 268 B**) |
-| Tệp `libzve10plugin.so` (FULL, `zh`) | 1 960 748 B | 1 960 748 B * |
+| Trang phục vụ (`vi`) | 72 537 B | 58 716 B (**−13 821 B, −19,1 %**) |
+| Trang phục vụ (`zh`) | 71 836 B | 58 253 B (**−13 583 B, −18,9 %**) |
+| Trang phục vụ (`en`) | 66 913 B | 58 167 B (**−8 746 B, −13,1 %**) |
+| `g_zvp_share_index_html` trong `.so` (FULL, `zh`) | 71 837 B | 58 254 B (**−13 583 B**) |
+| `.rodata` trong `libzve10plugin.so` (FULL, `zh`) | 1 025 368 B | 1 011 976 B (**−13 392 B**) |
+| Tệp `libzve10plugin.so` (FULL, `zh`) | 1 960 748 B | 1 960 740 B (−8 B) * |
 
-\* Kích thước tệp `.so` giữ nguyên trong bản dựng thử vì khoảng căn chỉnh 64 KB giữa hai
-LOAD segment lớn hơn mức tiết kiệm 7,3 KB; phần `.rodata` thực sự nhỏ đi 7 268 B.
+\* Khoảng căn chỉnh 64 KB giữa hai LOAD segment lớn hơn mức tiết kiệm nên kích thước tệp `.so`
+gần như không đổi; phần `.rodata` thực sự nhỏ đi 13 392 B.
 
 Trang chỉ nằm trong `.rodata` và được gửi một lần mỗi lần tải trang.
 
@@ -131,15 +119,14 @@ sources in `web/` instead of one hand-written Chinese C string.
   Wi-Fi / FTP settings tab to persist `http_pin=` in `/setting/zvc/share.ini`. The auth
   cookie is persistent (`Max-Age=31536000`) and is refreshed automatically when the PIN
   changes.
-* Size: the served `vi` page drops from 72,537 B to 65,264 B (−7,273 B, −10.0%) and `zh`
-  from 71,836 B to 64,568 B (−7,268 B, −10.1%); `.rodata` in the ARM FULL `zh` build drops
-  by 7,268 B (the `.so` file size stays at 1,960,748 B because the 64 KB LOAD-segment
-  alignment gap absorbs the smaller `.rodata`).
-* **Save to Photos** (issue #179): Web Share API when the browser offers it (one step for the
-  whole selection), a full-screen long-press assistant on plain-HTTP iOS, plain downloads
-  elsewhere. iOS gates the share sheet behind HTTPS and the camera only speaks HTTP, so the
-  assistant makes the manual route as fast as it can be. Saved items are marked and can be
-  filtered out, which makes a long import session easy to resume.
+* **Multi-select ZIP download**: selecting one item downloads the original file directly;
+  selecting two or more packs every selected file (JPG/ARW/MP4) into one stored-mode
+  `ZVE10_Share_YYYYMMDD_HHMMSS.zip` in the browser and triggers a single download. The old
+  Save-to-Photos assistant and saved-mark filter were removed.
+* Size: the served `vi` page drops from 72,537 B to 58,716 B (−13,821 B, −19.1%), `zh` from
+  71,836 B to 58,253 B (−13,583 B, −18.9%) and `en` from 66,913 B to 58,167 B (−8,746 B,
+  −13.1%); `.rodata` in the ARM FULL `zh` build drops by 13,392 B (the `.so` file size is
+  1,960,740 B because the 64 KB LOAD-segment alignment gap absorbs most of the saving).
 * Edit `web/*`, then run `uv run python tools/gen_share_web.py`; never edit
   `include/zvp_share_web.h` by hand. Tests: `node --test tests/web/ui.test.mjs` and
   `uv run python tests/test_share_web_header.py`, both wired into `ctest`.

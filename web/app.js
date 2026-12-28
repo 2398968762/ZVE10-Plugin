@@ -5,21 +5,18 @@
 'use strict';
 
 var LS = {
-  theme: 'zvp.theme', dens: 'zvp.dens', grp: 'zvp.grp',
-  saved: 'zvp.saved', sq: 'zvp.savequality'
+  theme: 'zvp.theme', dens: 'zvp.dens', grp: 'zvp.grp'
 };
 var PAGE = 48;
 
 var S = {
-  flt: 'all', dateFlt: '', grpDate: 1, dens: 'm', onlyUnsaved: 0,
+  flt: 'all', dateFlt: '', grpDate: 1, dens: 'm',
   off: 0, items: [], fltTotal: 0, gen: Date.now(),
   galSel: {}, sdSel: {}, sdMode: 0,
   fsPath: 'A:/', fsParent: '', fsFiles: [],
   lastGrpDate: null, lastGrid: null, loading: 0, loadedOnce: 0,
   modIdx: -1, modList: [],
-  saved: {}, savedDirty: 0, passSet: {},
-  svList: [], svIdx: 0, svQuality: 'orig',
-  pending: null, ftpTmr: null, statTmr: null, io: null
+  passSet: {}, ftpTmr: null, statTmr: null, io: null
 };
 
 /* ------------------------------------------------------------- transport */
@@ -66,7 +63,6 @@ function applyLang() {
   applyPassPh();
   syncDateSel(S.dateLabels || [], 1);
   renderSel();
-  renderSaveHint();
   rerenderGal();
   if (S.sdMode) renderFs();
   if ($('v-cfg').className.indexOf('on') >= 0) pollFtp();
@@ -102,38 +98,10 @@ function busy(on, txt) {
   $('busy').className = 'busy' + (on ? ' on' : '');
   $('busy-txt').textContent = txt || '';
 }
-function isIOS() {
-  var ua = navigator.userAgent || '';
-  if (/iPad|iPhone|iPod/.test(ua)) return true;
-  return /Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1;
-}
 function origUrl(p) { return '/api/file?path=' + enc(p); }
 function dlUrl(p) { return '/api/file?dl=1&path=' + enc(p); }
 function thumbUrl(p, sz, prev) {
   return '/api/thumb?' + (prev ? 'preview=1&' : '') + 'path=' + enc(p) + '&v=' + (sz || 0) + '_' + S.gen;
-}
-function viewUrl(it) { return S.svQuality === 'prev' ? thumbUrl(it.path, it.size, 1) : origUrl(it.path); }
-
-/* --------------------------------------------------------- saved marks */
-function loadSaved() {
-  S.saved = {};
-  var raw = load(LS.saved); if (!raw) return;
-  try {
-    var a = JSON.parse(raw);
-    if (a && a.length) for (var i = 0; i < a.length; i++) S.saved[a[i]] = 1;
-  } catch (e) { /* ignore corrupt entry */ }
-}
-function flushSaved() {
-  if (!S.savedDirty) return;
-  S.savedDirty = 0;
-  var k = Object.keys(S.saved);
-  if (k.length > 3000) { k = k.slice(k.length - 3000); S.saved = {}; k.forEach(function (p) { S.saved[p] = 1; }); }
-  store(LS.saved, JSON.stringify(k));
-}
-function markSaved(p) { if (!S.saved[p]) { S.saved[p] = 1; S.savedDirty = 1; } }
-function clearSavedMarks() {
-  S.saved = {}; S.savedDirty = 1; flushSaved();
-  rerenderGal(); toast(T('toast.savedCleared'));
 }
 
 /* ------------------------------------------------------------------ theme */
@@ -197,11 +165,6 @@ function toggleGrp() {
   b.textContent = T(S.grpDate ? 'group.byDate' : 'group.flat');
   rerenderGal();
 }
-function toggleUnsaved() {
-  S.onlyUnsaved = S.onlyUnsaved ? 0 : 1;
-  $('btn-unsaved').className = 'chip sm' + (S.onlyUnsaved ? ' on' : '');
-  rerenderGal();
-}
 function setDens(d) {
   S.dens = d; store(LS.dens, d);
   each(document.querySelectorAll('#dens .dn'), function (b) {
@@ -209,10 +172,7 @@ function setDens(d) {
   });
   each(document.querySelectorAll('.grid'), function (g) { g.className = 'grid ' + d; });
 }
-function visibleItems() {
-  if (!S.onlyUnsaved) return S.items;
-  return S.items.filter(function (it) { return !S.saved[it.path]; });
-}
+function visibleItems() { return S.items; }
 function mkCard(it) {
   var div = document.createElement('div');
   div.className = 'item' + (S.galSel[it.path] ? ' sel' : '');
@@ -238,7 +198,6 @@ function mkCard(it) {
   im.src = thumbUrl(it.path, it.size, 0);
   tw.appendChild(im);
   if (it.kind === 'mp4') { var pl = document.createElement('div'); pl.className = 'play'; pl.textContent = '\u25B6'; tw.appendChild(pl); }
-  if (S.saved[it.path]) { var sv = document.createElement('span'); sv.className = 'svd'; sv.textContent = T('saved.badge'); tw.appendChild(sv); }
   div.appendChild(tw);
 
   var mt = document.createElement('div'); mt.className = 'meta';
@@ -293,8 +252,7 @@ function rerenderGal() {
   body.innerHTML = '';
   var vis = visibleItems();
   if (!vis.length) {
-    if (S.items.length) emptyMsg('saved.allSaved');
-    else if (S.loadedOnce && !S.loading) emptyMsg('grid.empty');
+    if (S.loadedOnce && !S.loading) emptyMsg('grid.empty');
     return;
   }
   appendCards(vis);
@@ -339,11 +297,10 @@ function loadMore() {
     S.loadedOnce = 1;
     if (firstPage) {
       rerenderGal();
+    } else if (list.length) {
+      appendCards(list);
     } else {
-      var fresh = S.onlyUnsaved
-        ? list.filter(function (it) { return !S.saved[it.path]; })
-        : list;
-      if (fresh.length) appendCards(fresh); else updateDayCounts();
+      updateDayCounts();
     }
     renderSel();
     var bm = $('btn-more');
@@ -513,8 +470,6 @@ function showMod() {
   var dl = $('mod-dl');
   dl.href = dlUrl(it.path); dl.download = it.name;
   dl.textContent = T(it.kind === 'mp4' ? 'lb.downloadVideo' : 'lb.download');
-  var sv = $('mod-save');
-  sv.style.display = (it.kind === 'jpg') ? 'inline-flex' : 'none';
   $('mod-prev').disabled = S.modIdx <= 0;
   $('mod-next').disabled = S.modIdx >= S.modList.length - 1;
   var im = $('mod-img'), vd = $('mod-vid');
@@ -540,181 +495,182 @@ function closeMod() {
   $('mod-img').removeAttribute('src');
   var vd = $('mod-vid'); vd.pause(); vd.removeAttribute('src'); vd.load(); vd.style.display = 'none';
 }
-function saveOne() {
-  var it = S.modList[S.modIdx]; if (!it) return;
-  closeMod(); startSave([it]);
-}
-
-/* ------------------------------------------------- save straight to Photos */
-function canShareFiles() {
-  try {
-    if (!navigator.share || !navigator.canShare) return false;
-    var f = new File([new Blob(['z'], { type: 'image/jpeg' })], 'probe.jpg', { type: 'image/jpeg' });
-    return !!navigator.canShare({ files: [f] });
-  } catch (e) { return false; }
-}
-function saveModeName() {
-  if (canShareFiles()) return 'share';
-  if (isIOS()) return 'ios';
-  return 'download';
-}
-function renderSaveHint() {
-  var el = $('save-mode-hint'); if (!el) return;
-  el.textContent = T('save.mode.' + saveModeName());
-}
-function saveSel() {
-  var list = selectedItems();
-  if (!list.length) return;
-  startSave(list);
-}
-function startSave(list) {
-  var photos = list.filter(function (it) { return it.kind === 'jpg'; });
-  var others = list.length - photos.length;
-  var mode = saveModeName();
-  if (mode === 'share') {
-    var shareable = (list.filter(function (it) { return it.kind === 'jpg' || it.kind === 'mp4'; }));
-    if (!shareable.length) { toast(T('toast.noPhoto')); return; }
-    prepareShare(shareable, list.length - shareable.length);
-    return;
+/* --------------------------------------------------------- ZIP download */
+/* One selected file downloads directly; several selected files are packed
+   into a single stored (uncompressed) ZIP in the browser so the phone only
+   asks once instead of once per photo. */
+var CRC_TABLE = null;
+function crcTable() {
+  if (CRC_TABLE) return CRC_TABLE;
+  var t = new Uint32Array(256);
+  for (var n = 0; n < 256; n++) {
+    var c = n;
+    for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
   }
-  if (!photos.length) {
-    toast(T('toast.noPhoto'));
-    dlList(list, 0, 1);   // quiet: do not overwrite the explanation we just showed
-    return;
+  CRC_TABLE = t;
+  return t;
+}
+function crc32(u8) {
+  var t = crcTable(), c = 0xFFFFFFFF;
+  for (var i = 0; i < u8.length; i++) c = t[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function utf8Bytes(s) {
+  var out = [];
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
+    else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+      var cp = 0x10000 + (((c & 0x3FF) << 10) | (s.charCodeAt(++i) & 0x3FF));
+      out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3F),
+               0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F));
+    } else {
+      out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
+    }
   }
-  if (others > 0) toast(T('toast.photoOnly', { n: others }));
-  if (mode === 'ios') svOpen(photos);
-  else dlList(photos, 1);
+  return new Uint8Array(out);
 }
-
-/* --- path A: Web Share API (secure context; iOS => "Save N Images" to Photos) */
-var SHARE_MAX_BYTES = 350 * 1024 * 1024;
-function prepareShare(list, skipped) {
-  var total = 0;
-  list.forEach(function (it) { total += (+it.size || 0); });
-  if (total > SHARE_MAX_BYTES) {
-    toast(T('toast.batchTooBig', {
-      mb: Math.round(total / 1048576), max: Math.round(SHARE_MAX_BYTES / 1048576)
-    }));
-    return;
+function setU16(a, off, v) { a[off] = v & 0xFF; a[off + 1] = (v >>> 8) & 0xFF; }
+function setU32(a, off, v) {
+  a[off] = v & 0xFF; a[off + 1] = (v >>> 8) & 0xFF;
+  a[off + 2] = (v >>> 16) & 0xFF; a[off + 3] = (v >>> 24) & 0xFF;
+}
+function dosTime(d) {
+  var year = Math.max(1980, d.getFullYear());
+  return {
+    time: ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >>> 1)) & 0xFFFF,
+    date: (((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF
+  };
+}
+function pad2(n) { return n < 10 ? '0' + n : String(n); }
+function zipFilename() {
+  var d = new Date();
+  return 'ZVE10_Share_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +
+    '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + '.zip';
+}
+function uniqueName(name, used) {
+  var dot = name.lastIndexOf('.');
+  var stem = dot > 0 ? name.slice(0, dot) : name;
+  var ext = dot > 0 ? name.slice(dot) : '';
+  var out = name, k = 1;
+  while (used[out.toLowerCase()]) {
+    k++;
+    out = stem + ' (' + k + ')' + ext;
   }
-  busy(true, T('save.preparing', { i: 0, n: list.length }));
-  var files = [];
-  var chain = Promise.resolve();
-  list.forEach(function (it, i) {
-    chain = chain.then(function () {
-      busy(true, T('save.preparing', { i: i + 1, n: list.length }));
-      return fetch(origUrl(it.path), { cache: 'no-store' }).then(function (r) {
-        if (r.status === 401) { global.location.reload(); throw 0; }
-        if (!r.ok) throw new Error('http ' + r.status);
-        return r.blob();
-      }).then(function (b) {
-        var type = it.kind === 'mp4' ? 'video/mp4' : 'image/jpeg';
-        files.push(new File([b], it.name, { type: type }));
-      });
-    });
-  });
-  chain.then(function () {
-    busy(false);
-    if (!files.length) { toast(T('toast.shareFail')); return; }
-    S.pending = { files: files, items: list, skipped: skipped || 0 };
-    askShare();
-  }).catch(function () {
-    busy(false); toast(T('toast.shareFail'));
-  });
+  used[out.toLowerCase()] = 1;
+  return out;
 }
-function askShare() {
-  var p = S.pending; if (!p) return;
-  var t = $('toast');
-  t.innerHTML = '';
-  var sp = document.createElement('span');
-  sp.textContent = (p.skipped ? T('toast.photoOnly', { n: p.skipped }) + '  ' : '') +
-    T('save.ready', { n: p.files.length }) + '  ';
-  t.appendChild(sp);
-  var b = document.createElement('button');
-  b.className = 'btn sm pri'; b.textContent = T('save.openSheet');
-  b.onclick = doShare;
-  t.appendChild(b);
-  t.className = 'toast on';
-  if (toastTmr) clearTimeout(toastTmr);
-  toastTmr = setTimeout(function () { t.className = 'toast'; t.innerHTML = ''; }, 12000);
-}
-function doShare() {
-  var p = S.pending; if (!p) return;
-  $('toast').className = 'toast'; $('toast').innerHTML = '';
-  navigator.share({ files: p.files, title: T('app.title') }).then(function () {
-    p.items.forEach(function (it) { markSaved(it.path); });
-    flushSaved(); rerenderGal(); clearSel();
-    toast(T('toast.shareDone', { n: p.files.length }));
-    S.pending = null;
-  }).catch(function (e) {
-    if (e && e.name === 'AbortError') { toast(T('toast.shareCancel')); return; }
-    toast(T('toast.shareFail'));
-  });
-}
+function buildZip(items, rawList) {
+  var parts = [], central = [], offset = 0, used = {};
+  var dt = dosTime(new Date());
+  for (var i = 0; i < items.length; i++) {
+    var name = uniqueName(items[i].name || ('file' + (i + 1)), used);
+    var nb = utf8Bytes(name);
+    var data = new Uint8Array(rawList[i]);
+    var crc = crc32(data);
+    var lh = new Uint8Array(30 + nb.length);
+    setU32(lh, 0, 0x04034B50);
+    setU16(lh, 4, 20);
+    setU16(lh, 6, 0x0800);
+    setU16(lh, 8, 0);
+    setU16(lh, 10, dt.time);
+    setU16(lh, 12, dt.date);
+    setU32(lh, 14, crc);
+    setU32(lh, 18, data.length);
+    setU32(lh, 22, data.length);
+    setU16(lh, 26, nb.length);
+    setU16(lh, 28, 0);
+    lh.set(nb, 30);
+    parts.push(lh, data);
 
-/* --- path B: iOS long-press assistant (plain HTTP has no Web Share API) */
-function svOpen(list) {
-  S.svList = list; S.svIdx = 0;
-  $('sv-hint').innerHTML = '';
-  var h = $('sv-hint');
-  var strong = document.createElement('b'); strong.textContent = T('save.ios.step1');
-  h.appendChild(strong);
-  h.appendChild(document.createTextNode(' ' + T('save.ios.step2')));
-  $('saver').className = 'saver on';
-  svShow();
-}
-function svShow() {
-  var it = S.svList[S.svIdx]; if (!it) { svClose(); return; }
-  $('sv-img').src = viewUrl(it);
-  $('sv-img').alt = it.name;
-  $('sv-meta').textContent = it.name + '  \u00B7  ' + fmtSz(it.size) + (it.date ? '  \u00B7  ' + it.date : '');
-  $('sv-prog').textContent = (S.svIdx + 1) + ' / ' + S.svList.length;
-  $('sv-prev').disabled = S.svIdx <= 0;
-  $('sv-next').textContent = T(S.svIdx >= S.svList.length - 1 ? 'save.finish' : 'save.saved');
-}
-function svStep(d) {
-  var n = S.svIdx + d;
-  if (n < 0 || n >= S.svList.length) return;
-  S.svIdx = n; svShow();
-}
-function svMarkNext() {
-  var it = S.svList[S.svIdx];
-  if (it) markSaved(it.path);
-  if (S.svIdx >= S.svList.length - 1) {
-    flushSaved(); svClose();
-    toast(T('toast.saveDone', { n: S.svList.length }));
-    clearSel(); rerenderGal();
-    return;
+    var ch = new Uint8Array(46 + nb.length);
+    setU32(ch, 0, 0x02014B50);
+    setU16(ch, 4, 20);
+    setU16(ch, 6, 20);
+    setU16(ch, 8, 0x0800);
+    setU16(ch, 10, 0);
+    setU16(ch, 12, dt.time);
+    setU16(ch, 14, dt.date);
+    setU32(ch, 16, crc);
+    setU32(ch, 20, data.length);
+    setU32(ch, 24, data.length);
+    setU16(ch, 28, nb.length);
+    setU16(ch, 30, 0);
+    setU16(ch, 32, 0);
+    setU16(ch, 34, 0);
+    setU16(ch, 36, 0);
+    setU32(ch, 38, 0);
+    setU32(ch, 42, offset);
+    ch.set(nb, 46);
+    central.push(ch);
+    offset += lh.length + data.length;
   }
-  S.svIdx++; svShow();
+  var cdSize = 0;
+  for (var j = 0; j < central.length; j++) {
+    parts.push(central[j]);
+    cdSize += central[j].length;
+  }
+  var eocd = new Uint8Array(22);
+  setU32(eocd, 0, 0x06054B50);
+  setU16(eocd, 4, 0);
+  setU16(eocd, 6, 0);
+  setU16(eocd, 8, items.length);
+  setU16(eocd, 10, items.length);
+  setU32(eocd, 12, cdSize);
+  setU32(eocd, 16, offset);
+  setU16(eocd, 20, 0);
+  parts.push(eocd);
+  return new Blob(parts, { type: 'application/zip' });
 }
-function svClose() {
-  $('saver').className = 'saver';
-  $('sv-img').removeAttribute('src');
-  flushSaved(); rerenderGal();
+function saveBlob(blob, filename) {
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
 }
-function setSaveQuality(v) { S.svQuality = v; store(LS.sq, v); if ($('saver').className.indexOf('on') >= 0) svShow(); }
-
-/* --- path C: plain sequential download */
-function dlList(list, mark, quiet) {
-  if (!list.length) return;
-  if (!quiet) toast(T('toast.dlStart', { n: list.length }));
-  var i = 0;
-  (function nxt() {
-    if (i >= list.length) {
-      if (mark) { flushSaved(); rerenderGal(); }
+function downloadOne(it) {
+  var a = document.createElement('a');
+  a.href = dlUrl(it.path); a.download = it.name;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+}
+function downloadZip(list) {
+  var raw = [], idx = 0;
+  (function next() {
+    if (idx >= list.length) {
+      var blob;
+      try {
+        blob = buildZip(list, raw);
+      } catch (e) {
+        busy(false); toast(T('toast.zipFail')); return;
+      }
+      busy(false);
+      saveBlob(blob, zipFilename());
       return;
     }
-    var it = list[i++];
-    var a = document.createElement('a');
-    a.href = dlUrl(it.path); a.download = it.name;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    if (mark) markSaved(it.path);
-    setTimeout(nxt, 420);
+    var it = list[idx];
+    busy(true, T('zip.progress', { i: idx + 1, n: list.length }));
+    fetch(origUrl(it.path), { cache: 'no-store' }).then(function (r) {
+      if (r.status === 401) { global.location.reload(); throw 0; }
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      raw.push(buf);
+      idx++;
+      next();
+    }).catch(function () {
+      busy(false); toast(T('toast.zipFail'));
+    });
   })();
 }
-function dlSel() { var l = selectedItems(); if (l.length) dlList(l); }
+function dlSel() {
+  var list = selectedItems();
+  if (!list.length) return;
+  if (list.length === 1) downloadOne(list[0]);
+  else downloadZip(list);
+}
 
 /* ------------------------------------------------------------------ ftp */
 function pushSel() {
@@ -919,13 +875,10 @@ function init() {
   applyTheme(load(LS.theme) || 'auto');
   var d = load(LS.dens); if (d === 's' || d === 'm' || d === 'l') S.dens = d;
   var g = load(LS.grp); if (g === '0') S.grpDate = 0;
-  var q = load(LS.sq); if (q === 'prev' || q === 'orig') S.svQuality = q;
-  loadSaved();
   applyLang();
   setDens(S.dens);
   $('btn-grp').className = 'chip sm' + (S.grpDate ? ' on' : '');
   $('btn-grp').textContent = T(S.grpDate ? 'group.byDate' : 'group.flat');
-  $('save_quality').value = S.svQuality;
   bindGestures();
   bindDragScroll();
   bindInfinite();
@@ -934,15 +887,12 @@ function init() {
   S.statTmr = setInterval(updateStatline, 15000);
 }
 global.Z = {
-  swTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp, toggleUnsaved: toggleUnsaved,
+  swTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp,
   setDens: setDens, loadMore: loadMore, refreshCur: refreshCur, toggleAll: toggleAll, clearSel: clearSel,
   openSdMode: openSdMode, fsUp: fsUp, openMod: openMod, closeMod: closeMod, modStep: modStep,
-  saveOne: saveOne, saveSel: saveSel, dlSel: dlSel, pushSel: pushSel, pushPending: pushPending,
-  svStep: svStep, svMarkNext: svMarkNext, svClose: svClose,
-  setSaveQuality: setSaveQuality, clearSavedMarks: clearSavedMarks,
+  dlSel: dlSel, pushSel: pushSel, pushPending: pushPending,
   fillMyIp: fillMyIp, saveCfg: saveCfg, loadCfg: loadCfg, eye: eye,
-  cycleTheme: cycleTheme, T: T, _s: S, _init: init,
-  _share: { can: canShareFiles, mode: saveModeName, doShare: doShare }
+  cycleTheme: cycleTheme, T: T, _s: S, _init: init
 };
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

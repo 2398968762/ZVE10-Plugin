@@ -50,22 +50,16 @@ await phone('03-selection', 'dark', async (p) => {
   await p.click('.dgrp-hd .dgrp-sel');
   await p.waitForTimeout(250);
 });
-await phone('04-save-assistant', 'dark', async (p) => {
-  await p.click('.dgrp-hd .dgrp-sel');
-  await p.click('.dock .btn.pri');
-  await p.waitForSelector('.saver.on');
-  await p.waitForTimeout(700);
-});
-await phone('05-lightbox', 'dark', async (p) => {
+await phone('04-lightbox', 'dark', async (p) => {
   await p.click('.item[data-kind="jpg"] .twrap');
   await p.waitForSelector('#mod.on');
   await p.waitForTimeout(600);
 });
-await phone('06-settings', 'dark', async (p) => {
+await phone('05-settings', 'dark', async (p) => {
   await p.click('#t-cfg');
   await p.waitForTimeout(400);
 });
-await phone('07-sdcard', 'dark', async (p) => {
+await phone('06-sdcard', 'dark', async (p) => {
   await p.click('#c-sd');
   await p.waitForSelector('.fsrow');
   await p.click('.fsrow:has-text("DCIM")');
@@ -73,26 +67,15 @@ await phone('07-sdcard', 'dark', async (p) => {
   await p.click('.fsrow:has-text("100MSDCF")');
   await p.waitForTimeout(500);
 });
-await phone('08-saved-marks', 'dark', async (p) => {
-  await p.evaluate(() => {
-    const keep = Array.from(document.querySelectorAll('.item')).slice(0, 5)
-      .map((e) => e.getAttribute('data-path'));
-    localStorage.setItem('zvp.saved', JSON.stringify(keep));
-  });
-  await p.reload();
-  await p.waitForSelector('.item');
-  await p.waitForTimeout(400);
-});
-
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, colorScheme: 'dark' });
   const page = await ctx.newPage();
   await page.goto(base);
   await page.waitForSelector('.item');
   await page.waitForTimeout(600);
-  await page.screenshot({ path: path.join(OUT, '09-desktop-dark.png') });
+  await page.screenshot({ path: path.join(OUT, '07-desktop-dark.png') });
   await ctx.close();
-  console.log('  09-desktop-dark.png');
+  console.log('  07-desktop-dark.png');
 }
 
 await browser.close();
