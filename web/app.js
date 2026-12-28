@@ -5,7 +5,7 @@
 'use strict';
 
 var LS = {
-  lang: 'zvp.lang', theme: 'zvp.theme', dens: 'zvp.dens', grp: 'zvp.grp',
+  theme: 'zvp.theme', dens: 'zvp.dens', grp: 'zvp.grp',
   saved: 'zvp.saved', sq: 'zvp.savequality'
 };
 var PAGE = 48;
@@ -33,43 +33,12 @@ function res(r) {
 }
 
 /* ------------------------------------------------------------------ i18n */
+/* Each firmware build embeds one dictionary (its own UI language) and the
+   generator bakes <html lang> into the page.  There is no runtime language
+   switcher and no English fallback dictionary in the .so. */
 function dicts() { return global.ZVP_I18N || {}; }
-function langList() { return Object.keys(dicts()); }
-function pickLang() {
-  var want = null;
-  var q = /[?&]lang=([A-Za-z-]+)/.exec(global.location.search);
-  if (q) want = q[1];
-  if (!want) { try { want = global.localStorage.getItem(LS.lang); } catch (e) { want = null; } }
-  want = normLang(want);
-  if (want && dicts()[want]) return want;
-  // No explicit choice: follow the UI language this firmware was built with, so the
-  // page matches the camera even when the phone is set to another language.
-  if (global.ZVP_DEFAULT_LANG && dicts()[global.ZVP_DEFAULT_LANG]) return global.ZVP_DEFAULT_LANG;
-  var navs = navigator.languages || [navigator.language || ''];
-  for (var i = 0; i < navs.length; i++) {
-    var c = normLang(navs[i]);
-    if (c && dicts()[c]) return c;
-  }
-  var all = langList();
-  return all.length ? all[0] : 'en';
-}
-function normLang(c) {
-  if (!c) return '';
-  c = String(c).toLowerCase().replace('_', '-');
-  if (c.indexOf('zh-tw') === 0 || c.indexOf('zh-hk') === 0 || c.indexOf('zh-hant') === 0) return 'tw';
-  if (c.indexOf('zh') === 0) return 'zh';
-  if (c.indexOf('vi') === 0) return 'vi';
-  if (c.indexOf('ja') === 0) return 'ja';
-  if (c.indexOf('th') === 0) return 'th';
-  if (c.indexOf('id') === 0 || c.indexOf('in') === 0) return 'id';
-  if (c.indexOf('en') === 0) return 'en';
-  return c.split('-')[0];
-}
-var curLang = 'en';
 function T(k, vars) {
-  var d = dicts();
-  var s = (d[curLang] && d[curLang][k]);
-  if (s === undefined && d.en) s = d.en[k];
+  var s = dicts()[k];
   if (s === undefined) s = k;
   if (vars) {
     for (var v in vars) {
@@ -80,9 +49,7 @@ function T(k, vars) {
   }
   return s;
 }
-var HTML_LANG = { zh: 'zh-CN', tw: 'zh-TW', en: 'en', vi: 'vi', ja: 'ja', th: 'th', id: 'id' };
 function applyLang() {
-  document.documentElement.setAttribute('lang', HTML_LANG[curLang] || curLang);
   document.title = T('app.title');
   each(document.querySelectorAll('[data-t]'), function (el) { el.textContent = T(el.getAttribute('data-t')); });
   each(document.querySelectorAll('[data-tp]'), function (el) { el.setAttribute('placeholder', T(el.getAttribute('data-tp'))); });
@@ -104,17 +71,6 @@ function applyLang() {
   if (S.sdMode) renderFs();
   if ($('v-cfg').className.indexOf('on') >= 0) pollFtp();
   updateStatline();
-}
-function buildLangSel() {
-  var sel = $('lang-sel'); if (!sel) return;
-  var names = global.ZVP_LANG_NAMES || {};
-  sel.innerHTML = '';
-  langList().forEach(function (c) {
-    var o = document.createElement('option');
-    o.value = c; o.textContent = names[c] || c;
-    sel.appendChild(o);
-  });
-  sel.value = curLang;
 }
 
 /* ------------------------------------------------------------------ utils */
@@ -957,8 +913,6 @@ function bindInfinite() {
 
 /* ------------------------------------------------------------------ boot */
 function init() {
-  curLang = pickLang();
-  buildLangSel();
   applyTheme(load(LS.theme) || 'auto');
   var d = load(LS.dens); if (d === 's' || d === 'm' || d === 'l') S.dens = d;
   var g = load(LS.grp); if (g === '0') S.grpDate = 0;
@@ -976,14 +930,6 @@ function init() {
   updateStatline();
   S.statTmr = setInterval(updateStatline, 15000);
 }
-function setLang(c) {
-  if (!dicts()[c]) return;
-  curLang = c; store(LS.lang, c);
-  applyLang();
-  $('btn-grp').textContent = T(S.grpDate ? 'group.byDate' : 'group.flat');
-  renderSel();
-}
-
 global.Z = {
   swTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp, toggleUnsaved: toggleUnsaved,
   setDens: setDens, loadMore: loadMore, refreshCur: refreshCur, toggleAll: toggleAll, clearSel: clearSel,
@@ -992,7 +938,7 @@ global.Z = {
   svStep: svStep, svMarkNext: svMarkNext, svClose: svClose,
   setSaveQuality: setSaveQuality, clearSavedMarks: clearSavedMarks,
   fillMyIp: fillMyIp, saveCfg: saveCfg, loadCfg: loadCfg, eye: eye,
-  setLang: setLang, cycleTheme: cycleTheme, T: T, _s: S, _init: init,
+  cycleTheme: cycleTheme, T: T, _s: S, _init: init,
   _share: { can: canShareFiles, mode: saveModeName, doShare: doShare }
 };
 

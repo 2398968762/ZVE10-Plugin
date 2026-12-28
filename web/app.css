@@ -40,8 +40,6 @@ button{cursor:pointer;background:none;border:none}
 .icn[data-mode=light]{color:var(--warn)}
 .icn svg,.dn svg,.eye svg{display:block}
 .dn{display:flex;align-items:center;justify-content:center}
-.lang-sel{border:1px solid var(--bd);background:var(--card);color:var(--fg);border-radius:17px;
-  padding:6px 8px;font-size:12px;max-width:124px}
 .tabs{display:flex;gap:18px;margin-top:8px}
 .tab{position:relative;padding:8px 2px 10px;color:var(--sub);font-size:14px;font-weight:600}
 .tab.on{color:var(--fg)}

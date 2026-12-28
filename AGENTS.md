@@ -21,6 +21,8 @@ Welcome, AI Agent. This repository provides an experimental `LD_PRELOAD` runtime
    `web/i18n/<lang>.json`. Never hand-edit the header: change the sources under `web/`, run
    `uv run python tools/gen_share_web.py`, and verify with
    `uv run python tests/test_share_web_header.py` plus `node --test tests/web/ui.test.mjs`.
+   Each `-DZVP_LANG_*` build embeds only its own single-language dictionary (no
+   English fallback and no runtime language switcher).
    See [`docs/wireless-share-web.md`](docs/wireless-share-web.md).
 5. **Font Subset Regeneration**: Whenever CJK / UI strings under `src/` or `include/` are added or modified, run `uv run --with pillow python tools/gen_zh_font.py` before compiling ARM artifacts so no missing-glyph boxes appear on camera.
 6. **Python Tooling**: Prefer `uv run` for all Python helper scripts. On Windows, if `uv` fails with `os error 448` (untrusted mount point on a junction), point `$env:UV_PYTHON` directly to the concrete managed `cpython-3.12.x-windows-x86_64-none\python.exe`.

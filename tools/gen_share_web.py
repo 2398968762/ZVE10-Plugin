@@ -7,9 +7,9 @@ web/ as plain HTML/CSS/JS with every visible string in web/i18n/<lang>.json, and
 script bakes it back into the single C header the plugin embeds.
 
 Language selection happens in the C preprocessor: the header defines one macro per
-dictionary and only the ones referenced by the active ZVP_LANG_* build end up in the
-binary.  The browser can still switch between the embedded dictionaries at runtime
-(?lang=, localStorage, or the picker in the header bar).
+dictionary and only the one referenced by the active ZVP_LANG_* build ends up in the
+binary.  Every firmware build embeds exactly one language (its own dictionary and PIN
+page); there is no bilingual fallback and no runtime language switcher.
 
 Usage:
     uv run python tools/gen_share_web.py            # rewrite the header
@@ -44,11 +44,6 @@ HTML_LANG = {
     "zh": "zh-CN", "tw": "zh-TW", "en": "en",
     "vi": "vi", "ja": "ja", "th": "th", "id": "id",
 }
-LANG_NAMES = {
-    "zh": "简体中文", "tw": "繁體中文", "en": "English",
-    "vi": "Tiếng Việt", "ja": "日本語", "th": "ภาษาไทย", "id": "Bahasa Indonesia",
-}
-
 CSS_MARK = "/*__ZVP_CSS__*/"
 JS_MARK = "/*__ZVP_JS__*/"
 I18N_MARK = "/*__ZVP_I18N__*/"
@@ -190,10 +185,9 @@ def load_dicts() -> dict[str, dict[str, str]]:
     return dicts
 
 
-def dict_json(lang: str, d: dict[str, str]) -> str:
-    """One `"vi":{...}` fragment, keys sorted so the output is reproducible."""
-    body = json.dumps({k: d[k] for k in sorted(d)}, ensure_ascii=False, separators=(",", ":"))
-    return json.dumps(lang, ensure_ascii=False) + ":" + body
+def dict_json(d: dict[str, str]) -> str:
+    """One `{...}` dictionary, keys sorted so the output is reproducible."""
+    return json.dumps({k: d[k] for k in sorted(d)}, ensure_ascii=False, separators=(",", ":"))
 
 
 def build_header() -> str:
@@ -227,11 +221,11 @@ def build_header() -> str:
     w("")
     w('#include "zvp_i18n.h"')
     w("")
-    w("/* One dictionary per UI language. Only the macros referenced below are")
-    w(" * compiled into the .so, so an unused language costs nothing. */")
+    w("/* One dictionary per UI language. Only the active macro below is")
+    w(" * referenced, so the other six cost nothing in the .so. */")
     for lang in LANGS:
         w("#define ZVP_WEB_DICT_%s \\" % lang.upper())
-        frag = emit_literal(dict_json(lang, dicts[lang]), indent="    ")
+        frag = emit_literal(dict_json(dicts[lang]), indent="    ")
         w(" \\\n".join(frag.splitlines()))
         w("")
 
@@ -243,11 +237,6 @@ def build_header() -> str:
         w(" \\\n".join(frag.splitlines()))
         w("")
 
-    w("#define ZVP_WEB_LANG_NAMES \\")
-    names = json.dumps({k: LANG_NAMES[k] for k in LANGS}, ensure_ascii=False, separators=(",", ":"))
-    w(" \\\n".join(emit_literal(names, indent="    ").splitlines()))
-    w("")
-
     w("/* Build language -> active dictionary and <html lang>. */")
     first = True
     for lang in LANGS:
@@ -255,36 +244,21 @@ def build_header() -> str:
         if guard is None:
             continue
         w("%s defined(%s)" % ("#if" if first else "#elif", guard))
-        w('#  define ZVP_WEB_ACTIVE_CODE "%s"' % lang)
         w('#  define ZVP_WEB_ACTIVE_HTML_LANG "%s"' % HTML_LANG[lang])
         w("#  define ZVP_WEB_ACTIVE_DICT ZVP_WEB_DICT_%s" % lang.upper())
         w("#  define ZVP_WEB_AUTH_ACTIVE ZVP_WEB_AUTH_%s" % lang.upper())
         first = False
     w("#else")
-    w('#  define ZVP_WEB_ACTIVE_CODE "zh"')
     w('#  define ZVP_WEB_ACTIVE_HTML_LANG "%s"' % HTML_LANG["zh"])
     w("#  define ZVP_WEB_ACTIVE_DICT ZVP_WEB_DICT_ZH")
     w("#  define ZVP_WEB_AUTH_ACTIVE ZVP_WEB_AUTH_ZH")
-    w("#endif")
-    w("")
-    w("/* Which dictionaries travel with the build. Default: the UI language plus")
-    w(" * English as a fallback. -DZVP_SHARE_WEB_ALL_LANGS=1 embeds all seven. */")
-    w("#if defined(ZVP_SHARE_WEB_ALL_LANGS) && (ZVP_SHARE_WEB_ALL_LANGS + 0)")
-    w('#  define ZVP_WEB_DICTS "{" ' + " \",\" ".join(
-        "ZVP_WEB_DICT_%s" % l.upper() for l in LANGS) + ' "}"')
-    w("#elif defined(ZVP_LANG_EN)")
-    w('#  define ZVP_WEB_DICTS "{" ZVP_WEB_DICT_EN "}"')
-    w("#else")
-    w('#  define ZVP_WEB_DICTS "{" ZVP_WEB_ACTIVE_DICT "," ZVP_WEB_DICT_EN "}"')
     w("#endif")
     w("")
     w("static const char g_zvp_share_index_html[] =")
     w(emit_literal(lang_head))
     w("    ZVP_WEB_ACTIVE_HTML_LANG")
     w(emit_literal(lang_tail))
-    w('    "window.ZVP_I18N=" ZVP_WEB_DICTS ";"')
-    w('    "window.ZVP_DEFAULT_LANG=\'" ZVP_WEB_ACTIVE_CODE "\';"')
-    w('    "window.ZVP_LANG_NAMES=" ZVP_WEB_LANG_NAMES ";"')
+    w('    "window.ZVP_I18N=" ZVP_WEB_ACTIVE_DICT ";"')
     w(emit_literal(tail))
     w("    ;")
     w("")

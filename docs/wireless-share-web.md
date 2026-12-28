@@ -6,7 +6,8 @@ Trang web mà máy ảnh phục vụ ở `http://<IP máy ảnh>:8080` đã đư
 
 * **Đa ngôn ngữ thật sự** — trước đây trang này là một chuỗi C viết cứng bằng tiếng Trung nên
   mọi bản dựng (`vi`, `en`, `ja`, `th`, `id`, `tw`) đều hiện tiếng Trung
-  ([issue #185](https://github.com/nolan2628/ZVE10-Plugin/issues/185)).
+  ([issue #185](https://github.com/nolan2628/ZVE10-Plugin/issues/185)). Mỗi bản dựng firmware
+  chỉ nhúng **đúng một ngôn ngữ** — ngôn ngữ UI của chính nó.
 * **Lưu thẳng vào thư viện Ảnh** của điện thoại thay vì chỉ tải về thư mục Download / Files
   ([issue #179](https://github.com/nolan2628/ZVE10-Plugin/issues/179)).
 * **Giao diện mới**: tối/sáng tự động, thanh lọc cuộn ngang gọn trên điện thoại, nhóm theo ngày
@@ -33,23 +34,19 @@ uv run python tools/gen_share_web.py          # sinh lại header
 uv run python tools/gen_share_web.py --check  # CI: báo lỗi nếu header cũ
 ```
 
-## 2. Ngôn ngữ được chọn thế nào
+## 2. Mỗi bản dựng firmware mang đúng một ngôn ngữ
 
-Header định nghĩa một macro từ điển cho mỗi ngôn ngữ; **chỉ những macro được tham chiếu mới
-đi vào `.so`**, nên ngôn ngữ không dùng không tốn byte nào.
+Header định nghĩa một macro từ điển và một trang PIN cho mỗi ngôn ngữ; chuỗi `#if` trong
+header chọn đúng một cặp theo `ZVP_LANG_*` của bản dựng. **Chỉ macro được chọn mới được
+tham chiếu nên chỉ nó đi vào `.so`**; sáu ngôn ngữ còn lại không tốn byte nào.
 
-* Mặc định mỗi bản dựng mang theo **ngôn ngữ UI của firmware + tiếng Anh** để dự phòng.
-* `-DZVP_SHARE_WEB_ALL_LANGS=ON` (tuỳ chọn CMake) nhúng cả 7 từ điển.
-
-Thứ tự ưu tiên khi mở trang:
-
-1. `?lang=vi` trên URL
-2. ngôn ngữ đã chọn trước đó (lưu trong `localStorage`)
-3. **ngôn ngữ của bản dựng firmware** (`ZVP_LANG_*`) — nên máy ảnh và trang web luôn khớp nhau
-4. ngôn ngữ của trình duyệt
-5. từ điển đầu tiên có sẵn
-
-`<html lang>` cũng được đặt theo đúng ngôn ngữ đang hiển thị.
+* Mỗi bản dựng (`zh` mặc định, hoặc `-DZVP_LANG_EN/VI/JA/TH/ID/TW=ON`) nhúng **duy nhất
+  từ điển của chính ngôn ngữ đó** — không có bản dự phòng tiếng Anh, không có bộ chọn ngôn
+  ngữ trên giao diện và không có tùy chọn gom nhiều ngôn ngữ vào một `.so`.
+* `window.ZVP_I18N` là một từ điển phẳng `{"key": "..."}` của đúng ngôn ngữ bản dựng.
+* `<html lang>` được đặt sẵn lúc sinh trang (ví dụ `vi`, `zh-CN`, `en`); tham số `?lang=`
+  hay `localStorage` không làm thay đổi ngôn ngữ.
+* Muốn đổi ngôn ngữ trang web thì dùng bản dựng firmware tương ứng.
 
 ## 3. Lưu ảnh thẳng vào thư viện Ảnh
 
@@ -79,7 +76,7 @@ Vài điểm nữa:
 ## 4. Chạy thử trên máy tính (không cần máy ảnh)
 
 ```bash
-# giao diện trong Chromium + máy ảnh giả lập (26 kiểm thử)
+# giao diện trong Chromium + máy ảnh giả lập (27 kiểm thử)
 node --test tests/web/ui.test.mjs
 
 # kiểm tra header sinh ra + đủ khoá dịch (chỉ cần trình biên dịch C)
@@ -98,10 +95,17 @@ của macro i18n hay của phần escape chuỗi C đều làm test đỏ.
 
 ## 5. Ảnh hưởng tới kích thước
 
-| | Bản gốc | Bản này |
+| | PR #190 (ngôn ngữ UI + tiếng Anh) | Bản này (chỉ ngôn ngữ UI) |
 | :--- | ---: | ---: |
-| Trang phục vụ (`vi`) | 25,5 KB | 64,3 KB |
-| `libzve10plugin.so` (FULL, `vi`) | 1 441 600 B | 1 486 656 B (**+44 KB, +3,1 %**) |
+| Trang phục vụ (`vi`) | 72 537 B | 65 264 B (**−7 273 B, −10,0 %**) |
+| Trang phục vụ (`zh`) | 71 836 B | 64 568 B (**−7 268 B, −10,1 %**) |
+| Trang phục vụ (`en`) | 66 913 B | 64 484 B (**−2 429 B, −3,6 %**) |
+| `g_zvp_share_index_html` trong `.so` (FULL, `zh`) | 71 837 B | 64 569 B (**−7 268 B**) |
+| `.rodata` trong `libzve10plugin.so` (FULL, `zh`) | 1 025 368 B | 1 018 100 B (**−7 268 B**) |
+| Tệp `libzve10plugin.so` (FULL, `zh`) | 1 960 748 B | 1 960 748 B * |
+
+\* Kích thước tệp `.so` giữ nguyên trong bản dựng thử vì khoảng căn chỉnh 64 KB giữa hai
+LOAD segment lớn hơn mức tiết kiệm 7,3 KB; phần `.rodata` thực sự nhỏ đi 7 268 B.
 
 Trang chỉ nằm trong `.rodata` và được gửi một lần mỗi lần tải trang.
 
@@ -113,8 +117,13 @@ The wireless-share page served at `http://<camera-ip>:8080` is now generated fro
 sources in `web/` instead of one hand-written Chinese C string.
 
 * Every `-DZVP_LANG_*` build serves its own language, and `<html lang>` matches (issue #185).
-  Each build embeds its UI language plus English; `-DZVP_SHARE_WEB_ALL_LANGS=ON` embeds all
-  seven. Language order: `?lang=` → stored choice → firmware build language → browser → first.
+  Each build embeds **only its own single dictionary** (no English fallback, no language
+  picker in the header bar, no `?lang=` override, and no multi-language `ALL_LANGS` option);
+  `window.ZVP_I18N` is a flat single-language dictionary.
+* Size: the served `vi` page drops from 72,537 B to 65,264 B (−7,273 B, −10.0%) and `zh`
+  from 71,836 B to 64,568 B (−7,268 B, −10.1%); `.rodata` in the ARM FULL `zh` build drops
+  by 7,268 B (the `.so` file size stays at 1,960,748 B because the 64 KB LOAD-segment
+  alignment gap absorbs the smaller `.rodata`).
 * **Save to Photos** (issue #179): Web Share API when the browser offers it (one step for the
   whole selection), a full-screen long-press assistant on plain-HTTP iOS, plain downloads
   elsewhere. iOS gates the share sheet behind HTTPS and the camera only speaks HTTP, so the

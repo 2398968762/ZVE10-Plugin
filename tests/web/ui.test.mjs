@@ -67,9 +67,10 @@ async function open(lang, opts = {}) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto('http://127.0.0.1:' + mock.port + (opts.query || ''));
+  const base = 'http://127.0.0.1:' + mock.port;
+  await page.goto(base + (opts.query || ''));
   await page.waitForSelector('.item', { timeout: 15000 });
-  const handle = { page, ctx, mock, errors };
+  const handle = { page, ctx, mock, errors, base };
   handle.close = async () => {
     OPEN.delete(handle);
     await ctx.close();
@@ -145,40 +146,20 @@ describe('i18n (issue #185)', () => {
     }
   });
 
-  test('language picker switches at runtime and is remembered', async () => {
+  test('single-language build has no language picker and ignores ?lang=', async () => {
     const t = await open('vi');
-    const opts = await t.page.$$eval('#lang-sel option', (o) => o.map((x) => x.value));
-    assert.deepEqual(opts.sort(), ['en', 'vi'], 'vi build should embed vi + en');
-    await t.page.selectOption('#lang-sel', 'en');
-    assert.equal(await t.page.textContent('#t-gal'), 'Gallery');
-    assert.equal(await t.page.getAttribute('html', 'lang'), 'en');
-    await t.page.reload();
+    assert.equal(await t.page.$('#lang-sel'), null);
+    const info = await t.page.evaluate(() => ({
+      gallery: window.ZVP_I18N['tab.gallery'],
+      hasLangWrapper: Object.prototype.hasOwnProperty.call(window.ZVP_I18N, 'vi') ||
+        Object.prototype.hasOwnProperty.call(window.ZVP_I18N, 'en'),
+    }));
+    assert.deepEqual(info, { gallery: 'Thư viện', hasLangWrapper: false });
+    await t.page.goto(t.base + '/?lang=en');
     await t.page.waitForSelector('.item');
-    assert.equal(await t.page.textContent('#t-gal'), 'Gallery', 'choice not persisted');
+    assert.equal(await t.page.textContent('#t-gal'), 'Thư viện');
+    assert.equal(await t.page.getAttribute('html', 'lang'), 'vi');
     await t.close();
-  });
-
-  test('?lang= overrides the stored choice', async () => {
-    const t = await open('vi', { query: '/?lang=en' });
-    assert.equal(await t.page.textContent('#t-gal'), 'Gallery');
-    await t.close();
-  });
-
-  test('ZVP_SHARE_WEB_ALL_LANGS embeds all seven dictionaries', async () => {
-    const bin = path.join(TMP, 'dump_all');
-    execFileSync(CC, ['-std=c11', '-Wall', '-Wextra', '-Werror', '-I', path.join(ROOT, 'include'),
-      '-DZVP_LANG_VI=1', '-DZVP_SHARE_WEB_ALL_LANGS=1',
-      path.join(HERE, 'dump_share_page.c'), '-o', bin], { stdio: 'pipe' });
-    const html = execFileSync(bin, { maxBuffer: 8 << 20 }).toString('utf8');
-    const mock = await startMock({ pageHtml: html, fixturesDir: fixtures });
-    const ctx = await browser.newContext();
-    const page = await ctx.newPage();
-    await page.goto('http://127.0.0.1:' + mock.port);
-    await page.waitForSelector('.item');
-    const opts = await page.$$eval('#lang-sel option', (o) => o.map((x) => x.value));
-    assert.deepEqual(opts.sort(), ['en', 'id', 'ja', 'th', 'tw', 'vi', 'zh']);
-    await ctx.close();
-    await new Promise((r) => mock.server.close(r));
   });
 });
 
