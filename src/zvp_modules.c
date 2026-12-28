@@ -192,9 +192,54 @@ static void mod_hires_shutdown(zvp_runtime_t *rt)
     zvp_hires_uninstall_writer_hook(&rt->hires);
 }
 
+static bool mod_hires_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                           bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    if (!rt || !rt->plugin_active || !rt->boot_evaluated ||
+        zvp_runtime_is_power_quiescing()) {
+        return false;
+    }
+    if (rt->wake_quiet_until_ms != 0u &&
+        now_ms < rt->wake_quiet_until_ms + ZVP_WAKE_EXTRA_SETTLE_MS) {
+        return false;
+    }
+    bool active = (rt->hires.mode != ZVP_HIRES_MODE_OFF) ||
+                  (rt->opengate.mode != ZVP_OPENGATE_MODE_OFF);
+    if (!active) {
+        return false;
+    }
+    static uint64_t s_last_guard_ms = 0u;
+    if (s_last_guard_ms != 0u && now_ms >= s_last_guard_ms &&
+        (now_ms - s_last_guard_ms) < 100u) {
+        return false;
+    }
+    s_last_guard_ms = now_ms;
+
+    int inc = zvp_bridge_movie_spec_incompatible((uint8_t)rt->hires.mode,
+                                                 (uint8_t)rt->opengate.mode);
+    if (inc <= 0) {
+        return false;
+    }
+    /* 用户在机身原厂菜单手动改成 4K/不兼容档位：立即把 OpenGate/hires 硬件位点还原，
+     * 保留用户刚选的原厂规格，避免 4K 管线套用 OpenGate 位点导致花屏/硬复位。 */
+    int hrc = zvp_hires_set_mode(&rt->hires, ZVP_HIRES_MODE_OFF);
+    int orc = zvp_opengate_set_mode(&rt->opengate, ZVP_OPENGATE_MODE_OFF);
+    zvp_bridge_drop_movie_rec_snapshot();
+    rt->hires_trial_armed = false;
+    rt->hires_trial_armed_ms = 0u;
+    rt->movie_sync_rc = 0;
+    zvp_runtime_save_prefs();
+    zvp_logf("[opengate] guard off: external movie spec changed (hr_rc=%d og_rc=%d) -> hires=0 og=0",
+             hrc, orc);
+    if (out_need_ui_refresh) *out_need_ui_refresh = true;
+    if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    return false;
+}
+
 static const zvp_module_t k_mod_hires = {
     .name          = "hires",
     .init          = mod_hires_init,
+    .tick          = mod_hires_tick,
     .reset_factory = mod_hires_reset_factory,
     .shutdown      = mod_hires_shutdown,
 };

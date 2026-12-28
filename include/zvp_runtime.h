@@ -119,6 +119,10 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec);
 int zvp_bridge_restore_movie_rec_snapshot(void);
 /* 开机自愈：存在未还原的持久化录像 Backup 快照时立即回滚。返回 1=已回滚, 0=无需处理, <0=失败 */
 int zvp_bridge_movie_rec_recover_boot(void);
+/* 巡检当前机身原厂录像规格是否与已启用的 hires/OpenGate 不兼容：1=明确不兼容，0=兼容或无法判断 */
+int zvp_bridge_movie_spec_incompatible(uint8_t hires_mode, uint8_t og_mode);
+/* 用户手动改回原厂 4K/HD 后紧急退出 OpenGate 时丢弃旧快照，避免下次开机把用户选择还原掉 */
+void zvp_bridge_drop_movie_rec_snapshot(void);
 int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops);
 #endif
 #if ZVP_FEAT_SAFETY_SHUTTER

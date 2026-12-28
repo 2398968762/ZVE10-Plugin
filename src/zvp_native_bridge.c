@@ -1235,6 +1235,63 @@ int zvp_bridge_movie_rec_recover_boot(void)
     return 1;
 }
 
+/* 运行时守卫：OpenGate/hires 生效期间，若用户在原厂菜单里把机身录像规格改成不兼容档位
+ * （例如 OpenGate 下改回 4K），返回 1 供 UI tick 立即关闭插件硬件位点，避免花屏/硬复位。 */
+int zvp_bridge_movie_spec_incompatible(uint8_t hires_mode, uint8_t og_mode)
+{
+    zvp_movie_spec_t need = zvp_hires_required_movie_spec(hires_mode, og_mode);
+    if (need == ZVP_MOVIE_SPEC_STOCK) {
+        return 0;
+    }
+    if (zvp_hal_is_movie_recording()) {
+        return 0; /* 录像中不做规格切换判定，避免干扰正常录制 */
+    }
+    bool is_mr = zvp_hal_is_mr_mode();
+    uint8_t fmt = 0u, sz = 0u, sp52 = 0u;
+    if (!movie_read_u8(ZVP_BKID_MV_FMT_MAIN, false, &fmt) ||
+        !movie_read_u8(ZVP_BKID_MV_SZ, false, &sz)) {
+        return 0; /* 读取失败无法判定，保守放行 */
+    }
+    if (!is_mr && !movie_read_u8(ZVP_BKID_MV_FMT_SPEC, true, &sp52)) {
+        return 0;
+    }
+    if (fmt != 9u) {
+        return 1; /* 非 XAVC S（如切到 MP4/AVCHD 等）与 OpenGate/hires 不兼容 */
+    }
+    bool is_hd = zvp_movie_format_is_hd(fmt, sp52, sz, is_mr);
+    uint8_t tv_sys = 0u;
+    bool tv_ok = movie_read_u8(ZVP_BKID_MV_TV_SYS, true, &tv_sys);
+    bool is_ntsc = (tv_ok && tv_sys == 1u);
+    if (need == ZVP_MOVIE_SPEC_HD_24P || need == ZVP_MOVIE_SPEC_HD_30P) {
+        if (!is_hd) {
+            return 1; /* 例如 OpenGate 生效时手动切回 4K */
+        }
+        if (is_ntsc && !movie_already_at_spec(need, is_mr)) {
+            return 1; /* NTSC 下帧率/档位偏移也会破坏 OpenGate 时序 */
+        }
+        return 0; /* PAL 手动 HD 仅按分辨率允许 */
+    }
+    if (need == ZVP_MOVIE_SPEC_4K_30P) {
+        bool is_4k = !is_hd && (sz != 0u || (!is_mr && sp52 == 11u));
+        if (!is_4k) {
+            return 1;
+        }
+        if (is_ntsc && !movie_already_at_spec(need, is_mr)) {
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+void zvp_bridge_drop_movie_rec_snapshot(void)
+{
+    (void)zvp_hal_remove_file(ZVP_MOVIE_SNAP_PATH);
+    memset(&s_movie_snap, 0, sizeof(s_movie_snap));
+    s_movie_snap_loaded = false;
+    zvp_logf("[movie_sync] dropped movie snapshot after external spec change");
+}
+
 int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops)
 {
     if (!out_ops) {
