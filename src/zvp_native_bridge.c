@@ -254,7 +254,9 @@ static int lut_plat_refresh_preview(int8_t req_sharpness,
     }
 
     int32_t style = 0, box = 0, contrast = 0, saturation = 0, stock_sharp = 0;
+    uint64_t get_t0 = zvp_monotonic_ms();
     int rc = fn_get(0u, 0u, &style, &box, &contrast, &saturation, &stock_sharp, 0, 0);
+    uint64_t get_ms = zvp_monotonic_ms() - get_t0;
     local.style = style;
     local.box = box;
     local.contrast = contrast;
@@ -269,7 +271,8 @@ static int lut_plat_refresh_preview(int8_t req_sharpness,
 
     if (rc != 0 || (uint32_t)style > 19u || !zvp_lut_sharpness_valid(stock_sharp)) {
         local.rc = (rc != 0) ? rc : -EINVAL;
-        s_fail_hold_until_ms = call_now + 1000u;
+        /* 失败后 3s 内不再敲打原厂视图管线，避免唤醒/异常态高频重入 (#152/#193) */
+        s_fail_hold_until_ms = call_now + 3000u;
         if (local.rc != s_last_err_rc || log_now < s_last_err_log_ms ||
             (log_now - s_last_err_log_ms) >= 2000u) {
             s_last_err_rc = local.rc;
@@ -294,8 +297,18 @@ static int lut_plat_refresh_preview(int8_t req_sharpness,
     if (eff_sharp > ZVP_LUT_SHARPNESS_MAX) eff_sharp = ZVP_LUT_SHARPNESS_MAX;
     local.applied_sharpness = eff_sharp;
 
+    uint64_t sub_t0 = zvp_monotonic_ms();
     int src = fn_submit(0u, 0u, style, box, contrast, saturation, eff_sharp);
+    uint64_t sub_ms = zvp_monotonic_ms() - sub_t0;
     local.rc = src;
+    if (get_ms + sub_ms >= 120u) {
+        static uint64_t s_last_slow_ms = 0u;
+        if (s_last_slow_ms == 0u || log_now < s_last_slow_ms || (log_now - s_last_slow_ms) >= 2000u) {
+            s_last_slow_ms = log_now;
+            zvp_logf("[lut] preview native slow get=%llums submit=%llums rc=%d",
+                     (unsigned long long)get_ms, (unsigned long long)sub_ms, src);
+        }
+    }
     if (src != s_last_ok_rc || log_now < s_last_ok_log_ms ||
         (log_now - s_last_ok_log_ms) >= 2000u) {
         s_last_ok_rc = src;

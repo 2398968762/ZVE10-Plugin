@@ -2129,6 +2129,17 @@ static void test_lut_core_and_bundle(void)
     assert(g_mock_ec_dir[0] == g_zvp_stock_ec_dir_orig[0]);
     assert(zvp_lut_probe_kernel_intact(&ctx, &intact) == 0 && intact);
 
+    /* #193/#192: 唤醒恢复不调用 viewUnified2 原型刷新；休眠静默切 BYPASS、唤醒可恢复 ACTIVE */
+    int prev_ref_np = g_mock_lut_refresh_calls;
+    assert(zvp_lut_force_refresh_ex(&ctx, false) == 0);
+    assert(g_mock_lut_refresh_calls == prev_ref_np);
+    assert(g_mock_color_shm.mode == ZVP_COLOR_MODE_ACTIVE);
+    zvp_lut_power_quiesce(&ctx);
+    assert(ctx.power_quiesced && g_mock_color_shm.mode == ZVP_COLOR_MODE_BYPASS);
+    assert(zvp_lut_force_refresh_ex(&ctx, false) == 0);
+    assert(g_mock_color_shm.mode == ZVP_COLOR_MODE_ACTIVE && !ctx.power_quiesced);
+    assert(g_mock_lut_refresh_calls == prev_ref_np);
+
     /* 模拟第三方冲突：VTable B[1] 被未知外部地址占用时应继续安全拒绝 */
     g_mock_live_vt_raw[1] = 0x12345678u;
     assert(zvp_lut_ensure_kernel_ready(&ctx) == -EBUSY);
@@ -2589,12 +2600,16 @@ static void test_color_cal_logic(void)
 
     /* 仅当电源唤醒等显式触发 verify_once 时按需检查并重注 */
     assert(zvp_color_cal_verify_once(&ctx) == 1);
-    assert(ctx.reapply_count == 1u);
+    assert(ctx.reapply_count == 1u && ctx.wake_reapply_count == 1u);
     assert(g_mock_cal_dirty_flag == 1u);
     memcpy(cur_mtx, g_mock_cal_slot0_mtxa, sizeof(cur_mtx));
     assert(s11(cur_mtx[ZVP_CAL_HW_CH_G * 3u + ZVP_CAL_HW_CH_R]) > 0);
     assert(zvp_color_cal_verify_once(&ctx) == 0);
     assert(ctx.reapply_count == 1u);
+    /* #180: 同一会话第二次唤醒即使 Slot0 再次被重置，也不得重复写 VPH */
+    init_mock_factory_slot0();
+    assert(zvp_color_cal_verify_once(&ctx) == -EAGAIN);
+    assert(ctx.reapply_count == 1u && ctx.wake_reapply_count == 1u);
 
     init_mock_factory_slot0();
     zvp_color_cal_ctx_t ctx2;

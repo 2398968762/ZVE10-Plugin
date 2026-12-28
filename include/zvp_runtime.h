@@ -641,6 +641,7 @@ void zvp_runtime_on_animate(void);
 void zvp_runtime_handle_action_mask(uint32_t act_mask);
 #if ZVP_FEAT_PALETTE
 int  zvp_runtime_sync_palette(uint64_t now_ms, bool force);
+int  zvp_runtime_sync_palette_ex(uint64_t now_ms, bool force, bool refresh_ui_preview);
 #endif
 int  zvp_runtime_inject_input_event(uint32_t ev_id);
 void zvp_runtime_set_virtual_shutter(bool s1_down, bool s2_down);

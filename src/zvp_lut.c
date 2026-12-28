@@ -1879,6 +1879,7 @@ static int apply_kernel_selection(zvp_lut_ctx_t *ctx, uint32_t sel)
     if (rc == 0) {
         ctx->pal_override_active = false;
         ctx->kernel_catalog_digest = ctx->bundle_digest;
+        ctx->power_quiesced = false;
         uint8_t tg = (sel == 0u) ? 0u : ctx->grain[sel];
         uint8_t ts = (sel == 0u) ? 0u : ctx->soft[sel];
         (void)sync_hw_effects(ctx, tg, ts, false);
@@ -1893,8 +1894,8 @@ static void refresh_preview_if_needed(zvp_lut_ctx_t *ctx, uint32_t sel)
     }
     zvp_lut_preview_info_t info;
     memset(&info, 0, sizeof(info));
-    if (ctx->preview_hold) {
-        /* 唤醒静默期：原厂视图管线可能尚未重建完成，暂缓原生调用，由上层在窗口结束后补刷 */
+    if (ctx->preview_hold || ctx->power_quiesced) {
+        /* 唤醒静默期/休眠静默期：原厂视图管线可能尚未就绪，暂缓原生调用 */
         info.rc = -EAGAIN;
         ctx->last_preview = info;
         return;
@@ -2471,7 +2472,7 @@ int zvp_lut_toggle_enable(zvp_lut_ctx_t *ctx, uint32_t *io_last_nonzero_sel, boo
     return zvp_lut_select_slot(ctx, target, persist_cfg, true);
 }
 
-int zvp_lut_force_refresh(zvp_lut_ctx_t *ctx)
+int zvp_lut_force_refresh_ex(zvp_lut_ctx_t *ctx, bool refresh_preview)
 {
     if (!ctx || !ctx->initialized) {
         return -EINVAL;
@@ -2498,10 +2499,45 @@ int zvp_lut_force_refresh(zvp_lut_ctx_t *ctx)
     } else if (ctx->hook_installed) {
         (void)apply_kernel_selection(ctx, 0u);
     }
+    ctx->power_quiesced = false;
+    if (!refresh_preview) {
+        /* 唤醒期 viewUnified2.so 可能仍在重建，get_stock/submit 失败会把 UI 线程拖进
+         * 无效重试并导致唤醒黑屏 (#193)。这里只恢复 SHM/内核，预览延后到显式操作。 */
+        snprintf(ctx->last_msg, sizeof(ctx->last_msg), "%s",
+                 ZVP_TR("内核已恢复（预览暂缓）", "Kernel restored (preview deferred)", "Đã khôi phục nhân (hoãn xem thử)", "カーネル復元（プレビュー保留）", "คืนค่าเคอร์เนลแล้ว (เลื่อนพรีวิว)", "Inti dipulihkan (pratinjau ditunda)", "內核已恢復（預覽暫緩）"));
+        return 0;
+    }
     refresh_preview_if_needed(ctx, ctx->active_sel);
     snprintf(ctx->last_msg, sizeof(ctx->last_msg), ZVP_TR("刷新预览完成 rc=%d (style=%d)", "Preview updated rc=%d (style=%d)", "Đã xem thử %d (kiểu=%d)", "プレビュー更新 rc=%d (style=%d)", "อัปเดตพรีวิว rc=%d (style=%d)", "Pratinjau ok rc=%d (style=%d)", "重新整理預覽完成 rc=%d (style=%d)"),
              ctx->last_preview.rc, ctx->last_preview.style);
     return ctx->last_preview.rc;
+}
+
+int zvp_lut_force_refresh(zvp_lut_ctx_t *ctx)
+{
+    return zvp_lut_force_refresh_ex(ctx, true);
+}
+
+void zvp_lut_power_quiesce(zvp_lut_ctx_t *ctx)
+{
+    if (!ctx || !ctx->initialized || ctx->power_quiesced) {
+        return;
+    }
+    bool filter_active = (ctx->active_sel > 0u) || ctx->pal_override_active;
+    if (!filter_active && ctx->applied_grain == 0u && ctx->applied_soft == 0u) {
+        /* 当前无生效滤镜/调色盘/颗粒效果，无需在挂起路径做多余物理写 */
+        return;
+    }
+    if (filter_active && ctx->hook_installed && ctx->ops.phys_write) {
+        /* 休眠/关机前把 SHM 切 BYPASS 并归还 EC 目录，避免 RTOS 色彩 thunk 在管线拆除窗口
+         * 继续改写 coord/matrix/EC；全程只做物理写，不调用 viewUnified2 原生预览。 */
+        (void)publish_packet_to_shm(ctx, NULL, false);
+        (void)restore_stock_ec_dir_slots(ctx);
+    }
+    if (ctx->applied_grain != 0u || ctx->applied_soft != 0u) {
+        (void)sync_hw_effects(ctx, 0u, 0u, false);
+    }
+    ctx->power_quiesced = true;
 }
 
 int zvp_lut_refresh_preview_only(zvp_lut_ctx_t *ctx)
@@ -2982,6 +3018,7 @@ int zvp_lut_full_reset(zvp_lut_ctx_t *ctx)
     ctx->cfg_dirty = false;
     ctx->pal_override_active = false;
     ctx->kernel_catalog_digest = 0u;
+    ctx->power_quiesced = false;
 
     if (ctx->ops.remove_file) {
         (void)ctx->ops.remove_file(ZVP_LUT_CFG_PATH);
@@ -3452,6 +3489,7 @@ int zvp_lut_apply_palette_override(zvp_lut_ctx_t *ctx,
     }
     ctx->kernel_catalog_digest = pal_d;
     ctx->pal_override_active = true;
+    ctx->power_quiesced = false;
 
     if (refresh_ui_preview && ctx->active_sel < ctx->num_slots) {
         refresh_preview_if_needed(ctx, ctx->active_sel);

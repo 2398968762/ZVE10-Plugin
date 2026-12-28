@@ -266,6 +266,8 @@ typedef struct zvp_lut_ctx {
     int8_t   native_sharpness;
     /* 唤醒静默窗口内暂缓 viewUnified2 原生预览调用（get_stock/submit），仅写 SHM 不碰原厂视图管线 */
     bool     preview_hold;
+    /* 休眠/关机前已把 SHM 切到 BYPASS（唤醒恢复时清除） */
+    bool     power_quiesced;
 
     char                 look_ids[ZVP_LUT_NUM_SLOTS][ZVP_LUT_ID_BYTES];
     char                 look_names[ZVP_LUT_NUM_SLOTS][ZVP_LUT_NAME_BYTES];
@@ -334,12 +336,16 @@ int  zvp_lut_ensure_kernel_ready(zvp_lut_ctx_t *ctx);
 int  zvp_lut_probe_kernel_intact(zvp_lut_ctx_t *ctx, bool *out_intact);
 /* 轻量重武装 LiveView 3D LUT 刷新计数与 uc_SRAM 掩码（不重建 SHM、不变更 generation、不闪屏） */
 int  zvp_lut_rearm_live_lut3d(zvp_lut_ctx_t *ctx);
-/* 仅触发一次原生取景预览参数刷新（用于唤醒后 viewUnified2 延迟就绪时有界重试） */
+/* 仅触发一次原生取景预览参数刷新（显式用户操作/延迟刷新使用） */
 int  zvp_lut_refresh_preview_only(zvp_lut_ctx_t *ctx);
 int  zvp_lut_select_slot(zvp_lut_ctx_t *ctx, uint32_t sel, bool persist_cfg, bool refresh_ui_preview);
 int  zvp_lut_step_slot(zvp_lut_ctx_t *ctx, int delta, bool persist_cfg);
 int  zvp_lut_toggle_enable(zvp_lut_ctx_t *ctx, uint32_t *io_last_nonzero_sel, bool persist_cfg);
 int  zvp_lut_force_refresh(zvp_lut_ctx_t *ctx);
+/* 唤醒恢复专用：refresh_preview=false 时只恢复 SHM/硬件效果，不调用 viewUnified2 原生预览 (#193) */
+int  zvp_lut_force_refresh_ex(zvp_lut_ctx_t *ctx, bool refresh_preview);
+/* 休眠/关机前静默：SHM 切 BYPASS、归还 EC 目录并清 YAP/DCV 效果，绝不调用原生预览 (#192) */
+void zvp_lut_power_quiesce(zvp_lut_ctx_t *ctx);
 int  zvp_lut_reset_current_adjust(zvp_lut_ctx_t *ctx, bool persist_cfg);
 bool zvp_lut_slot_is_modified(const zvp_lut_ctx_t *ctx, uint32_t sel);
 bool zvp_lut_is_favorite(const zvp_lut_ctx_t *ctx, uint32_t slot);
