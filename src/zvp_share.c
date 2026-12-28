@@ -889,10 +889,11 @@ void zvp_share_format_url_qr(const zvp_share_ctx_t *ctx, char *out_buf, size_t c
     if (!out_buf || cap == 0u) return;
     const char *ip = (ctx && ctx->active_ip[0]) ? ctx->active_ip : "192.168.43.1";
     uint16_t port = (ctx && ctx->cfg.http_port) ? ctx->cfg.http_port : ZVP_SHARE_DEFAULT_HTTP_PORT;
+    const char *sch = (ctx && ctx->https_on) ? "https" : "http";
     if (ctx && ctx->http_token[0]) {
-        snprintf(out_buf, cap, "http://%s:%u/?t=%s", ip, (unsigned)port, ctx->http_token);
+        snprintf(out_buf, cap, "%s://%s:%u/?t=%s", sch, ip, (unsigned)port, ctx->http_token);
     } else {
-        snprintf(out_buf, cap, "http://%s:%u/", ip, (unsigned)port);
+        snprintf(out_buf, cap, "%s://%s:%u/", sch, ip, (unsigned)port);
     }
 }
 
