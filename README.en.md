@@ -23,6 +23,19 @@ Non-destructive · Clean semi-transparent menu · Instant safe rollback
 </div>
 
 ---
+## 🆘 Support This Project
+
+> [!CAUTION]
+> **Apologies for taking up everyone’s shared space.**
+>
+> Due to heavy **Token consumption** from late-night firmware reverse engineering and AI-assisted debugging recently, personal out-of-pocket costs can no longer sustain it, and **future development and maintenance will slow down as a result**.
+>
+> If this project has helped you, please consider <a href="#sponsor"><img src="https://img.shields.io/badge/Sponsor-Token%20Support-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="Sponsor"></a> or directly sponsoring an **AI Subscription (ChatGPT / Gemini)** to help it keep going.
+>
+> Every contribution goes directly toward **new features · issue fixes · maintenance**. Thank you!
+
+---
+
 
 ## ✨ Features
 
@@ -116,6 +129,10 @@ If this project helps your research in Sony camera reverse engineering or cross-
 | WeChat Pay | Alipay |
 | :---: | :---: |
 | <img src="docs/assets/sponsor-wechat.jpg" width="220" alt="WeChat Sponsor"> | <img src="docs/assets/sponsor-alipay.jpg" width="220" alt="Alipay Sponsor"> |
+
+You can also directly sponsor an **AI Subscription (ChatGPT / Gemini) redemption code or gift card** (send codes, activation links, or gift cards to the email below):
+
+- **Receiving Email**: 📮 [nolan262825@gmail.com](mailto:nolan262825@gmail.com)
 
 ---
 

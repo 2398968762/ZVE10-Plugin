@@ -24,6 +24,17 @@
 
 ---
 
+## 🆘 支持这个项目
+
+> [!CAUTION]
+> **很抱歉占用大家公共空间。**
+>
+> 因近期深夜固件逆向与 AI 辅助调试 **Token 消耗过大**，个人自费已难以支撑，**后续开发与维护节奏将因此放慢**。
+>
+> 如果这个项目帮到了你，恳请 <a href="#赞助支持"><img src="https://img.shields.io/badge/赞助-Token%20支持-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="赞助支持"></a> 或直接赞助 **AI 订阅（ChatGPT / Gemini）**，助它继续走下去。
+>
+> 每一份支持都会用于 **新功能开发 · Issue 修复 · 功能维护**，感谢！
+
 ## ✨ 功能一览
 
 > [!NOTE]
@@ -116,6 +127,10 @@ Agent 会按你的语言从 **[GitHub Releases](https://github.com/nolan2628/ZVE
 | 微信支付 (WeChat Pay) | 支付宝 (Alipay) |
 | :---: | :---: |
 | <img src="docs/assets/sponsor-wechat.jpg" width="220" alt="微信赞助"> | <img src="docs/assets/sponsor-alipay.jpg" width="220" alt="支付宝赞助"> |
+
+也可以直接赞助 **AI 订阅（ChatGPT / Gemini）兑换码或礼品卡**（兑换码、激活链接或礼品卡可直接发送至下方收货邮箱）：
+
+- **收货邮箱**：📮 [nolan262825@gmail.com](mailto:nolan262825@gmail.com)
 
 ---
 

@@ -23,6 +23,19 @@ Không phá hủy hệ thống gốc · Menu nổi bán trong suốt tối giả
 </div>
 
 ---
+## 🆘 Hỗ trợ dự án này
+
+> [!CAUTION]
+> **Xin lỗi vì đã chiếm dụng không gian chung của cộng đồng.**
+>
+> Do chi phí **tiêu hao Token** quá lớn từ việc reverse engineering firmware và gỡ lỗi hỗ trợ bởi AI vào đêm khuya gần đây, chi phí tự bỏ túi đã không thể gánh nổi, và **tiến độ phát triển cùng bảo trì sẽ chậm lại**.
+>
+> Nếu dự án này đã giúp ích cho bạn, xin hãy <a href="#tài-trợ"><img src="https://img.shields.io/badge/Tài%20trợ-Hỗ%20trợ%20Token-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="Tài trợ"></a> hoặc trực tiếp tài trợ **AI Subscription (ChatGPT / Gemini)** để giúp dự án tiếp tục đi tiếp.
+>
+> Mọi sự ủng hộ đều được dùng cho **tính năng mới · sửa lỗi Issue · bảo trì tính năng**. Cảm ơn bạn!
+
+---
+
 
 ## ✨ Tính năng
 
@@ -116,6 +129,10 @@ Nếu dự án này hữu ích cho việc nghiên cứu kỹ thuật đảo ngư
 | WeChat Pay | Alipay |
 | :---: | :---: |
 | <img src="docs/assets/sponsor-wechat.jpg" width="220" alt="WeChat Sponsor"> | <img src="docs/assets/sponsor-alipay.jpg" width="220" alt="Alipay Sponsor"> |
+
+Bạn cũng có thể tài trợ trực tiếp **mã đổi thưởng (redemption code) hoặc thẻ quà tặng (gift card) AI Subscription (ChatGPT / Gemini)** (gửi mã, liên kết kích hoạt hoặc thẻ quà tặng tới email bên dưới):
+
+- **Email nhận**: 📮 [nolan262825@gmail.com](mailto:nolan262825@gmail.com)
 
 ---
 

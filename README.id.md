@@ -7,6 +7,19 @@ Tanpa merusak sistem bawaan · Menu transparan minimalis · Bisa kembali ke bawa
 [English](README.en.md) · [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [ภาษาไทย](README.th.md) · **Bahasa Indonesia**
 
 ---
+## 🆘 Dukung Proyek Ini
+
+> [!CAUTION]
+> **Mohon maaf telah memakai ruang publik bersama.**
+>
+> Karena **konsumsi Token** yang sangat besar akibat reverse engineering firmware dan debugging berbantuan AI hingga larut malam, biaya pribadi sudah tidak sanggup lagi menanggungnya, sehingga **ritme pengembangan dan pemeliharaan ke depannya akan melambat**.
+>
+> Jika proyek ini bermanfaat bagi Anda, mohon untuk <a href="#sponsor"><img src="https://img.shields.io/badge/Sponsor-Dukung%20Token-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="Sponsor"></a> atau langsung mensponsori **AI Subscription (ChatGPT / Gemini)** agar proyek ini terus berjalan.
+>
+> Setiap dukungan akan digunakan untuk **fitur baru · perbaikan Issue · pemeliharaan fitur**. Terima kasih!
+
+---
+
 
 ## ✨ Fitur
 
@@ -85,5 +98,19 @@ Unduh biner resmi **`full`** atau **`lite`** bahasa Indonesia (`libzve10plugin-f
 ## 🤝 Komunitas
 
 Gabung ke komunitas Discord untuk diskusi, masukan, atau laporan kendala: [Discord](https://discord.gg/wdF3y3xCYR)
+
+---
+
+## Sponsor
+
+Jika proyek ini membantu riset reverse engineering firmware kamera Sony atau pengembangan plugin Anda, dukungan melalui WeChat Pay, Alipay, atau AI Token sangat kami harapkan:
+
+| WeChat Pay | Alipay |
+| :---: | :---: |
+| <img src="docs/assets/sponsor-wechat.jpg" width="220" alt="WeChat Sponsor"> | <img src="docs/assets/sponsor-alipay.jpg" width="220" alt="Alipay Sponsor"> |
+
+Anda juga dapat langsung mensponsori **kode penukaran (redemption code) atau kartu hadiah (gift card) AI Subscription (ChatGPT / Gemini)** (kirim kode, tautan aktivasi, atau kartu hadiah ke email di bawah ini):
+
+- **Email Penerima**: 📮 [nolan262825@gmail.com](mailto:nolan262825@gmail.com)
 
 Kode asli & dokumentasi berlisensi [GNU GPLv3](LICENSE) · Komponen pihak ketiga mengikuti [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

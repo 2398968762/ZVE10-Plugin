@@ -23,6 +23,19 @@
 </div>
 
 ---
+## 🆘 สนับสนุนโครงการนี้
+
+> [!CAUTION]
+> **ขออภัยที่ใช้พื้นที่สาธารณะของทุกคน**
+>
+> เนื่องจากปริมาณการ **ใช้ Token** จำนวนมากจากการ reverse engineer เฟิร์มแวร์และการดีบักด้วย AI ช่วงดึกในช่วงนี้ ค่าใช้จ่ายที่จ่ายเองแล้วไม่ไหว ทำให้ **จังหวะการพัฒนาและบำรุงรักษาต่อไปจะช้าลง**
+>
+> หากโครงการนี้ช่วยเหลือคุณได้ กรุณา <a href="#สนับสนุนโครงการ"><img src="https://img.shields.io/badge/สนับสนุน-Token%20สนับสนุน-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="สนับสนุน"></a> หรือสนับสนุน **AI Subscription (ChatGPT / Gemini)** โดยตรง เพื่อช่วยให้โครงการเดินต่อไปได้
+>
+> การสนับสนุนทุกส่วนจะถูกนำไปใช้ใน **ฟีเจอร์ใหม่ · การแก้ไข Issue · การดูแลฟังก์ชัน** ขอบคุณครับ/ค่ะ!
+
+---
+
 
 ## ✨ ฟีเจอร์ทั้งหมด
 
@@ -121,6 +134,10 @@ AI Agent จะดาวน์โหลดไบนารีรุ่น **Full 
 | WeChat Pay | Alipay |
 | :---: | :---: |
 | <img src="docs/assets/sponsor-wechat.jpg" width="220" alt="WeChat Sponsor"> | <img src="docs/assets/sponsor-alipay.jpg" width="220" alt="Alipay Sponsor"> |
+
+คุณยังสามารถสนับสนุนโดยตรงด้วย **รหัสแลกสิทธิ์ (redemption code) หรือบัตรของขวัญ (gift card) สำหรับ AI Subscription (ChatGPT / Gemini)** ได้เช่นกัน (ส่งรหัส ลิงก์เปิดใช้งาน หรือบัตรของขวัญมาที่อีเมลด้านล่าง):
+
+- **อีเมลสำหรับรับ**: 📮 [nolan262825@gmail.com](mailto:nolan262825@gmail.com)
 
 ---
 

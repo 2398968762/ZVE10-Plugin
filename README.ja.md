@@ -23,6 +23,19 @@
 </div>
 
 ---
+## 🆘 このプロジェクトを支援する
+
+> [!CAUTION]
+> **公共の場をお借りして申し訳ありません。**
+>
+> 最近の深夜のファームウェア逆解析と AI 支援デバッグによる **Token 消費の急増**により、個人負担では賄いきれなくなり、**今後の開発・メンテナンスのペースが落ちる見込み**です。
+>
+> このプロジェクトがお役に立った場合は、ぜひ <a href="#スポンサー支援"><img src="https://img.shields.io/badge/Sponsor-Token%20Support-ff69b4?style=flat-square&logo=githubsponsors&logoColor=white" height="20" alt="スポンサー支援"></a> または **AI サブスクリプション（ChatGPT / Gemini）** の直接ご支援で続けていけるよう助けていただけないでしょうか。
+>
+> いただいたご支援はすべて **新機能開発 · Issue 修正 · 機能維持** に充当されます。ありがとうございます！
+
+---
+
 
 ## ✨ 機能一覧
 
@@ -121,6 +134,10 @@ Agent が **[GitHub Releases](https://github.com/nolan2628/ZVE10-Plugin/releases
 | WeChat Pay | Alipay |
 | :---: | :---: |
 | <img src="docs/assets/sponsor-wechat.jpg" width="220" alt="WeChat Sponsor"> | <img src="docs/assets/sponsor-alipay.jpg" width="220" alt="Alipay Sponsor"> |
+
+**AI サブスクリプション（ChatGPT / Gemini）の引換コードやギフトカード**による直接ご支援も可能です（コード、アクティベーションリンク、ギフトカードは以下のメールアドレスまでお送りください）：
+
+- **受け取り用メール**：📮 [nolan262825@gmail.com](mailto:nolan262825@gmail.com)
 
 ---
 
