@@ -120,9 +120,14 @@
 
   "cfg.pass.keep": "Đã đặt — để trống nếu giữ nguyên",
   "cfg.pass.none": "Chưa đặt",
+  "cfg.pin.label": "Mã PIN truy cập (6 chữ số)",
+  "cfg.pin.ph": "6 chữ số; để trống để ngẫu nhiên mỗi lần",
+  "cfg.pin.hint": "Lưu cố định vào máy ảnh; để trống để tạo PIN ngẫu nhiên mỗi lần bật chia sẻ (hiện trong hộp QR trên máy ảnh).",
+  "toast.pinInvalid": "PIN phải gồm đúng 6 chữ số.",
+
   "auth.doctitle": "ZV-E10 Chia sẻ không dây · Xác thực",
   "auth.title": "Xác thực chia sẻ không dây",
-  "auth.hint": "Quét mã QR trên máy ảnh để vào thẳng, hoặc nhập mã PIN 8 ký tự hiện trên màn hình máy ảnh.",
-  "auth.placeholder": "Nhập mã PIN 8 ký tự",
+  "auth.hint": "Quét mã QR trên máy ảnh để vào thẳng, hoặc nhập mã PIN 6 chữ số hiện trên màn hình máy ảnh.",
+  "auth.placeholder": "Nhập mã PIN 6 chữ số",
   "auth.submit": "Mở khoá"
 }

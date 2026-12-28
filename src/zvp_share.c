@@ -227,6 +227,15 @@ void zvp_share_sort_media_desc(zvp_share_media_item_t *items, uint32_t count)
     qsort(items, count, sizeof(items[0]), cmp_media_desc);
 }
 
+static bool pin_is_six_digits(const char *s)
+{
+    if (!s) return false;
+    for (size_t i = 0u; i < ZVP_SHARE_TOKEN_LEN; ++i) {
+        if (s[i] < '0' || s[i] > '9') return false;
+    }
+    return s[ZVP_SHARE_TOKEN_LEN] == '\0';
+}
+
 void zvp_share_config_set_defaults(zvp_share_config_t *cfg)
 {
     if (!cfg) return;
@@ -237,6 +246,7 @@ void zvp_share_config_set_defaults(zvp_share_config_t *cfg)
     cfg->ftp_auto_push = 0u;
     cfg->ftp_include_raw = 0u;
     cfg->http_port = ZVP_SHARE_DEFAULT_HTTP_PORT;
+    cfg->http_pin[0] = '\0';
     snprintf(cfg->ap_ssid, sizeof(cfg->ap_ssid), "ZVE10-Share");
     snprintf(cfg->ap_pass, sizeof(cfg->ap_pass), "12345678");
     snprintf(cfg->ftp_remote_dir, sizeof(cfg->ftp_remote_dir), "/DCIM");
@@ -293,6 +303,12 @@ int zvp_share_config_parse_ini(zvp_share_config_t *cfg, const char *ini_text, si
             if (port >= 1024 && port <= 65535) {
                 tmp.http_port = (uint16_t)port;
             }
+        } else if (strcmp(key, "http_pin") == 0 || strcmp(key, "pin") == 0) {
+            if (val[0] == '\0') {
+                tmp.http_pin[0] = '\0';
+            } else if (pin_is_six_digits(val)) {
+                copy_sanitized_line(tmp.http_pin, sizeof(tmp.http_pin), val);
+            }
         } else if (strcmp(key, "ap_ssid") == 0) {
             if (val[0]) copy_sanitized_line(tmp.ap_ssid, sizeof(tmp.ap_ssid), val);
         } else if (strcmp(key, "ap_pass") == 0) {
@@ -335,6 +351,7 @@ int zvp_share_config_format_ini(const zvp_share_config_t *cfg, char *out_buf, si
         "sta_ssid=%s\n"
         "sta_pass=%s\n"
         "http_port=%u\n"
+        "http_pin=%s\n"
         "ftp_enabled=%u\n"
         "ftp_auto_push=%u\n"
         "ftp_include_raw=%u\n"
@@ -349,6 +366,7 @@ int zvp_share_config_format_ini(const zvp_share_config_t *cfg, char *out_buf, si
         cfg->sta_ssid,
         cfg->sta_pass,
         (unsigned)cfg->http_port,
+        cfg->http_pin,
         (unsigned)cfg->ftp_enabled,
         (unsigned)cfg->ftp_auto_push,
         (unsigned)cfg->ftp_include_raw,
@@ -720,6 +738,11 @@ void zvp_share_format_wifi_qr(const zvp_share_ctx_t *ctx, char *out_buf, size_t 
 void zvp_share_rotate_token(zvp_share_ctx_t *ctx)
 {
     if (!ctx) return;
+    /* A fixed 6-digit PIN from share.ini stays in effect across every share session. */
+    if (pin_is_six_digits(ctx->cfg.http_pin)) {
+        memcpy(ctx->http_token, ctx->cfg.http_pin, ZVP_SHARE_TOKEN_LEN + 1u);
+        return;
+    }
     static uint32_t s_seq = 0x5A563130u;
     uint32_t rnd = 0u;
     bool got_urand = false;
@@ -746,10 +769,7 @@ void zvp_share_rotate_token(zvp_share_ctx_t *ctx)
     } else {
         rnd ^= (uint32_t)(now ^ ((uint64_t)seq * 0x9E3779B9u));
     }
-    if (rnd == 0u) {
-        rnd = 0xA5C35A3Cu ^ seq;
-    }
-    snprintf(ctx->http_token, sizeof(ctx->http_token), "%08x", (unsigned)rnd);
+    snprintf(ctx->http_token, sizeof(ctx->http_token), "%06u", (unsigned)(rnd % 1000000u));
 }
 
 bool zvp_share_token_matches(const zvp_share_ctx_t *ctx, const char *candidate)
@@ -1280,6 +1300,8 @@ size_t zvp_share_build_config_json(const zvp_share_ctx_t *ctx, char *out_buf, si
     pos = append_json_str(out_buf, cap, pos, c->ftp_user);
     pos += (size_t)snprintf(out_buf + pos, cap - pos, ",\"ftp_pass\":\"\",\"ftp_remote_dir\":");
     pos = append_json_str(out_buf, cap, pos, c->ftp_remote_dir);
+    pos += (size_t)snprintf(out_buf + pos, cap - pos, ",\"http_pin\":");
+    pos = append_json_str(out_buf, cap, pos, c->http_pin);
     if (pos + 2u < cap) {
         out_buf[pos++] = '}';
         out_buf[pos] = '\0';
@@ -1389,10 +1411,23 @@ int zvp_share_apply_config_json(zvp_share_ctx_t *ctx, const char *json, size_t l
     if (extract_json_str_field(json, len, "ftp_remote_dir", sval, sizeof(sval))) {
         copy_sanitized_line(tmp.ftp_remote_dir, sizeof(tmp.ftp_remote_dir), sval);
     }
+    if (extract_json_str_field(json, len, "http_pin", sval, sizeof(sval))) {
+        if (sval[0] == '\0') {
+            tmp.http_pin[0] = '\0';
+        } else if (pin_is_six_digits(sval)) {
+            memcpy(tmp.http_pin, sval, ZVP_SHARE_TOKEN_LEN + 1u);
+        } else {
+            return -1;
+        }
+    }
 
+    bool pin_changed = (strcmp(tmp.http_pin, ctx->cfg.http_pin) != 0);
     ctx->cfg = tmp;
     ctx->config_dirty = true;
     (void)zvp_share_save_config(ctx);
+    if (pin_changed && (ctx->http_running || ctx->http_token[0] != '\0')) {
+        zvp_share_rotate_token(ctx);
+    }
     return 0;
 }
 

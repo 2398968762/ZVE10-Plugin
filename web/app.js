@@ -771,7 +771,7 @@ function fillMyIp() {
 }
 
 /* ------------------------------------------------------------------ config */
-var TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_channel', 'sta_ssid',
+var TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_channel', 'sta_ssid', 'http_pin',
   'ftp_url', 'ftp_user', 'ftp_remote_dir'];
 /* The camera reports whether each password is stored, never the password
    itself, so these three are write-only: blank means "keep what is there". */
@@ -806,6 +806,9 @@ function saveCfg(apply) {
   o.wifi_mode = +$('wifi_mode').value;
   o.ap_channel = +$('ap_channel').value;
   CHK_KEYS.forEach(function (k) { o[k] = $(k).checked ? 1 : 0; });
+  var pin = ($('http_pin').value || '').trim();
+  if (pin && !/^[0-9]{6}$/.test(pin)) { toast(T('toast.pinInvalid')); return; }
+  o.http_pin = pin;
   if (o.ap_pass && o.ap_pass.length < 8) { toast(T('toast.apPassShort')); return; }
   fetch('/api/config', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o)

@@ -120,9 +120,14 @@
 
   "cfg.pass.keep": "Sudah diatur — kosongkan untuk tetap",
   "cfg.pass.none": "Belum diatur",
+  "cfg.pin.label": "PIN akses (6 digit)",
+  "cfg.pin.ph": "6 digit; kosongkan untuk acak setiap kali",
+  "cfg.pin.hint": "Disimpan permanen di kamera; kosongkan untuk membuat PIN acak setiap kali berbagi dimulai (ditampilkan di jendela QR kamera).",
+  "toast.pinInvalid": "PIN harus 6 digit angka.",
+
   "auth.doctitle": "ZV-E10 Berbagi Nirkabel · Verifikasi",
   "auth.title": "Verifikasi berbagi nirkabel",
-  "auth.hint": "Pindai kode QR pada kamera untuk masuk otomatis, atau masukkan PIN 8 digit yang tampil di layar kamera.",
-  "auth.placeholder": "Masukkan PIN 8 digit",
+  "auth.hint": "Pindai kode QR pada kamera untuk masuk otomatis, atau masukkan PIN 6 digit yang tampil di layar kamera.",
+  "auth.placeholder": "Masukkan PIN 6 digit",
   "auth.submit": "Buka kunci"
 }

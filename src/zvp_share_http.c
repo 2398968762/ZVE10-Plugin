@@ -945,7 +945,7 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
             char redir_hdr[256];
             snprintf(redir_hdr, sizeof(redir_hdr),
                      "Location: /\r\n"
-                     "Set-Cookie: zvp_tok=%s; Path=/; HttpOnly; SameSite=Strict\r\n"
+                     "Set-Cookie: zvp_tok=%s; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict\r\n"
                      "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
                      "Pragma: no-cache\r\nReferrer-Policy: no-referrer\r\n",
                      ctx->http_token);
@@ -1027,10 +1027,19 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
         cont = send_simple_resp(cfd, 200, "OK", "application/json; charset=utf-8",
                                 io_buf, clen, NULL, keep_alive, is_head);
     } else if (strcmp(method, "POST") == 0 && strcmp(target, "/api/config") == 0) {
+        char old_tok[16];
+        snprintf(old_tok, sizeof(old_tok), "%s", ctx->http_token);
         int rc = zvp_share_apply_config_json(ctx, body, body_have);
         const char *ok_str = (rc == 0) ? "{\"ok\":true}" : "{\"ok\":false}";
+        char cookie_hdr[192] = { 0 };
+        if (rc == 0 && ctx->http_token[0] != '\0' && strcmp(old_tok, ctx->http_token) != 0) {
+            snprintf(cookie_hdr, sizeof(cookie_hdr),
+                     "Set-Cookie: zvp_tok=%s; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict\r\n"
+                     "Cache-Control: no-store\r\n",
+                     ctx->http_token);
+        }
         cont = send_simple_resp(cfd, 200, "OK", "application/json", ok_str, strlen(ok_str),
-                                NULL, keep_alive, false);
+                                cookie_hdr[0] ? cookie_hdr : NULL, keep_alive, false);
     } else if (is_get && strcmp(target, "/api/myip") == 0) {
         struct sockaddr_in peer;
         socklen_t plen = (socklen_t)sizeof(peer);

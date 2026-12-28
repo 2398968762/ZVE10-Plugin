@@ -120,9 +120,14 @@
 
   "cfg.pass.keep": "設定済み — 空欄のままで変更しません",
   "cfg.pass.none": "未設定",
+  "cfg.pin.label": "アクセス PIN（6桁の数字）",
+  "cfg.pin.ph": "6桁の数字（空欄なら毎回ランダム）",
+  "cfg.pin.hint": "保存すると固定されます。空欄の場合は共有を開始するたびにランダム生成され、カメラの「QR接続」画面に表示されます。",
+  "toast.pinInvalid": "PIN は 6 桁の数字で入力してください。",
+
   "auth.doctitle": "ZV-E10 ワイヤレス転送 · 認証",
   "auth.title": "ワイヤレス転送の認証",
-  "auth.hint": "カメラの QR コードを読み取ると自動でログインします。またはカメラ画面に表示された 8 桁の PIN を入力してください。",
-  "auth.placeholder": "8 桁の PIN を入力",
+  "auth.hint": "カメラの QR コードを読み取ると自動でログインします。またはカメラ画面に表示された 6 桁の PIN を入力してください。",
+  "auth.placeholder": "6 桁の PIN を入力",
   "auth.submit": "ロック解除"
 }

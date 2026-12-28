@@ -12493,6 +12493,23 @@ int main(void)
         assert(strcmp(parsed.sta_ssid, "StudioWiFi") == 0);
         assert(parsed.ftp_auto_push == 1u && parsed.ftp_include_raw == 0u);
 
+        /* 固定 6 位数字 PIN 的 INI 序列化/解析与非法值保护 */
+        zvp_share_config_t pin_ini_cfg;
+        zvp_share_config_set_defaults(&pin_ini_cfg);
+        assert(pin_ini_cfg.http_pin[0] == '\0');
+        snprintf(pin_ini_cfg.http_pin, sizeof(pin_ini_cfg.http_pin), "654321");
+        char pin_ini[512] = { 0 };
+        size_t pin_ini_len = 0u;
+        assert(zvp_share_config_format_ini(&pin_ini_cfg, pin_ini, sizeof(pin_ini), &pin_ini_len) == 0);
+        assert(strstr(pin_ini, "http_pin=654321\n") != NULL);
+        zvp_share_config_t pin_parsed;
+        zvp_share_config_set_defaults(&pin_parsed);
+        assert(zvp_share_config_parse_ini(&pin_parsed, pin_ini, pin_ini_len) == 0);
+        assert(strcmp(pin_parsed.http_pin, "654321") == 0);
+        const char *pin_bad_ini = "http_pin=12ab56\n";
+        assert(zvp_share_config_parse_ini(&pin_parsed, pin_bad_ini, strlen(pin_bad_ini)) == 0);
+        assert(strcmp(pin_parsed.http_pin, "654321") == 0);
+
         /* FTP 过滤与 URL 构造 */
         assert(zvp_share_ftp_should_push_kind(&parsed, ZVP_MEDIA_JPG));
         assert(!zvp_share_ftp_should_push_kind(&parsed, ZVP_MEDIA_ARW));
@@ -12599,8 +12616,12 @@ int main(void)
             assert(sh.http_token[0] == '\0');
             assert(!zvp_share_check_http_auth(&sh, "", NULL, NULL));
 
+            assert(sh.cfg.http_pin[0] == '\0');
             zvp_share_rotate_token(&sh);
             assert(strlen(sh.http_token) == ZVP_SHARE_TOKEN_LEN);
+            for (size_t ti = 0u; ti < ZVP_SHARE_TOKEN_LEN; ++ti) {
+                assert(sh.http_token[ti] >= '0' && sh.http_token[ti] <= '9');
+            }
             char tok1[16];
             snprintf(tok1, sizeof(tok1), "%s", sh.http_token);
 
@@ -12619,7 +12640,20 @@ int main(void)
             snprintf(ck_bad, sizeof(ck_bad), "my_zvp_tok=%s\r\n", tok1);
             assert(zvp_share_check_http_auth(&sh, NULL, NULL, ck_ok));
             assert(!zvp_share_check_http_auth(&sh, NULL, NULL, ck_bad));
-            assert(!zvp_share_check_http_auth(&sh, "00000000", NULL, NULL));
+            assert(!zvp_share_check_http_auth(&sh, "000000", NULL, NULL));
+            assert(!zvp_share_check_http_auth(&sh, "abcdef", NULL, NULL));
+
+            /* 固定 6 位数字 PIN：直接作为会话令牌；清空后恢复随机 6 位数字 */
+            snprintf(sh.cfg.http_pin, sizeof(sh.cfg.http_pin), "654321");
+            zvp_share_rotate_token(&sh);
+            assert(strcmp(sh.http_token, "654321") == 0);
+            assert(zvp_share_check_http_auth(&sh, "654321", NULL, NULL));
+            sh.cfg.http_pin[0] = '\0';
+            zvp_share_rotate_token(&sh);
+            assert(strlen(sh.http_token) == ZVP_SHARE_TOKEN_LEN);
+            for (size_t ti = 0u; ti < ZVP_SHARE_TOKEN_LEN; ++ti) {
+                assert(sh.http_token[ti] >= '0' && sh.http_token[ti] <= '9');
+            }
 
             /* Origin vs Host 防跨站 CSRF 校验 */
             assert(zvp_share_origin_matches_host(NULL, "192.168.43.1:8080"));
@@ -12634,9 +12668,11 @@ int main(void)
             snprintf(sh.cfg.sta_ssid, sizeof(sh.cfg.sta_ssid), "StudioWiFi");
             snprintf(sh.cfg.sta_pass, sizeof(sh.cfg.sta_pass), "StaSecret88");
             snprintf(sh.cfg.ftp_pass, sizeof(sh.cfg.ftp_pass), "FtpSecret77");
+            snprintf(sh.cfg.http_pin, sizeof(sh.cfg.http_pin), "654321");
             char cfg_json[1024] = { 0 };
             size_t clen = zvp_share_build_config_json(&sh, cfg_json, sizeof(cfg_json));
             assert(clen > 0u);
+            assert(strstr(cfg_json, "\"http_pin\":\"654321\"") != NULL);
             assert(strstr(cfg_json, "ApSecret99") == NULL);
             assert(strstr(cfg_json, "StaSecret88") == NULL);
             assert(strstr(cfg_json, "FtpSecret77") == NULL);
@@ -12667,6 +12703,23 @@ int main(void)
             assert(strcmp(sh.cfg.ap_pass, "NewApPass12") == 0);
             assert(strcmp(sh.cfg.sta_pass, "NewStaPass") == 0);
             assert(strcmp(sh.cfg.ftp_pass, "NewFtpPass") == 0);
+
+            /* POST /api/config 设置/校验固定 6 位数字 PIN，并立即刷新令牌 */
+            snprintf(sh.http_token, sizeof(sh.http_token), "654321");
+            const char *pin_json = "{\"http_pin\":\"246810\"}";
+            assert(zvp_share_apply_config_json(&sh, pin_json, strlen(pin_json)) == 0);
+            assert(strcmp(sh.cfg.http_pin, "246810") == 0);
+            assert(strcmp(sh.http_token, "246810") == 0);
+            const char *pin_bad = "{\"http_pin\":\"12ab56\"}";
+            assert(zvp_share_apply_config_json(&sh, pin_bad, strlen(pin_bad)) != 0);
+            assert(strcmp(sh.cfg.http_pin, "246810") == 0 && strcmp(sh.http_token, "246810") == 0);
+            const char *pin_auto = "{\"http_pin\":\"\"}";
+            assert(zvp_share_apply_config_json(&sh, pin_auto, strlen(pin_auto)) == 0);
+            assert(sh.cfg.http_pin[0] == '\0');
+            assert(strlen(sh.http_token) == ZVP_SHARE_TOKEN_LEN);
+            for (size_t ti = 0u; ti < ZVP_SHARE_TOKEN_LEN; ++ti) {
+                assert(sh.http_token[ti] >= '0' && sh.http_token[ti] <= '9');
+            }
         }
 
         /* 休眠静默标记：清空运行态但必须保留用户配置（免闪存重读） */

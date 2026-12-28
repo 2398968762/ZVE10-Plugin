@@ -415,12 +415,19 @@ describe('settings', () => {
     assert.equal(t.mock.stats.configPosts.length, 0, 'invalid config must not be posted');
 
     await t.page.fill('#ap_pass', 'longenough1');
+    await t.page.fill('#http_pin', '12345');
+    await t.page.click('.cfg-foot .btn.pri');
+    assert.ok((await t.page.textContent('#toast')).includes('6 chữ số'));
+    assert.equal(t.mock.stats.configPosts.length, 0, 'invalid PIN must not be posted');
+
+    await t.page.fill('#http_pin', '654321');
     await t.page.fill('#sta_ssid', 'Studio-5G');
     await t.page.check('#ftp_enabled');
     await t.page.click('.cfg-foot .btn.pri');
     await t.page.waitForFunction(() => document.getElementById('toast').textContent.includes('share.ini'));
     const posted = t.mock.stats.configPosts.at(-1);
     assert.equal(posted.ap_pass, 'longenough1');
+    assert.equal(posted.http_pin, '654321');
     assert.equal(posted.sta_ssid, 'Studio-5G');
     assert.equal(posted.ftp_enabled, 1);
     assert.equal(t.mock.stats.applyWifi, 0);

@@ -47,6 +47,12 @@ tham chiếu nên chỉ nó đi vào `.so`**; sáu ngôn ngữ còn lại không
 * `<html lang>` được đặt sẵn lúc sinh trang (ví dụ `vi`, `zh-CN`, `en`); tham số `?lang=`
   hay `localStorage` không làm thay đổi ngôn ngữ.
 * Muốn đổi ngôn ngữ trang web thì dùng bản dựng firmware tương ứng.
+* **Mã PIN truy cập**: trang PIN dùng mã 6 chữ số (0-9). Mặc định mỗi lần bật chia sẻ sẽ tạo một mã
+  ngẫu nhiên 6 chữ số (hiển thị trong hộp **网页快传码** trên máy ảnh; quét QR sẽ tự đăng nhập).
+  Trong tab **Wi-Fi / FTP** có ô **访问 PIN (6 位数字)**: nhập 6 chữ số rồi lưu để cố định (`http_pin=`
+  trong `/setting/zvc/share.ini`, giữ nguyên sau khi khởi động lại); để trống để quay lại chế độ
+  ngẫu nhiên mỗi lần. Cookie `zvp_tok` được lưu 1 năm (`Max-Age=31536000`) nên cùng trình duyệt
+  không phải nhập lại, và tự làm mới khi đổi PIN.
 
 ## 3. Lưu ảnh thẳng vào thư viện Ảnh
 
@@ -120,6 +126,11 @@ sources in `web/` instead of one hand-written Chinese C string.
   Each build embeds **only its own single dictionary** (no English fallback, no language
   picker in the header bar, no `?lang=` override, and no multi-language `ALL_LANGS` option);
   `window.ZVP_I18N` is a flat single-language dictionary.
+* **Access PIN**: 6 decimal digits. Leave the PIN field empty to generate a random 6-digit
+  PIN per share session (shown in the camera's QR popup); set a fixed 6-digit PIN in the
+  Wi-Fi / FTP settings tab to persist `http_pin=` in `/setting/zvc/share.ini`. The auth
+  cookie is persistent (`Max-Age=31536000`) and is refreshed automatically when the PIN
+  changes.
 * Size: the served `vi` page drops from 72,537 B to 65,264 B (−7,273 B, −10.0%) and `zh`
   from 71,836 B to 64,568 B (−7,268 B, −10.1%); `.rodata` in the ARM FULL `zh` build drops
   by 7,268 B (the `.so` file size stays at 1,960,748 B because the 64 KB LOAD-segment

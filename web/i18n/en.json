@@ -120,9 +120,14 @@
 
   "cfg.pass.keep": "Set — leave blank to keep it",
   "cfg.pass.none": "Not set",
+  "cfg.pin.label": "Access PIN (6 digits)",
+  "cfg.pin.ph": "6 digits; leave blank to randomize each time",
+  "cfg.pin.hint": "Saved to the camera and kept fixed. Leave blank to generate a random PIN each time sharing starts (shown in the camera's QR Connect popup).",
+  "toast.pinInvalid": "PIN must be exactly 6 digits.",
+
   "auth.doctitle": "ZV-E10 Wireless Share · Verification",
   "auth.title": "Wireless share verification",
-  "auth.hint": "Scan the QR code on the camera to sign in automatically, or type the 8-digit PIN shown on the camera screen.",
-  "auth.placeholder": "Enter the 8-digit PIN",
+  "auth.hint": "Scan the QR code on the camera to sign in automatically, or type the 6-digit PIN shown on the camera screen.",
+  "auth.placeholder": "Enter the 6-digit PIN",
   "auth.submit": "Unlock"
 }

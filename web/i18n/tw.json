@@ -120,9 +120,14 @@
 
   "cfg.pass.keep": "已設定，留空則保持不變",
   "cfg.pass.none": "未設定",
+  "cfg.pin.label": "存取 PIN（6 位數字）",
+  "cfg.pin.ph": "6 位數字，留空則每次隨機",
+  "cfg.pin.hint": "設定後固定儲存到相機；留空則每次開啟無線共享時隨機產生，並顯示在相機「網頁快傳碼」彈窗中。",
+  "toast.pinInvalid": "PIN 必須是 6 位數字",
+
   "auth.doctitle": "ZV-E10 無線快傳 · 存取驗證",
   "auth.title": "無線快傳驗證",
-  "auth.hint": "請掃描相機上的 QR 碼自動登入，或輸入相機螢幕顯示的 8 位 PIN 碼。",
-  "auth.placeholder": "輸入 8 位 PIN 碼",
+  "auth.hint": "請掃描相機上的 QR 碼自動登入，或輸入相機螢幕顯示的 6 位數字 PIN 碼。",
+  "auth.placeholder": "輸入 6 位數字 PIN 碼",
   "auth.submit": "解鎖存取"
 }

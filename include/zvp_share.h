@@ -15,7 +15,7 @@ extern "C" {
 #define ZVP_SHARE_STATUS_LEN        96u
 #define ZVP_SHARE_CHANNEL_COUNT     12u
 #define ZVP_SHARE_MAX_SCAN_APS      16u
-#define ZVP_SHARE_TOKEN_LEN         8u
+#define ZVP_SHARE_TOKEN_LEN         6u
 
 typedef enum {
     ZVP_SHARE_WIFI_AP = 0,
@@ -45,6 +45,7 @@ typedef struct zvp_share_config {
     uint8_t  ftp_include_raw;
     uint8_t  reserved;
     uint16_t http_port;       /* 默认 8080 */
+    char     http_pin[8];     /* 固定访问 PIN（6 位数字）；空则每次开启随机生成 */
     char     ap_ssid[33];
     char     ap_pass[65];
     char     sta_ssid[33];
@@ -155,7 +156,7 @@ struct zvp_share_ctx {
     uint64_t last_scan_ms;
     zvp_share_media_item_t *media_items;
 
-    /* HTTP 实时传输遥测与一次性会话令牌 */
+    /* HTTP 实时传输遥测与会话访问令牌（固定 PIN 或随机 6 位数字） */
     volatile uint32_t http_last_kbps;
     volatile uint32_t http_active_reqs;
     volatile uint64_t http_bytes_sent;

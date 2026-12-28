@@ -14,7 +14,7 @@ export function startMock({ pageHtml, fixturesDir, port = 0 }) {
   const byPath = new Map(media.map((it) => [it.path, it]));
   const stats = { scans: 0, pushes: [], applyWifi: 0, configPosts: [] };
   let config = {
-    wifi_mode: 0, ap_channel: 149, http_port: 8080,
+    wifi_mode: 0, ap_channel: 149, http_port: 8080, http_pin: '',
     ftp_enabled: 0, ftp_auto_push: 0, ftp_include_raw: 0,
     ap_ssid: 'ZVE10-AP', ap_pass: 'zvp12345', sta_ssid: '', sta_pass: '',
     ftp_url: '', ftp_user: '', ftp_pass: '', ftp_remote_dir: '/DCIM',

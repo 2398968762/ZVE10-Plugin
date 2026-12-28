@@ -34,17 +34,18 @@ SENTINEL = {
 HTML_LANG = {"zh": "zh-CN", "tw": "zh-TW", "en": "en",
              "vi": "vi", "ja": "ja", "th": "th", "id": "id"}
 
-_pages: dict[str, str] = {}
+_pages: dict[tuple[str, bool], str] = {}
 
 
 def _cc() -> str:
     return os.environ.get("CC") or "gcc"
 
 
-def render(lang: str) -> str:
+def render(lang: str, auth: bool = False) -> str:
     """Compile the header for `lang` and return the page the camera would serve."""
-    if lang in _pages:
-        return _pages[lang]
+    key = (lang, auth)
+    if key in _pages:
+        return _pages[key]
     tmp = tempfile.mkdtemp(prefix="zvp-web-")
     try:
         exe = os.path.join(tmp, "dump")
@@ -52,12 +53,14 @@ def render(lang: str) -> str:
                "-I", os.path.join(ROOT, "include")]
         if lang != "zh":
             cmd.append("-DZVP_LANG_%s=1" % lang.upper())
+        if auth:
+            cmd.append("-DZVP_DUMP_AUTH=1")
         cmd += [DUMPER, "-o", exe]
         subprocess.run(cmd, check=True, capture_output=True)
         out = subprocess.run([exe], check=True, capture_output=True).stdout.decode("utf-8")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    _pages[lang] = out
+    _pages[key] = out
     return out
 
 
@@ -144,6 +147,17 @@ def test_no_chinese_leaks_into_a_non_chinese_build() -> None:
         hit = CJK.search(shell)
         assert not hit, "%s build has Chinese markup near: %r" % (
             lang, shell[max(0, hit.start() - 40):hit.start() + 40])
+
+
+def test_auth_page_asks_for_six_digit_pin() -> None:
+    for lang in LANGS:
+        page = render(lang, auth=True)
+        assert ('<html lang="%s"' % HTML_LANG[lang]) in page, \
+            "%s auth page does not set <html lang>" % lang
+        assert 'maxlength="6"' in page, "%s auth page PIN input is not 6 digits" % lang
+        assert 'inputmode="numeric"' in page, "%s auth page lacks numeric inputmode" % lang
+        assert "__T:" not in page and "__ZVP_" not in page, \
+            "%s auth page still has unreplaced placeholders" % lang
 
 
 def test_page_keeps_the_api_contract() -> None:

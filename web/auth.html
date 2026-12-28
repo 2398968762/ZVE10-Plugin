@@ -28,7 +28,8 @@ button:active{opacity:.85}
 <form class="box" method="GET" action="/">
   <h1>__T:auth.title__</h1>
   <p>__T:auth.hint__</p>
-  <input name="t" maxlength="16" autocomplete="off" autocapitalize="off"
+  <input name="t" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+         autocomplete="off" autocapitalize="off"
          spellcheck="false" placeholder="__T:auth.placeholder__" required>
   <button type="submit">__T:auth.submit__</button>
 </form>
