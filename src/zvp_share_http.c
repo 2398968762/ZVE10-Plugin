@@ -798,6 +798,24 @@ static void *apply_wifi_bg_thread(void *arg)
     return NULL;
 }
 
+static bool parse_content_length_hdr(const char *s, size_t *out_len)
+{
+    if (!s || !out_len) return false;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s < '0' || *s > '9') return false;
+    size_t v = 0u;
+    while (*s >= '0' && *s <= '9') {
+        size_t d = (size_t)(*s - '0');
+        if (v > (SIZE_MAX - d) / 10u) return false;
+        v = v * 10u + d;
+        s++;
+    }
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s != '\0' && *s != '\r' && *s != '\n') return false;
+    *out_len = v;
+    return true;
+}
+
 /* 返回 true 表示可继续复用此连接处理下一条 HTTP/1.1 Keep-Alive 请求 */
 static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
                                  size_t io_cap, bool is_first_req)
@@ -856,7 +874,19 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
     const char *body = hdr_end ? (hdr_end + 4) : "";
     size_t body_have = hdr_end ? (rlen - (size_t)(body - req)) : 0u;
     const char *cl_hdr = find_header_ci(req, "Content-Length");
-    size_t content_len = cl_hdr ? (size_t)atoi(cl_hdr) : 0u;
+    size_t content_len = 0u;
+    if (cl_hdr) {
+        if (!parse_content_length_hdr(cl_hdr, &content_len)) {
+            (void)send_simple_resp(cfd, 400, "Bad Request", "text/plain",
+                                   "bad content-length", 18u, NULL, false, false);
+            return false;
+        }
+        if (content_len > sizeof(req)) {
+            (void)send_simple_resp(cfd, 413, "Payload Too Large", "text/plain",
+                                   "payload too large", 17u, NULL, false, false);
+            return false;
+        }
+    }
     while (body_have < content_len && rlen + 1u < sizeof(req) && !s_http_stop) {
         ssize_t n = recv(cfd, req + rlen, sizeof(req) - 1u - rlen, MSG_DONTWAIT);
         if (n > 0) {
@@ -881,14 +911,67 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
         query = qmark + 1;
     }
 
+    char q_tok[24] = { 0 };
+    char h_tok[24] = { 0 };
+    (void)extract_query_param(query, "t", q_tok, sizeof(q_tok));
+    const char *h_tok_raw = find_header_ci(req, "X-ZVP-Token");
+    if (h_tok_raw) {
+        size_t ti_len = 0u;
+        while (h_tok_raw[ti_len] && h_tok_raw[ti_len] != '\r' && h_tok_raw[ti_len] != '\n' &&
+               ti_len + 1u < sizeof(h_tok)) {
+            h_tok[ti_len] = h_tok_raw[ti_len];
+            ti_len++;
+        }
+        while (ti_len > 0u && (h_tok[ti_len - 1u] == ' ' || h_tok[ti_len - 1u] == '\t')) {
+            ti_len--;
+        }
+        h_tok[ti_len] = '\0';
+    }
+    const char *cookie_hdr = find_header_ci(req, "Cookie");
+    bool tok_from_query = zvp_share_token_matches(ctx, q_tok);
+    bool authed = zvp_share_check_http_auth(ctx, q_tok, h_tok, cookie_hdr);
+
     __atomic_add_fetch(&ctx->http_active_reqs, 1u, __ATOMIC_RELAXED);
     bool cont = false;
 
     if (is_get && (strcmp(target, "/") == 0 || strcmp(target, "/index.html") == 0)) {
-        cont = send_simple_resp(cfd, 200, "OK", "text/html; charset=utf-8",
-                                g_zvp_share_index_html, sizeof(g_zvp_share_index_html) - 1u,
-                                "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\nPragma: no-cache\r\n",
+        if (!authed) {
+            cont = send_simple_resp(cfd, 401, "Unauthorized", "text/html; charset=utf-8",
+                                    g_zvp_share_auth_html, sizeof(g_zvp_share_auth_html) - 1u,
+                                    "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
+                                    "Pragma: no-cache\r\nReferrer-Policy: no-referrer\r\n",
+                                    keep_alive, is_head);
+        } else if (tok_from_query) {
+            char redir_hdr[256];
+            snprintf(redir_hdr, sizeof(redir_hdr),
+                     "Location: /\r\n"
+                     "Set-Cookie: zvp_tok=%s; Path=/; HttpOnly; SameSite=Strict\r\n"
+                     "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
+                     "Pragma: no-cache\r\nReferrer-Policy: no-referrer\r\n",
+                     ctx->http_token);
+            cont = send_simple_resp(cfd, 302, "Found", "text/plain", "", 0u,
+                                    redir_hdr, keep_alive, is_head);
+        } else {
+            cont = send_simple_resp(cfd, 200, "OK", "text/html; charset=utf-8",
+                                    g_zvp_share_index_html, sizeof(g_zvp_share_index_html) - 1u,
+                                    "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
+                                    "Pragma: no-cache\r\nReferrer-Policy: no-referrer\r\n",
+                                    keep_alive, is_head);
+        }
+    } else if (!authed) {
+        static const char k_unauth[] = "{\"ok\":false,\"err\":\"unauthorized\"}";
+        cont = send_simple_resp(cfd, 401, "Unauthorized", "application/json; charset=utf-8",
+                                k_unauth, sizeof(k_unauth) - 1u,
+                                "Cache-Control: no-store\r\n",
                                 keep_alive, is_head);
+    } else if (strcmp(method, "POST") == 0 &&
+               !zvp_share_origin_matches_host(find_header_ci(req, "Origin"),
+                                              find_header_ci(req, "Host"))) {
+        static const char k_forbid[] = "{\"ok\":false,\"err\":\"forbidden origin\"}";
+        cont = send_simple_resp(cfd, 403, "Forbidden", "application/json; charset=utf-8",
+                                k_forbid, sizeof(k_forbid) - 1u,
+                                "Cache-Control: no-store\r\n",
+                                keep_alive, false);
     } else if (is_get && strcmp(target, "/api/status") == 0) {
         size_t slen = zvp_share_build_status_json(ctx, (char *)io_buf, io_cap);
         cont = send_simple_resp(cfd, 200, "OK", "application/json; charset=utf-8",
@@ -1107,6 +1190,10 @@ int zvp_share_http_start(zvp_share_ctx_t *ctx, uint16_t port)
 {
     if (!ctx) return -EINVAL;
     zvp_share_http_stop();
+
+    if (ctx->http_token[0] == '\0') {
+        zvp_share_rotate_token(ctx);
+    }
 
     pthread_mutex_lock(&s_http_ctl_lock);
     s_fn_sso = (fn_setsockopt_t)dlsym(RTLD_DEFAULT, "setsockopt");

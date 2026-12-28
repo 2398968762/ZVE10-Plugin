@@ -15,6 +15,7 @@ extern "C" {
 #define ZVP_SHARE_STATUS_LEN        96u
 #define ZVP_SHARE_CHANNEL_COUNT     12u
 #define ZVP_SHARE_MAX_SCAN_APS      16u
+#define ZVP_SHARE_TOKEN_LEN         8u
 
 typedef enum {
     ZVP_SHARE_WIFI_AP = 0,
@@ -154,10 +155,11 @@ struct zvp_share_ctx {
     uint64_t last_scan_ms;
     zvp_share_media_item_t *media_items;
 
-    /* HTTP 实时传输遥测 */
+    /* HTTP 实时传输遥测与一次性会话令牌 */
     volatile uint32_t http_last_kbps;
     volatile uint32_t http_active_reqs;
     volatile uint64_t http_bytes_sent;
+    char              http_token[16];
 
     /* 周围 Wi-Fi 扫描结果（供插件内选路由器） */
     bool                wifi_reused;
@@ -207,9 +209,19 @@ void zvp_share_complete_async(zvp_share_ctx_t *ctx, bool enable, int rc,
 int  zvp_share_full_reset(zvp_share_ctx_t *ctx);
 void zvp_share_mark_quiesced(zvp_share_ctx_t *ctx);
 
-/* Phase 2: 二维码格式化、EXIF 缩略图提取与 HTTP JSON/Range 纯逻辑辅助 */
+/* Phase 2: 二维码格式化、EXIF 缩略图提取与 HTTP JSON/Range/鉴权纯逻辑辅助 */
 void zvp_share_format_wifi_qr(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
 void zvp_share_format_url_qr(const zvp_share_ctx_t *ctx, char *out_buf, size_t cap);
+
+void zvp_share_rotate_token(zvp_share_ctx_t *ctx);
+bool zvp_share_token_matches(const zvp_share_ctx_t *ctx, const char *candidate);
+bool zvp_share_extract_cookie_param(const char *cookie_hdr, const char *key,
+                                    char *out, size_t cap);
+bool zvp_share_check_http_auth(const zvp_share_ctx_t *ctx,
+                               const char *query_token,
+                               const char *hdr_token,
+                               const char *cookie_hdr);
+bool zvp_share_origin_matches_host(const char *origin_hdr, const char *host_hdr);
 
 bool zvp_share_extract_thumb_range(const uint8_t *hdr, size_t hdr_len,
                                    zvp_share_media_kind_t kind,

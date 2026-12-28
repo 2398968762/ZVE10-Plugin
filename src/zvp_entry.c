@@ -3496,14 +3496,15 @@ bool zvp_runtime_on_exposure_osal_msg(uint32_t msg_id,
 {
     (void)msg_id;
     (void)src_tag;
-#if ZVP_FEAT_SOUND
+#if ZVP_FEAT_SOUND || ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET
     zvp_shutter_exp_pkt_t exp_pkt;
-    if (!zvp_shutter_parse_osal_exposure_pkt(pkt, pkt_len, &exp_pkt)) {
+    if (!zvp_osal_parse_exposure_pkt_inline(pkt, pkt_len, &exp_pkt)) {
         return false;
     }
 #if ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET
     __atomic_add_fetch(&g_rt.fb_exp_seq, 1u, __ATOMIC_RELEASE);
 #endif
+#if ZVP_FEAT_SOUND
     if (!g_rt.plugin_active || !g_rt.shutter_sound_enabled ||
         should_bypass_all() || zvp_runtime_is_power_quiescing()) {
         return false;
@@ -3513,21 +3514,9 @@ bool zvp_runtime_on_exposure_osal_msg(uint32_t msg_id,
         g_rt.last_shutter_trig_ms = now;
         return zvp_sound_play_prepared(&g_rt.sound, now);
     }
-    return false;
-#elif ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET
-    if (!pkt || pkt_len < 28u || pkt[0] != 4u) {
-        return false;
-    }
-    uint16_t cmd = (uint16_t)((uint16_t)pkt[2] | ((uint16_t)pkt[3] << 8));
-    if (cmd != 0x0502u && cmd != 0x0503u && cmd != 0x0504u) {
-        return false;
-    }
-    uint32_t flag = (uint32_t)pkt[8] | ((uint32_t)pkt[9] << 8) |
-                    ((uint32_t)pkt[10] << 16) | ((uint32_t)pkt[11] << 24);
-    if (flag != 0x00000101u) {
-        return false;
-    }
-    __atomic_add_fetch(&g_rt.fb_exp_seq, 1u, __ATOMIC_RELEASE);
+#else
+    (void)exp_pkt;
+#endif
     return false;
 #else
     (void)pkt;
