@@ -9,7 +9,14 @@
 #define ZVP_FEAT_LUT 1
 #endif
 #ifndef ZVP_FEAT_LUT_LEGACY_V1
-#define ZVP_FEAT_LUT_LEGACY_V1 1
+#define ZVP_FEAT_LUT_LEGACY_V1 1 /* 内置 V1Fuji 11 款富士滤镜包 */
+#endif
+/* 旧独立包 V2 / 富士 SL3 已移除内置（VLog 11 并入 V3，V1 精简为 V1Fuji） */
+#ifndef ZVP_FEAT_LUT_LEGACY_V2
+#define ZVP_FEAT_LUT_LEGACY_V2 0
+#endif
+#ifndef ZVP_FEAT_LUT_FUJI_SLOG3
+#define ZVP_FEAT_LUT_FUJI_SLOG3 0
 #endif
 #ifndef ZVP_FEAT_COLOR_CAL
 #define ZVP_FEAT_COLOR_CAL 1

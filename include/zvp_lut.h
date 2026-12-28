@@ -37,6 +37,7 @@ extern "C" {
 #define ZVP_LUT_CFG_VERSION_V4    4u
 #define ZVP_LUT_CFG_VERSION_V3    3u
 #define ZVP_LUT_CFG_FLAG_LEGACY_V1 0x01u
+#define ZVP_LUT_CFG_FLAG_LEGACY_V2 0x02u
 #define ZVP_LUT_STRENGTH_MIN      1u          /* 10% */
 #define ZVP_LUT_STRENGTH_DEFAULT  10u         /* 100% */
 #define ZVP_LUT_STRENGTH_MAX      20u         /* 200% */
@@ -53,10 +54,12 @@ extern "C" {
 #define ZVP_LUT_DIR_PATH          "/setting/zvp"
 #define ZVP_LUT_BUNDLE_PATH       "/setting/zvp/zvp_looks.zplook"
 #define ZVP_LUT_CFG_PATH          "/setting/zvp/zvp_color.cfg"
-#define ZVP_LUT_EMBED_DEFAULT_PATH   "__EMBEDDED__"
-#define ZVP_LUT_EMBED_LEGACY_V1_PATH "__EMBEDDED_LEGACY_V1__"
-#define ZVP_LUT_EMBED_FUJI12_PATH    "__EMBEDDED_FUJI12__"
-#define ZVP_LUT_EMBED_ARRI10_PATH    "__EMBEDDED_ARRI10__"
+#define ZVP_LUT_EMBED_DEFAULT_PATH    "__EMBEDDED__"
+#define ZVP_LUT_EMBED_LEGACY_V1_PATH  "__EMBEDDED_LEGACY_V1__"
+#define ZVP_LUT_EMBED_LEGACY_V2_PATH  "__EMBEDDED_LEGACY_V2__"
+#define ZVP_LUT_EMBED_FUJI_SLOG3_PATH "__EMBEDDED_FUJI_SLOG3__"
+#define ZVP_LUT_EMBED_FUJI12_PATH     "__EMBEDDED_FUJI12__"
+#define ZVP_LUT_EMBED_ARRI10_PATH     "__EMBEDDED_ARRI10__"
 
 #define ZVP_LUT_SD_MAX_ITEMS      16u
 #define ZVP_LUT_SD_NAME_LEN       64u
@@ -224,6 +227,10 @@ typedef struct zvp_lut_platform_ops {
     size_t      default_bundle_len;
     const void *legacy_v1_bundle_data;
     size_t      legacy_v1_bundle_len;
+    const void *legacy_v2_bundle_data;
+    size_t      legacy_v2_bundle_len;
+    const void *fuji_slog3_bundle_data;
+    size_t      fuji_slog3_bundle_len;
     const void *fuji12_bundle_data;
     size_t      fuji12_bundle_len;
     const void *arri10_bundle_data;
@@ -237,7 +244,7 @@ typedef struct zvp_lut_ctx {
     bool     initialized;
     bool     bundle_ready;
     bool     bundle_from_embedded;
-    uint8_t  active_embed_kind; /* 0=外置, 1=内置V2默认, 2=内置富士12, 3=内置阿莱10, 4=内置V1经典 */
+    uint8_t  active_embed_kind; /* 0=外置, 1=内置V3默认, 2=内置富士12, 3=内置阿莱10, 4=内置V1Fuji, 5=旧V2(已移除), 6=旧富士SL3(已移除) */
     bool     hook_installed;
     bool     cfg_dirty;
 
