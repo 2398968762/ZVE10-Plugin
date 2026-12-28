@@ -30,7 +30,7 @@ if(NOT ZVP_PROFILE_UPPER STREQUAL "FULL" AND
     message(FATAL_ERROR "无效的 ZVP_PROFILE='${ZVP_PROFILE}'，可选值: FULL / LITE / CUSTOM")
 endif()
 
-option(ZVP_FEAT_LUT "启用色彩滤镜引擎与左滑滤镜抽屉 (含 V3 70 款内置滤镜)" ON)
+option(ZVP_FEAT_LUT "启用色彩滤镜引擎与左滑滤镜抽屉 (含 V3 68 款内置滤镜)" ON)
 option(ZVP_FEAT_LUT_LEGACY_V1 "内置 V1Fuji 11 款富士滤镜包 (依赖 ZVP_FEAT_LUT，约占 29 KB)" ON)
 option(ZVP_FEAT_COLOR_CAL "启用屏幕校色工作台与监看还原" ON)
 option(ZVP_FEAT_NATIVE_TOUCH "启用原厂菜单与 Fn 面板全触控" ON)

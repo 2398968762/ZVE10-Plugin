@@ -1996,6 +1996,15 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
                 if (!disk_cfg_requests_legacy_v2(ctx)) {
                     stale_builtin = true;
                 }
+            } else if (got == 185948u && bundle_fnv == 0xB5E572153163EE3FULL) {
+                /* 旧版 70 款内置默认包（含 NC+/VLV+/AST+）：自动升级至 F-Log2 BAL 版 67 款 */
+                stale_builtin = true;
+            } else if (ctx->num_slots == 71u &&
+                       strcmp(ctx->look_ids[24], "fuji-nc-plus") == 0 &&
+                       strcmp(ctx->look_ids[25], "fuji-velvia-plus") == 0 &&
+                       strcmp(ctx->look_ids[26], "fuji-astia-plus") == 0) {
+                /* 含 3 款 + 变体的旧 70 款包（即使微调过参数）同样自动升级至新 67 款 */
+                stale_builtin = true;
             } else if (got == 31276u && bundle_fnv == 0xF6108F75A1C3DBD7ULL) {
                 stale_builtin = true;
                 if (ctx->ops.fuji12_bundle_data && ctx->ops.fuji12_bundle_len > 0u) {
@@ -2032,13 +2041,36 @@ int zvp_lut_load_bundle_and_cfg(zvp_lut_ctx_t *ctx)
             }
             if (!stale_builtin &&
                 ctx->num_slots == 68u &&
+                bundle_fnv != 0xA48AAED40F241177ULL &&
                 strcmp(ctx->look_ids[1], "zve10m2-st") == 0 &&
                 strcmp(ctx->look_ids[21], "fuji-nc") == 0 &&
-                strcmp(ctx->look_ids[22], "fuji-nn") == 0 &&
-                strcmp(ctx->look_ids[23], "fuji-ebb") == 0 &&
-                strcmp(ctx->look_ids[24], "ricoh-gr-std") == 0 &&
                 strcmp(ctx->look_ids[67], "nikon-nlog709") == 0) {
-                /* 旧版 67 款内置默认包（无 NC+/VLV+/AST+）：自动升级至 70 款新 V3（或保留 V1Fuji 选择） */
+                /* 旧版 67 款默认包（3 款哈苏版）：自动升级至 68 款（新增 THNCS 与 V1-HNCS+） */
+                stale_builtin = true;
+            }
+            if (!stale_builtin &&
+                ctx->num_slots == 69u &&
+                strcmp(ctx->look_ids[1], "zve10m2-st") == 0 &&
+                strcmp(ctx->look_ids[67], "fuji-acros") == 0 &&
+                strcmp(ctx->look_ids[68], "nikon-nlog709") == 0) {
+                /* 上一版跨段 68 款默认包（acros 在 idx 67、leica-m8 在 idx 43）：自动升级至品牌连续版 */
+                stale_builtin = true;
+            }
+            if (!stale_builtin &&
+                ctx->num_slots == 69u &&
+                strcmp(ctx->look_ids[1], "zve10m2-st") == 0 &&
+                strcmp(ctx->look_ids[57], "leica-m8") != 0 &&
+                strcmp(ctx->look_ids[57], "leica-classic") == 0) {
+                /* 上一版 leica-classic 在 idx 57（M8 在 idx 43）的跨段 68 款默认包 */
+                stale_builtin = true;
+            }
+            if (!stale_builtin &&
+                ctx->num_slots == 69u &&
+                bundle_fnv != 0xBEE810F6FD8F590BULL &&
+                strcmp(ctx->look_ids[1], "zve10m2-st") == 0 &&
+                strcmp(ctx->look_ids[57], "leica-m8") == 0 &&
+                strcmp(ctx->look_ids[24], "fuji-acros") == 0) {
+                /* 同布局但哈希非本版的其它 68 款默认包：自动升级至本版 */
                 stale_builtin = true;
             }
             if (!stale_builtin) {
@@ -3355,9 +3387,6 @@ const char *zvp_lut_short_display_name(const char *look_id, const char *raw_name
         { "fuji-nc",          "ClassicNeg",    "NC"   },
         { "fuji-nn",          "NostalgicNeg",  "NN"   },
         { "fuji-ebb",         "BleachBypass",  "EBB"  },
-        { "fuji-nc-plus",     "NC+",           "NC+"  },
-        { "fuji-velvia-plus", "VLV+",          "VLV+" },
-        { "fuji-astia-plus",  "AST+",          "AST+" },
         { "ricoh-gr-std",     "GR_Standard",   "GRS"  },
         { "ricoh-gr-vivid",   "GR_Vivid",      "GRV"  },
         { "ricoh-gr-pos",     "GR_Positive",   "GR+"  },

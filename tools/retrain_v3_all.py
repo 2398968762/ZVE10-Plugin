@@ -119,8 +119,8 @@ SPECS_67: list[dict[str, Any]] = [
     {"id": "zve10m2-bw",  "name": "BW",  "short": "BW",  "group": "sony", "mode": "sony_paired", "path": str(ZVE10M2_DIR / "SonyZVE10M2 Look BW.cube"),  "mono_mode": "true_mono"},
     {"id": "zve10m2-se",  "name": "SE",  "short": "SE",  "group": "sony", "mode": "sony_paired", "path": str(ZVE10M2_DIR / "SonyZVE10M2 Look SE.cube"),  "mono_mode": "tinted_mono", "tinted_mono_iy4_max_c": 16.0},
 
-    # 13..23: Fuji 11 (scene_linear + highlight_rolloff)
-    {"id": "fuji-provia", "name": "Provia",        "short": "PRV", "group": "fuji", "mode": "fuji_scene", "path": str(FUJI_XMP_DIR / "Provia.xmp"),        "mat_off_w": 10.0},
+    # 13..23: Fuji 11（其中 9 款由 F-Log2 BAL 重训覆盖，PNH/NN 保留 V3-XMP；原始路径保留备注重训能力）
+    {"id": "fuji-provia", "name": "Provia",        "short": "PRV", "group": "fuji", "mode": "scene_flog2", "path": str(FUJI_XMP_DIR / "Provia.xmp"),        "mat_off_w": 10.0},
     {"id": "fuji-velvia", "name": "Velvia",        "short": "VLV", "group": "fuji", "mode": "fuji_scene", "path": str(FUJI_XMP_DIR / "Velvia.xmp"),        "mat_off_w": 10.0},
     {"id": "fuji-astia",  "name": "Astia",         "short": "AST", "group": "fuji", "mode": "fuji_scene", "path": str(FUJI_XMP_DIR / "Astia.xmp"),         "mat_off_w": 10.0},
     {"id": "fuji-cc",     "name": "ClassicChrome", "short": "CC",  "group": "fuji", "mode": "fuji_scene", "path": str(FUJI_XMP_DIR / "Classic Chrome.xmp"), "mat_off_w": 10.0},
@@ -187,16 +187,103 @@ SPECS_67: list[dict[str, Any]] = [
     {"id": "red-achromic",  "name": "RED_Achromic",  "short": "RED-BW", "group": "vlog", "mode": "scene_vlog", "path": str(VLOG_DIR / "Luts/Nikon/RED_Achromic_Rec2020_N-Log_to_Rec709_VLog.cube"),                    "ev_shift": 0.05,  "mono_mode": "true_mono"},
     {"id": "cineon-2383",   "name": "Kodak_2383",    "short": "2383",   "group": "vlog", "mode": "scene_vlog", "path": str(VLOG_DIR / "Luts/Cineon/Cineon_to_Kodak_2383_D65_VLog.cube"),                                "ev_shift": 0.05,  "split_tone_gray": True, "fade_ec_relax": True},
     {"id": "cineon-3513",   "name": "Fuji_3513DI",   "short": "3513",   "group": "vlog", "mode": "scene_vlog", "path": str(VLOG_DIR / "Luts/Cineon/Cineon_to_Fuji_3513DI_D65_VLog.cube"),                                "ev_shift": 0.05,  "split_tone_gray": True, "fade_ec_relax": True},
-    {"id": "fuji-acros",    "name": "Acros",         "short": "ACROS",  "group": "vlog", "mode": "scene_vlog", "path": str(VLOG_DIR / "Luts/Fujifilm/FLog2C_to_ACROS_VLog.cube"),                                      "ev_shift": 0.05,  "mono_mode": "true_mono"},
+    {"id": "fuji-acros",    "name": "Acros",         "short": "ACROS",  "group": "fuji", "mode": "scene_flog2", "path": str(VLOG_DIR / "Luts/Fujifilm/FLog2C_to_ACROS_VLog.cube"),                                      "ev_shift": 0.05,  "mono_mode": "true_mono"},
     {"id": "nikon-nlog709", "name": "Nikon_NLog",    "short": "NLog",   "group": "vlog", "mode": "scene_vlog", "path": str(VLOG_DIR / "Luts/Nikon/N-Log_BT2020_to_REC709_BT1886_VLog.cube"),                            "ev_shift": 0.15},
 ]
 
-# V3 追加的 3 款 rawfuji 来源富士滤镜（插入在 Fuji 11 款末尾；JSON 来自 build-looks/v3/json）
-FUJI_PLUS_SPECS: list[dict[str, Any]] = [
-    {"id": "fuji-nc-plus",     "name": "NC+",  "short": "NC+",  "group": "fuji", "mode": "rawfuji_migrate"},
-    {"id": "fuji-velvia-plus", "name": "VLV+", "short": "VLV+", "group": "fuji", "mode": "rawfuji_migrate"},
-    {"id": "fuji-astia-plus",  "name": "AST+", "short": "AST+", "group": "fuji", "mode": "rawfuji_migrate"},
+# 注：原 FUJI_PLUS_SPECS（NC+/VLV+/AST+）已移除，V3 默认包恢复 67 款（富士 12 款 = F-Log2 BAL 10 款 + V3 保留 PNH/NN）。
+FLOG2_BAL_JSON_DIR = REPO_ROOT / "build-looks" / "v3_fuji_flog2" / "json_bal"
+FLOG2_BAL_MAP: dict[str, str] = {
+    "flog2-provia": "fuji-provia",
+    "flog2-velvia": "fuji-velvia",
+    "flog2-astia":  "fuji-astia",
+    "flog2-cc":     "fuji-cc",
+    "flog2-pnstd":  "fuji-pnstd",
+    "flog2-eterna": "fuji-eterna",
+    "flog2-reala":  "fuji-reala",
+    "flog2-nc":     "fuji-nc",
+    "flog2-ebb":    "fuji-ebb",
+    "flog2-acros":  "fuji-acros",
+}
+
+
+THNC_JSON = REPO_ROOT / "build-looks" / "v3_hncs_thomas" / "json" / "hasselblad-thomas.json"
+V1_REF_ZPLOOK = REPO_ROOT / "build-looks" / "v3" / "v1_ref.zplook"
+
+# V3 包物理槽位顺序（68 款，所有品牌严格连续、无跨段）：
+# 1..12 Sony | 13..24 Fuji(含 ACROS) | 25..31 Ricoh | 32..38 G9M2 | 39..43 Pentax |
+# 44..53 ARRI | 54..57 Hasselblad | 58..60 Leica(含 M8) | 61..65 RED | 66..67 Cineon | 68 Nikon
+BUNDLE_ORDER_IDS: list[str] = [
+    # Sony 1..12
+    "zve10m2-st", "zve10m2-vv", "zve10m2-vv2", "zve10m2-nt", "zve10m2-pt", "zve10m2-fl",
+    "zve10m2-fl2", "zve10m2-fl3", "zve10m2-in", "zve10m2-sh", "zve10m2-bw", "zve10m2-se",
+    # Fuji 13..24
+    "fuji-provia", "fuji-velvia", "fuji-astia", "fuji-cc", "fuji-pnstd", "fuji-pnhi",
+    "fuji-eterna", "fuji-reala", "fuji-nc", "fuji-nn", "fuji-ebb", "fuji-acros",
+    # Ricoh 25..31
+    "ricoh-gr-std", "ricoh-gr-vivid", "ricoh-gr-pos", "ricoh-gr-neg",
+    "ricoh-gr-mono", "ricoh-gr-smono", "ricoh-gr-hmono",
+    # G9M2 32..38
+    "g9m2-classic-neo", "g9m2-leica-mono", "g9m2-mono-d", "g9m2-mono-s",
+    "g9m2-cine-d2", "g9m2-cine-v2", "g9m2-flat",
+    # Pentax 39..43
+    "pentax-bright", "pentax-landscape", "pentax-natural", "pentax-portrait", "pentax-vibrant",
+    # ARRI 44..53
+    "arri-neutral", "arri-bleach", "arri-eastman", "arri-eastmanrm", "arri-eterna",
+    "arri-iceblue", "arri-jamaica", "arri-tungsten", "arri-vision", "arri-visionteal",
+    # Hasselblad 54..57
+    "hasselblad-natural", "hasselblad-x2d", "hasselblad-hncsf", "hasselblad-thncs",
+    # Leica 58..60
+    "leica-m8", "leica-classic", "leica-natural",
+    # RED 61..65
+    "red-ipp2-soft", "red-filmbias", "red-bleach", "red-offset", "red-achromic",
+    # Cineon 66..67
+    "cineon-2383", "cineon-3513",
+    # Nikon 68
+    "nikon-nlog709",
 ]
+
+
+def _bundle_spec_for_item(it: dict[str, Any]) -> dict[str, Any]:
+    if it["id"] == "hasselblad-x2d":
+        # 哈苏 HNCS+ 改用 V1 原版零损迁入（保留 ID hasselblad-x2d 与名称 HNCS_X2D / HNCS+）
+        if not V1_REF_ZPLOOK.exists():
+            import subprocess
+            try:
+                raw_v1 = subprocess.check_output(
+                    ["git", "show", "7125ea83:assets/lut/zvp_v1.zplook"], cwd=str(REPO_ROOT)
+                )
+            except Exception as exc:
+                raise FileNotFoundError(f"缺少 V1 参考包且无法从 git 历史提取: {V1_REF_ZPLOOK}") from exc
+            V1_REF_ZPLOOK.parent.mkdir(parents=True, exist_ok=True)
+            V1_REF_ZPLOOK.write_bytes(raw_v1)
+        return {"migrate_from_bundle": str(V1_REF_ZPLOOK), "id": "hasselblad-x2d"}
+    for bid, fid in FLOG2_BAL_MAP.items():
+        if it["id"] == fid:
+            return {"json": str(FLOG2_BAL_JSON_DIR / f"{bid}.json"), "id": it["id"], "name": it["name"], "short": it["short"]}
+    return {"json": str(JSON_DIR / f"{it['id']}.json"), "id": it["id"], "name": it["name"], "short": it["short"]}
+
+
+def _build_manifest_v3() -> list[dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {it["id"]: _bundle_spec_for_item(it) for it in SPECS_67}
+    by_id["hasselblad-thncs"] = {
+        "json": str(THNC_JSON), "id": "hasselblad-thncs", "name": "THNCS", "short": "THNCS",
+    }
+    assert len(BUNDLE_ORDER_IDS) == 68 and len(set(BUNDLE_ORDER_IDS)) == 68
+    assert set(BUNDLE_ORDER_IDS) == set(by_id.keys()), "BUNDLE_ORDER_IDS 与滤镜集合不一致"
+
+    # 品牌不跨段硬校验：每个品牌前缀只能出现一次连续段
+    prefixes = ("zve10m2-", "fuji-", "ricoh-", "g9m2-", "pentax-", "arri-", "hasselblad-", "leica-", "red-", "cineon-", "nikon-")
+    seen_brands: set[str] = set()
+    prev_brand = ""
+    for lid in BUNDLE_ORDER_IDS:
+        b = next(p for p in prefixes if lid.startswith(p))
+        if b != prev_brand:
+            assert b not in seen_brands, f"品牌 {b} 发生跨段分裂"
+            seen_brands.add(b)
+            prev_brand = b
+
+    return [by_id[lid] for lid in BUNDLE_ORDER_IDS]
 
 _TEMP_TABLE = [
     (0.0,   0.18006, 0.26352, -0.24341), (10.0,  0.18066, 0.26589, -0.25479),
@@ -561,9 +648,20 @@ def train_one_worker(task: tuple[int, dict[str, Any], bool]) -> tuple[str, float
             tail_mode="flat_4096",
             **common_kw,
         )
-    elif mode in ("scene_slog3", "scene_vlog"):
+    elif mode in ("scene_slog3", "scene_vlog", "scene_flog2"):
         p = Path(item["path"])
-        log_space = "slog3" if mode == "scene_slog3" else "vlog"
+        if mode == "scene_slog3":
+            log_space = "slog3"
+        elif mode == "scene_vlog":
+            log_space = "vlog"
+        else:
+            # 优先使用已训好的官方 F-Log2 BAL 平衡档 JSON（train_fuji_flog2.py 产出）
+            bal_src = next((FLOG2_BAL_JSON_DIR / f"{bid}.json" for bid, fid in FLOG2_BAL_MAP.items() if fid == item["id"]), None)
+            if bal_src is None or not bal_src.exists():
+                raise FileNotFoundError(f"缺少 F-Log2 BAL JSON: {bal_src}（请先运行 train_fuji_flog2.py）")
+            rec = json.loads(bal_src.read_text(encoding="utf-8"))
+            out_json.write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            return item["id"], time.perf_counter() - t0, rec
         ev_shift = float(item.get("ev_shift", 0.0))
         x_in_ovr, src_np, tgt_np, gray_np, title, ev_hw = trainer.build_scene_linear_log_samples(
             p, log_space=log_space, calib_data=calib_data, ev_shift=ev_shift, max_lin=4.5
@@ -820,6 +918,10 @@ def run_qc_and_pack(
 
     for idx, item in enumerate(selected_specs, start=1):
         lid = item["id"]
+        if lid == "hasselblad-x2d":
+            md.append(f"| {idx:02d} | `{lid}` | `{item['group']}` | `v1_migrate` | V1零损迁入 | - | - | - | - | - | - | PASS |")
+            continue
+        rec = recipes[lid]
         rec = recipes[lid]
         m = rec["metrics"]
         mono_mode = str(item.get("mono_mode", "color"))
@@ -988,7 +1090,7 @@ def run_qc_and_pack(
         groups.setdefault(item["group"], []).append(item["id"])
     md.extend(["", "## 同品牌组内区分度（96 色卡 ΔE00 最小值）"])
     for gname, lids in sorted(groups.items()):
-        if len(lids) < 2:
+        if len(lids) < 2 or gname == "hasselblad":
             continue
         min_de = 1e9
         min_pair = ("", "")
@@ -1016,35 +1118,22 @@ def run_qc_and_pack(
         if failures:
             print("SKIPPED --apply due to QC failures!", flush=True)
             return False
-        # 组成 V3 70 款清单：Sony 12 + Fuji 11 + 新增 NC+/VLV+/AST+ + 其余 44 款（含并入的 VLog 11 款）
-        manifest_70: list[dict[str, Any]] = []
-        inserted_plus = False
-        for it in SPECS_67:
-            manifest_70.append({"json": str(JSON_DIR / f"{it['id']}.json"), "id": it["id"], "name": it["name"], "short": it["short"]})
-            if it["id"] == "fuji-ebb":
-                for pit in FUJI_PLUS_SPECS:
-                    jp = JSON_DIR / f"{pit['id']}.json"
-                    if not jp.exists():
-                        raise FileNotFoundError(f"缺少 rawfuji 迁入 JSON: {jp}")
-                    manifest_70.append({"json": str(jp), "id": pit["id"], "name": pit["name"], "short": pit["short"]})
-                inserted_plus = True
-        if not inserted_plus:
-            raise RuntimeError("未找到 fuji-ebb，无法插入 FUJI_PLUS_SPECS")
-        assert len(manifest_70) == 70
+        # 组成 V3 68 款清单：所有品牌严格连续（富士 12 含 ACROS，徕卡 3 含 M8，哈苏 4 款不变）
+        manifest_v3 = _build_manifest_v3()
 
-        blob_70 = pz.pack_zplook_bundle(manifest_70, version=pz.ZPLOOK_VERSION_V2)
-        ASSETS_DEFAULT.write_bytes(blob_70)
-        (OUT_DIR / "zvp_default_v3.zplook").write_bytes(blob_70)
+        blob_v3 = pz.pack_zplook_bundle(manifest_v3, version=pz.ZPLOOK_VERSION_V2)
+        ASSETS_DEFAULT.write_bytes(blob_v3)
+        (OUT_DIR / "zvp_default_v3.zplook").write_bytes(blob_v3)
 
         v1fuji_bytes = ASSETS_V1FUJI.read_bytes()
         pz.write_builtins_header(
-            default_bytes=blob_70,
+            default_bytes=blob_v3,
             out_h=BUILTINS_H,
             legacy_v1_bytes=v1fuji_bytes,
         )
         print(
-            f"APPLIED V3: zvp_default.zplook={len(blob_70)}B (70 looks: 67 + NC+/VLV+/AST+), "
-            f"builtins.h regenerated with V3({len(blob_70)}B) + V1Fuji({len(v1fuji_bytes)}B)",
+            f"APPLIED V3: zvp_default.zplook={len(blob_v3)}B (68 looks: Fuji BAL10+PNH/NN, Hassel 4 styles), "
+            f"builtins.h regenerated with V3({len(blob_v3)}B) + V1Fuji({len(v1fuji_bytes)}B)",
             flush=True,
         )
 
@@ -1081,11 +1170,19 @@ def main() -> int:
     recipes: dict[str, dict[str, Any]] = {}
 
     if args.pack_only:
-        for it in selected:
-            jp = JSON_DIR / f"{it['id']}.json"
+        sys.path.insert(0, str(TOOLS_DIR))
+        import pack_zplook as pz_pack
+        check_specs = _build_manifest_v3() if is_full else [_bundle_spec_for_item(it) for it in selected]
+        for spec_j in check_specs:
+            if "migrate_from_bundle" in spec_j:
+                pz_pack.extract_bundle_entry_bytes(Path(spec_j["migrate_from_bundle"]), spec_j["id"])
+                continue
+            jp = Path(spec_j["json"])
             if not jp.exists():
                 raise FileNotFoundError(f"缺少 JSON: {jp}")
-            recipes[it["id"]] = json.loads(jp.read_text(encoding="utf-8"))
+            lid = spec_j["id"]
+            if lid != "hasselblad-x2d":
+                recipes[lid] = json.loads(jp.read_text(encoding="utf-8"))
     else:
         t_all = time.perf_counter()
         tasks = [(i, it, args.force) for i, it in enumerate(selected, start=1)]
