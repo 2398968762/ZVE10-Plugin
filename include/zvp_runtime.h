@@ -525,6 +525,8 @@ typedef struct zvp_runtime {
     bool     lut_resume_pending;
     volatile bool lut_rearm_pending;
     uint8_t  lut_resume_retry_left;
+    uint8_t  lut_boot_preview_left;     /* 冷启动首启原生预览延迟重试剩余次数 (#193) */
+    uint64_t lut_boot_preview_next_ms;  /* 冷启动首启原生预览重试下次执行时刻 */
     uint64_t last_lut_probe_ms;
     uint64_t last_lut_restore_ms;
 #endif

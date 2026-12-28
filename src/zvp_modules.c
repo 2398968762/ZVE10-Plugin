@@ -47,6 +47,8 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
     if (!lut_expected) {
         rt->lut_resume_pending = false;
         rt->lut_resume_retry_left = 0u;
+        rt->lut_boot_preview_left = 0u;
+        rt->lut_boot_preview_next_ms = 0u;
         if (rt->lut.hook_installed &&
             (rt->last_lut_probe_ms == 0u || now < rt->last_lut_probe_ms ||
              (now - rt->last_lut_probe_ms) >= 500u)) {
@@ -142,8 +144,28 @@ static void process_lut_resume_and_watchdog(zvp_runtime_t *rt, uint64_t now)
         return;
     }
 
-    /* #192/#193: 不再自动重试原生预览（get_stock/submit）。viewUnified2 在唤醒后未就绪时
-     * 反复调用不会成功，只会把 UI 线程拖死并导致黑屏；预览刷新改由用户显式操作触发。 */
+    /* #192/#193: 唤醒恢复绝不重试原生预览（get_stock/submit），viewUnified2 在唤醒后未就绪时
+     * 反复调用不会成功，只会把 UI 线程拖死并导致黑屏。
+     * 冷启动时 viewUnified2 约 15~20s 才就绪：仅对本次开机保留有界延迟重试，且遇到真实休眠
+     * 唤醒立即清零，避免退化回唤醒重试风暴。 */
+    if (rt->lut_boot_preview_left > 0u && !rt->lut.preview_hold) {
+        if (rt->lut_boot_preview_next_ms == 0u) {
+            rt->lut_boot_preview_next_ms = now + 1500u;
+        } else if (now >= rt->lut_boot_preview_next_ms) {
+            rt->last_lut_restore_ms = now;
+            int prc = zvp_lut_refresh_preview_only(&rt->lut);
+            zvp_logf("[lut] boot preview delayed retry rc=%d left=%u",
+                     prc, (unsigned)rt->lut_boot_preview_left);
+            if (prc == 0) {
+                rt->lut_boot_preview_left = 0u;
+                rt->lut_boot_preview_next_ms = 0u;
+            } else {
+                rt->lut_boot_preview_left--;
+                rt->lut_boot_preview_next_ms =
+                    (rt->lut_boot_preview_left > 0u) ? (now + 1500u) : 0u;
+            }
+        }
+    }
 }
 #endif /* ZVP_FEAT_LUT */
 
@@ -934,6 +956,12 @@ static int mod_lut_boot_activate(zvp_runtime_t *rt)
 {
     int lut_boot_rc = zvp_lut_boot_activate(&rt->lut);
     rt->lut_last_nonzero_sel = (rt->lut.active_sel > 0u) ? rt->lut.active_sel : 1u;
+    rt->lut_boot_preview_left = 0u;
+    rt->lut_boot_preview_next_ms = 0u;
+    if (rt->lut.active_sel > 0u && rt->lut.last_preview.rc != 0) {
+        /* 冷启动早期 viewUnified2 尚未就绪：开机内延迟补刷一次预览（不代表唤醒重试） */
+        rt->lut_boot_preview_left = 6u;
+    }
 #if ZVP_FEAT_PALETTE
     rt->pal_last_base_sel = rt->lut.active_sel;
 #endif
@@ -1054,12 +1082,17 @@ static bool mod_lut_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 
 static void mod_lut_resume(zvp_runtime_t *rt, const char *reason)
 {
-    (void)reason;
 #if ZVP_FEAT_PALETTE
     bool pal_active = !zvp_palette_is_neutral(&rt->palette);
 #else
     bool pal_active = false;
 #endif
+    bool is_boottime = (reason && strcmp(reason, "boottime") == 0);
+    if (!is_boottime) {
+        /* 真实休眠/息屏唤醒：取消任何开机预览延迟重试，唤醒路径严禁重试原生预览 (#193) */
+        rt->lut_boot_preview_left = 0u;
+        rt->lut_boot_preview_next_ms = 0u;
+    }
     if (rt->lut.active_sel > 0u || pal_active) {
         rt->lut_resume_pending = true;
         rt->lut_resume_retry_left = 6u;
@@ -1073,6 +1106,8 @@ static int mod_lut_reset_factory(zvp_runtime_t *rt)
     rt->lut_resume_pending = false;
     rt->lut_rearm_pending = false;
     rt->lut_resume_retry_left = 0u;
+    rt->lut_boot_preview_left = 0u;
+    rt->lut_boot_preview_next_ms = 0u;
     rt->lut.preview_hold = false;
     rt->last_lut_probe_ms = 0u;
     rt->last_lut_restore_ms = 0u;
