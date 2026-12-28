@@ -54,8 +54,11 @@ __asm__(".symver dlsym, dlsym@GLIBC_2.4");
 #ifndef ZVP_TLS_STORE
 #define ZVP_TLS_STORE  "/setting/zvp/zvp_tls.der"
 #endif
-#define ZVP_TLS_MAGIC  "ZVPTLS1"
-#define ZVP_TLS_DAYS   3650L           /* 自签证书，长有效期省得过期后又要重新接受 */
+#define ZVP_TLS_MAGIC  "ZVPTLS2"
+/* 相机 RTC 常常未校时（可能停在 1970），按当前时间签发会让证书立即过期；
+ * 使用固定绝对有效期，无论相机时钟是否同步都能被浏览器接受。 */
+#define ZVP_TLS_NOT_BEFORE "20200101000000Z"
+#define ZVP_TLS_NOT_AFTER  "20991231235959Z"
 #define ZVP_HANDSHAKE_TIMEOUT_MS 8000
 
 /* ------------------------------------------------------------ 符号表 */
@@ -94,7 +97,7 @@ struct tls_syms {
     int   (*ASN1_INTEGER_set)(void *a, long v);
     void *(*X509_getm_notBefore)(const void *x);
     void *(*X509_getm_notAfter)(const void *x);
-    void *(*X509_gmtime_adj)(void *s, long adj);
+    int   (*ASN1_TIME_set_string)(void *s, const char *str);
     int   (*X509_set_pubkey)(void *x, void *pkey);
     void *(*X509_get_subject_name)(const void *x);
     int   (*X509_NAME_add_entry_by_txt)(void *name, const char *field, int type,
@@ -198,7 +201,7 @@ static bool load_syms(void)
     GET(s_h_crypto, ASN1_INTEGER_set);
     GET(s_h_crypto, X509_getm_notBefore);
     GET(s_h_crypto, X509_getm_notAfter);
-    GET(s_h_crypto, X509_gmtime_adj);
+    GET(s_h_crypto, ASN1_TIME_set_string);
     GET(s_h_crypto, X509_set_pubkey);
     GET(s_h_crypto, X509_get_subject_name);
     GET(s_h_crypto, X509_NAME_add_entry_by_txt);
@@ -263,8 +266,11 @@ static void *gen_cert(void *pkey, const char *ip)
         if (sn == 0UL) sn = 1UL;
         S.ASN1_INTEGER_set(S.X509_get_serialNumber(x), (long)sn);
     }
-    S.X509_gmtime_adj(S.X509_getm_notBefore(x), -3600L);   /* 相机时钟可能慢，往前挪一小时 */
-    S.X509_gmtime_adj(S.X509_getm_notAfter(x), ZVP_TLS_DAYS * 24L * 3600L);
+    if (S.ASN1_TIME_set_string(S.X509_getm_notBefore(x), ZVP_TLS_NOT_BEFORE) != 1 ||
+        S.ASN1_TIME_set_string(S.X509_getm_notAfter(x), ZVP_TLS_NOT_AFTER) != 1) {
+        S.X509_free(x);
+        return NULL;
+    }
     S.X509_set_pubkey(x, pkey);
 
     name = S.X509_get_subject_name(x);
