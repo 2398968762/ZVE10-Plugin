@@ -12646,6 +12646,14 @@ int main(void)
             char expect_q[32];
             snprintf(expect_q, sizeof(expect_q), "/?t=%s", tok1);
             assert(strstr(qr_url, expect_q) != NULL);
+            assert(strncmp(qr_url, "http://", 7u) == 0);
+            sh.https_on = true;
+            zvp_share_format_url_qr(&sh, qr_url, sizeof(qr_url));
+            assert(strncmp(qr_url, "https://", 8u) == 0);
+            assert(strstr(qr_url, expect_q) != NULL);
+            sh.https_on = false;
+            zvp_share_format_url_qr(&sh, qr_url, sizeof(qr_url));
+            assert(strncmp(qr_url, "http://", 7u) == 0);
 
             /* 令牌鉴权：Query / Header / Cookie 均支持，错误或前缀不匹配拒绝 */
             assert(zvp_share_check_http_auth(&sh, tok1, NULL, NULL));

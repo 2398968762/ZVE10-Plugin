@@ -2,6 +2,7 @@
 #include "zvp_runtime.h"
 #include "zvp_share_web.h"
 #include "zvp_share_ra.h"
+#include "zvp_share_tls.h"
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <dlfcn.h>
@@ -49,6 +50,15 @@ static zvp_share_ra_pt_ops_t s_ra_pt;
 
 static int s_listen_fd = -1;
 static volatile bool s_http_stop = false;
+/*
+ * 每个工作线程同一时刻只服务一条连接，所以「本线程当前这条连接的 TLS
+ * 会话」天然是线程局部的。放在这里而不是层层传参，是为了把改动压在十几
+ * 行以内：这个文件里 send_simple_resp 有 37 处调用，全部改签名既无法在
+ * 本机编译验证，也会与上游产生大面积冲突。accept 后置位，close 前清零，
+ * 两处都在同一个函数里，不存在悬垂。
+ */
+static __thread void *t_ssl;
+
 static int s_worker_started = 0;
 static pthread_t s_worker_tids[ZVP_HTTP_WORKERS];
 static zvp_share_ctx_t *s_http_ctx = NULL;
@@ -68,7 +78,8 @@ static int send_all(int fd, const void *buf, size_t len)
     size_t sent = 0u;
     int idle_waits = 0;
     while (sent < len && !s_http_stop) {
-        ssize_t n = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
+        ssize_t n = t_ssl ? (ssize_t)zvp_tls_write(t_ssl, p + sent, len - sent)
+                          : send(fd, p + sent, len - sent, MSG_NOSIGNAL);
         if (n > 0) {
             sent += (size_t)n;
             idle_waits = 0;
@@ -801,7 +812,8 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
     size_t rlen = 0u;
     int wait_ms = 1000;
     while (rlen + 1u < sizeof(req) && !s_http_stop) {
-        ssize_t n = recv(cfd, req + rlen, sizeof(req) - 1u - rlen, MSG_DONTWAIT);
+        ssize_t n = t_ssl ? (ssize_t)zvp_tls_read(t_ssl, req + rlen, sizeof(req) - 1u - rlen)
+                          : recv(cfd, req + rlen, sizeof(req) - 1u - rlen, MSG_DONTWAIT);
         if (n > 0) {
             rlen += (size_t)n;
             req[rlen] = '\0';
@@ -867,7 +879,8 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
         }
     }
     while (body_have < content_len && rlen + 1u < sizeof(req) && !s_http_stop) {
-        ssize_t n = recv(cfd, req + rlen, sizeof(req) - 1u - rlen, MSG_DONTWAIT);
+        ssize_t n = t_ssl ? (ssize_t)zvp_tls_read(t_ssl, req + rlen, sizeof(req) - 1u - rlen)
+                          : recv(cfd, req + rlen, sizeof(req) - 1u - rlen, MSG_DONTWAIT);
         if (n > 0) {
             rlen += (size_t)n;
             body_have += (size_t)n;
@@ -1162,9 +1175,36 @@ static void *http_worker_loop(void *arg)
         }
 
         tune_client_socket(cfd);
+        /* 明文与 TLS 共用一个端口：TLS 记录层第一个字节恒为 0x16(handshake)，
+         * 而任何 HTTP 方法名的首字母都是可见 ASCII 字母，两者不会相撞。这样
+         * 升级之后旧书签、FTP 页里的 http:// 链接依然能用，不会把人挡在外面。
+         * 本分支采用单连接单请求（Connection: close），worker 每次只处理一条。 */
+        t_ssl = NULL;
+        if (zvp_tls_ready()) {
+            unsigned char first = 0;
+            int sniffed = -2; /* -2=未收到, -1=对端关闭/等待失败, >=0=首字节 */
+            for (int waited = 0; waited < 1500 && !s_http_stop; waited += 50) {
+                int wr = wait_fd(cfd, POLLIN, 50);
+                if (wr > 0) {
+                    ssize_t pn = recv(cfd, &first, 1, MSG_PEEK);
+                    sniffed = (pn == 1) ? (int)first : ((pn == 0) ? -1 : -2);
+                    break;
+                }
+                if (wr < 0) { sniffed = -1; break; }
+            }
+            if (s_http_stop || sniffed < 0) {
+                close(cfd);
+                continue;
+            }
+            if (sniffed == 0x16) {
+                t_ssl = zvp_tls_accept(cfd);
+                if (t_ssl == NULL) { close(cfd); continue; }   /* 握手失败/停止就别硬撑 */
+            }
+        }
         if (s_http_ctx) {
             (void)dispatch_one_request(cfd, s_http_ctx, io_buf, io_cap);
         }
+        if (t_ssl != NULL) { zvp_tls_free(t_ssl); t_ssl = NULL; }
         close(cfd);
     }
 
@@ -1176,6 +1216,7 @@ int zvp_share_http_start(zvp_share_ctx_t *ctx, uint16_t port)
 {
     if (!ctx) return -EINVAL;
     zvp_share_http_stop();
+    ctx->https_on = false;
 
     if (ctx->http_token[0] == '\0') {
         zvp_share_rotate_token(ctx);
@@ -1237,6 +1278,11 @@ int zvp_share_http_start(zvp_share_ctx_t *ctx, uint16_t port)
     bool use_attr = (fn_ai && fn_as && fn_ai(&attr) == 0);
     if (use_attr) (void)fn_as(&attr, ZVP_HTTP_STACK_SZ);
 
+    /* 证书绑定具体 IP（Safari 不看 CN，只认 subjectAltName），所以要在地址
+     * 确定之后、工作线程起来之前就备好。失败就安静地留在明文 HTTP —— 快传
+     * 照常可用，只是 iPhone 上没有一键入相册。 */
+    ctx->https_on = zvp_tls_start(ctx->active_ip);
+
     int started = 0;
     for (int i = 0; i < ZVP_HTTP_WORKERS; ++i) {
         if (fn_cr(&s_worker_tids[started], use_attr ? &attr : NULL, http_worker_loop, (void *)(intptr_t)i) == 0) {
@@ -1248,6 +1294,9 @@ int zvp_share_http_start(zvp_share_ctx_t *ctx, uint16_t port)
         s_http_stop = true;
         close(fd);
         __atomic_store_n(&s_listen_fd, -1, __ATOMIC_RELEASE);
+        zvp_tls_stop();
+        ctx->https_on = false;
+        s_http_ctx = NULL;
         pthread_mutex_unlock(&s_http_ctl_lock);
         return -EIO;
     }
@@ -1262,6 +1311,7 @@ void zvp_share_http_stop(void)
 {
     pthread_mutex_lock(&s_http_ctl_lock);
     s_http_stop = true;
+    zvp_tls_abort();
     int lfd = __atomic_exchange_n(&s_listen_fd, -1, __ATOMIC_ACQ_REL);
     if (lfd >= 0) {
         close(lfd);
@@ -1274,6 +1324,11 @@ void zvp_share_http_stop(void)
             }
         }
         s_worker_started = 0;
+    }
+    /* 工作线程已经 join 完，这时候释放 SSL_CTX 才不会被人半路用到。 */
+    zvp_tls_stop();
+    if (s_http_ctx) {
+        s_http_ctx->https_on = false;
     }
     s_http_ctx = NULL;
     pthread_mutex_unlock(&s_http_ctl_lock);

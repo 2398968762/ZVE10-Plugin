@@ -476,6 +476,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_EFF_FEAT_FILE_SHARE)
         list(APPEND ZVP_UI_FEATURE_SOURCES
             src/zvp_share_http.c
+            src/zvp_share_tls.c
             src/zvp_share_ftp.c
             src/zvp_share_plat.c
             src/ui/page_share.c

@@ -482,6 +482,7 @@ void zvp_share_complete_async(zvp_share_ctx_t *ctx, bool enable, int rc,
             ctx->ops.http_stop();
         }
         ctx->http_running = false;
+        ctx->https_on = false;
         ctx->http_token[0] = '\0';
         ctx->ftp_uploading = false;
         ctx->ftp_queued = 0u;
@@ -515,6 +516,7 @@ void zvp_share_complete_async(zvp_share_ctx_t *ctx, bool enable, int rc,
             ctx->ops.http_stop();
         }
         ctx->http_running = false;
+        ctx->https_on = false;
         ctx->http_token[0] = '\0';
         ctx->desired_enabled = false;
         ctx->active_ip[0] = '\0';
@@ -642,6 +644,7 @@ int zvp_share_full_reset(zvp_share_ctx_t *ctx)
         ctx->ops.http_stop();
     }
     ctx->http_running = false;
+    ctx->https_on = false;
     ctx->http_token[0] = '\0';
     ctx->ftp_uploading = false;
     ctx->ftp_queued = 0u;
@@ -677,6 +680,7 @@ void zvp_share_mark_quiesced(zvp_share_ctx_t *ctx)
     ctx->busy = false;
     ctx->state = ZVP_SHARE_OFF;
     ctx->http_running = false;
+    ctx->https_on = false;
     ctx->http_token[0] = '\0';
     ctx->http_active_reqs = 0u;
     ctx->http_last_kbps = 0u;
@@ -909,10 +913,11 @@ void zvp_share_format_url_qr(const zvp_share_ctx_t *ctx, char *out_buf, size_t c
     if (!out_buf || cap == 0u) return;
     const char *ip = (ctx && ctx->active_ip[0]) ? ctx->active_ip : "192.168.43.1";
     uint16_t port = (ctx && ctx->cfg.http_port) ? ctx->cfg.http_port : ZVP_SHARE_DEFAULT_HTTP_PORT;
+    const char *sch = (ctx && ctx->https_on) ? "https" : "http";
     if (ctx && ctx->http_token[0]) {
-        snprintf(out_buf, cap, "http://%s:%u/?t=%s", ip, (unsigned)port, ctx->http_token);
+        snprintf(out_buf, cap, "%s://%s:%u/?t=%s", sch, ip, (unsigned)port, ctx->http_token);
     } else {
-        snprintf(out_buf, cap, "http://%s:%u/", ip, (unsigned)port);
+        snprintf(out_buf, cap, "%s://%s:%u/", sch, ip, (unsigned)port);
     }
 }
 

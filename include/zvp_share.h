@@ -143,6 +143,8 @@ struct zvp_share_ctx {
     bool config_dirty;
 
     char active_ip[32];
+    /* HTTPS 真的起来了才置 1：二维码里的 scheme 必须跟实际监听的协议一致 */
+    bool https_on;
     char active_ssid[36];
     char status_text[ZVP_SHARE_STATUS_LEN];
     char last_error[ZVP_SHARE_STATUS_LEN];
