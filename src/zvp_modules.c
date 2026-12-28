@@ -1440,12 +1440,23 @@ static int usb_rec_set_og_cb(void *user, uint8_t og_preset)
     zvp_opengate_mode_t want_og = (og_preset == 2u) ? ZVP_OPENGATE_MODE_BINNING_24P
                                 : (og_preset == 1u) ? ZVP_OPENGATE_MODE_BINNING_30P
                                                     : ZVP_OPENGATE_MODE_OFF;
+    if (want_og != ZVP_OPENGATE_MODE_OFF) {
+        /* #175/#181：启用 OpenGate 前先确保机身切到原厂 HD 录制规格 */
+        zvp_movie_spec_t want_spec = (want_og == ZVP_OPENGATE_MODE_BINNING_24P)
+                                         ? ZVP_MOVIE_SPEC_HD_24P : ZVP_MOVIE_SPEC_HD_30P;
+        int mrc = zvp_bridge_sync_movie_rec_preset(want_spec);
+        if (mrc != 0) {
+            zvp_logf("[usb_rec] OpenGate blocked: HD sync rc=%d og_preset=%u",
+                     mrc, (unsigned)og_preset);
+            return mrc;
+        }
+    }
     int rc = 0;
     if (rt->opengate.mode != want_og) {
         rc = zvp_opengate_set_mode(&rt->opengate, want_og);
     }
-    if (rc == 0) {
-        zvp_movie_spec_t want_spec = (og_preset == 2u) ? ZVP_MOVIE_SPEC_HD_24P : ZVP_MOVIE_SPEC_HD_30P;
+    if (rc == 0 && want_og == ZVP_OPENGATE_MODE_OFF) {
+        zvp_movie_spec_t want_spec = ZVP_MOVIE_SPEC_HD_30P;
         (void)zvp_bridge_sync_movie_rec_preset(want_spec);
     }
     return rc;

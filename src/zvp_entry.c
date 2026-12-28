@@ -1565,6 +1565,22 @@ static void load_prefs_and_apply(void)
                            cfg.hires_mode < (uint8_t)ZVP_HIRES_MODE_COUNT);
         zvp_opengate_mode_t og_mode = zvp_opengate_sanitize_mode(cfg.opengate_mode);
         bool want_og = (og_mode != ZVP_OPENGATE_MODE_OFF);
+        bool og_restore_blocked = false;
+        if (want_og) {
+            /* #175/#181：恢复 OpenGate 前先把机身原厂录像规格切到 HD，
+             * 避免上次硬复位/手动改回 4K 后在 4K 管线上直接套用 OpenGate 位点。 */
+            zvp_movie_spec_t want_spec = zvp_hires_required_movie_spec(cfg.hires_mode,
+                                                                       (uint8_t)og_mode);
+            int mrc = zvp_bridge_sync_movie_rec_preset(want_spec);
+            g_rt.movie_sync_rc = mrc;
+            if (mrc != 0) {
+                zvp_logf("[opengate] restore skipped: HD sync rc=%d (want hires=%u og=%u)",
+                         mrc, (unsigned)cfg.hires_mode, (unsigned)og_mode);
+                want_hires = false;
+                want_og = false;
+                og_restore_blocked = true;
+            }
+        }
         if (want_hires || want_og) {
             /* 写入硬件位点前先将试运行标志 fsync 落盘，防止硬复位进入死循环 (Issue #47) */
             g_rt.hires_trial_armed = true;
@@ -1584,7 +1600,7 @@ static void load_prefs_and_apply(void)
             int ogrc = zvp_opengate_set_mode(&g_rt.opengate, og_mode);
             zvp_logf("[opengate] restore prefs -> mode=%u rc=%d msg=%s",
                      (unsigned)og_mode, ogrc, g_rt.opengate.status_msg);
-        } else if (cfg.opengate_mode != (uint8_t)ZVP_OPENGATE_MODE_OFF) {
+        } else if (!og_restore_blocked && cfg.opengate_mode != (uint8_t)ZVP_OPENGATE_MODE_OFF) {
             g_rt.opengate.mode = ZVP_OPENGATE_MODE_OFF;
             zvp_logf("[opengate] legacy/invalid prefs mode=%u -> reset to OFF",
                      (unsigned)cfg.opengate_mode);

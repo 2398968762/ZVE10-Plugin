@@ -1042,6 +1042,21 @@ static bool movie_already_at_spec(zvp_movie_spec_t spec, bool is_mr)
     return false;
 }
 
+/* 仅读取当前机身录像 Backup 字段判断是否已处于 XAVC S HD 档位：
+ * PAL 制式无已验证帧率表不能自动写入，但若用户已手动切到 HD 25p，仍应放行 OpenGate。 */
+static bool movie_current_is_hd(bool is_mr)
+{
+    uint8_t fmt = 0u, sz = 0u, sp52 = 0u;
+    if (!movie_read_u8(ZVP_BKID_MV_FMT_MAIN, false, &fmt) ||
+        !movie_read_u8(ZVP_BKID_MV_SZ, false, &sz)) {
+        return false;
+    }
+    if (!is_mr && !movie_read_u8(ZVP_BKID_MV_FMT_SPEC, true, &sp52)) {
+        return false;
+    }
+    return zvp_movie_format_is_hd(fmt, sp52, sz, is_mr);
+}
+
 int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
 {
     if (spec == ZVP_MOVIE_SPEC_STOCK) {
@@ -1069,6 +1084,14 @@ int zvp_bridge_sync_movie_rec_preset(zvp_movie_spec_t spec)
     if (movie_already_at_spec(spec, is_mr)) {
         zvp_logf("[movie_sync] already matched spec=%u (%s, mr=%d)",
                  (unsigned)spec, is_ntsc ? "NTSC" : "PAL", is_mr ? 1 : 0);
+        return 0;
+    }
+    /* PAL 无法安全自动写帧率表，但当前已手动切到原厂 HD 档位时直接放行 OpenGate/HD 模式，
+     * 不写任何 Backup 键，避免再被 PAL 保护误拦截。 */
+    if ((spec == ZVP_MOVIE_SPEC_HD_24P || spec == ZVP_MOVIE_SPEC_HD_30P) &&
+        !is_ntsc && movie_current_is_hd(is_mr)) {
+        zvp_logf("[movie_sync] PAL already HD: keep current HD (target=%u, mr=%d)",
+                 (unsigned)spec, is_mr ? 1 : 0);
         return 0;
     }
     /* Issue #115：PAL 无经过实机验证的 Backup 表，拒绝把 NTSC 帧率组合写入 PAL 机身 */

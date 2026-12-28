@@ -11694,6 +11694,17 @@ static void test_movie_snapshot_persist_and_guard(void)
     assert(!zvp_movie_sync_spec_allowed(false, ZVP_MOVIE_SPEC_HD_24P));
     assert(!zvp_movie_sync_spec_allowed(false, ZVP_MOVIE_SPEC_HD_30P));
 
+    /* OpenGate 自动切原厂 HD 所需的规格推导与 HD 档位判定 */
+    assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_OFF, 0u) == ZVP_MOVIE_SPEC_STOCK);
+    assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_49K_150M, 0u) == ZVP_MOVIE_SPEC_4K_30P);
+    assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_HD_10B_422_150M, 0u) == ZVP_MOVIE_SPEC_HD_30P);
+    assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_HD_10B_422_150M, 4u) == ZVP_MOVIE_SPEC_HD_24P);
+    assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_HD_10B_422_150M, 5u) == ZVP_MOVIE_SPEC_HD_30P);
+    assert(zvp_movie_format_is_hd(9u, 10u, 0u, false));
+    assert(zvp_movie_format_is_hd(9u, 0u, 0u, true));
+    assert(!zvp_movie_format_is_hd(9u, 11u, 4u, false));
+    assert(!zvp_movie_format_is_hd(9u, 10u, 4u, false));
+
     /* 快照序列化 / 校验 / dirty 重封 */
     uint8_t vals[ZVP_MOVIE_SNAP_MAX_KEYS];
     uint8_t valid[ZVP_MOVIE_SNAP_MAX_KEYS];
