@@ -3,7 +3,7 @@
 
 #include "zvp_core.h"
 #include "zvp_abi.h"
-#if ZVP_FEAT_SOUND
+#if ZVP_FEAT_SOUND || ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET
 #include "zvp_sound.h"
 #endif
 #if ZVP_FEAT_ASPECT
