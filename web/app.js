@@ -173,7 +173,7 @@ function setDens(d) {
   each(document.querySelectorAll('.grid'), function (g) { g.className = 'grid ' + d; });
 }
 function visibleItems() { return S.items; }
-function mkCard(it) {
+function mkCard(it, eager) {
   var div = document.createElement('div');
   div.className = 'item' + (S.galSel[it.path] ? ' sel' : '');
   div.setAttribute('data-path', it.path);
@@ -192,7 +192,7 @@ function mkCard(it) {
   tw.onclick = function () { openMod(it); };
   var ph = document.createElement('div'); ph.className = 'ph'; tw.appendChild(ph);
   var im = document.createElement('img');
-  im.className = 'thumb'; im.loading = 'lazy'; im.alt = it.name;
+  im.className = 'thumb'; im.loading = eager ? 'eager' : 'lazy'; im.decoding = 'async'; im.alt = it.name;
   im.onload = function () { im.className = 'thumb rdy'; if (ph.parentNode) ph.parentNode.removeChild(ph); };
   im.onerror = function () { if (ph.parentNode) ph.parentNode.removeChild(ph); };
   im.src = thumbUrl(it.path, it.size, 0);
@@ -213,9 +213,11 @@ function newGrid() {
 }
 function appendCards(list) {
   var body = $('gal-body');
+  var shown = body.querySelectorAll('.item').length;
+  function addCard(it) { return mkCard(it, shown++ < 12); }
   if (!S.grpDate) {
     if (!S.lastGrid) { S.lastGrid = newGrid(); body.appendChild(S.lastGrid); }
-    list.forEach(function (it) { S.lastGrid.appendChild(mkCard(it)); });
+    list.forEach(function (it) { S.lastGrid.appendChild(addCard(it)); });
     return;
   }
   list.forEach(function (it) {
@@ -234,7 +236,7 @@ function appendCards(list) {
       body.appendChild(hd);
       S.lastGrid = newGrid(); body.appendChild(S.lastGrid);
     }
-    S.lastGrid.appendChild(mkCard(it));
+    S.lastGrid.appendChild(addCard(it));
   });
   updateDayCounts();
 }

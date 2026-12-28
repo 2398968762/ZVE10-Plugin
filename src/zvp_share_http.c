@@ -27,8 +27,6 @@ __asm__(".symver dlsym, dlsym@GLIBC_2.4");
 #define ZVP_HTTP_HDR_READ      (64u * 1024u)
 #define ZVP_HTTP_STACK_SZ      (192u * 1024u)
 #define ZVP_HTTP_SNDBUF_SZ     (1024 * 1024)
-#define ZVP_HTTP_KA_MAX_REQS   64
-#define ZVP_HTTP_KA_IDLE_MS   10000
 #define ZVP_THUMB_GRID_MAX    (192u * 1024u)
 #define ZVP_THUMB_PREV_MAX    (2u * 1024u * 1024u)
 
@@ -321,27 +319,6 @@ static const char *find_header_ci(const char *hdrs, const char *name)
         p = eol + 2;
     }
     return NULL;
-}
-
-static bool header_value_contains_ci(const char *hdrs, const char *name, const char *needle)
-{
-    const char *v = find_header_ci(hdrs, name);
-    if (!v || !needle || !needle[0]) return false;
-    const char *eol = strstr(v, "\r\n");
-    size_t vlen = eol ? (size_t)(eol - v) : strlen(v);
-    size_t nlen = strlen(needle);
-    if (nlen > vlen) return false;
-    for (size_t i = 0u; i + nlen <= vlen; ++i) {
-        bool ok = true;
-        for (size_t j = 0u; j < nlen; ++j) {
-            if (tolower((unsigned char)v[i + j]) != tolower((unsigned char)needle[j])) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) return true;
-    }
-    return false;
 }
 
 static bool etag_matches_header(const char *req_hdrs, const char *etag)
@@ -818,11 +795,11 @@ static bool parse_content_length_hdr(const char *s, size_t *out_len)
 
 /* 返回 true 表示可继续复用此连接处理下一条 HTTP/1.1 Keep-Alive 请求 */
 static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
-                                 size_t io_cap, bool is_first_req)
+                                 size_t io_cap)
 {
     char req[4096];
     size_t rlen = 0u;
-    int wait_ms = is_first_req ? 3000 : ZVP_HTTP_KA_IDLE_MS;
+    int wait_ms = 1000;
     while (rlen + 1u < sizeof(req) && !s_http_stop) {
         ssize_t n = recv(cfd, req + rlen, sizeof(req) - 1u - rlen, MSG_DONTWAIT);
         if (n > 0) {
@@ -867,8 +844,10 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
 
     bool is_head = (strcmp(method, "HEAD") == 0);
     bool is_get  = (strcmp(method, "GET") == 0) || is_head;
-    bool keep_alive = (strstr(req, "HTTP/1.1") != NULL) &&
-                      !header_value_contains_ci(req, "Connection", "close");
+    /* One request per connection: a worker must return to accept() immediately.
+     * Holding idle keep-alive sockets parked 2 of the browser's 6 per-host
+     * connections for 10s when all 4 workers were waiting on idle clients. */
+    bool keep_alive = false;
 
     char *hdr_end = strstr(req, "\r\n\r\n");
     const char *body = hdr_end ? (hdr_end + 4) : "";
@@ -1183,10 +1162,8 @@ static void *http_worker_loop(void *arg)
         }
 
         tune_client_socket(cfd);
-        for (int req_i = 0; req_i < ZVP_HTTP_KA_MAX_REQS && !s_http_stop; ++req_i) {
-            if (!s_http_ctx || !dispatch_one_request(cfd, s_http_ctx, io_buf, io_cap, req_i == 0)) {
-                break;
-            }
+        if (s_http_ctx) {
+            (void)dispatch_one_request(cfd, s_http_ctx, io_buf, io_cap);
         }
         close(cfd);
     }
@@ -1276,7 +1253,7 @@ int zvp_share_http_start(zvp_share_ctx_t *ctx, uint16_t port)
     }
     s_worker_started = started;
     pthread_mutex_unlock(&s_http_ctl_lock);
-    zvp_logf("[share] HTTP server listening on port %u (%d workers, poll+keepalive+256KB+ra512KB+cork+1MBsnd)",
+    zvp_logf("[share] HTTP server listening on port %u (%d workers, poll+close+256KB+ra512KB+cork+1MBsnd)",
              (unsigned)eport, started);
     return 0;
 }
