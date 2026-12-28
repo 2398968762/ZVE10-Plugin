@@ -798,6 +798,24 @@ static void *apply_wifi_bg_thread(void *arg)
     return NULL;
 }
 
+static bool parse_content_length_hdr(const char *s, size_t *out_len)
+{
+    if (!s || !out_len) return false;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s < '0' || *s > '9') return false;
+    size_t v = 0u;
+    while (*s >= '0' && *s <= '9') {
+        size_t d = (size_t)(*s - '0');
+        if (v > (SIZE_MAX - d) / 10u) return false;
+        v = v * 10u + d;
+        s++;
+    }
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s != '\0' && *s != '\r' && *s != '\n') return false;
+    *out_len = v;
+    return true;
+}
+
 /* 返回 true 表示可继续复用此连接处理下一条 HTTP/1.1 Keep-Alive 请求 */
 static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
                                  size_t io_cap, bool is_first_req)
@@ -858,19 +876,16 @@ static bool dispatch_one_request(int cfd, zvp_share_ctx_t *ctx, uint8_t *io_buf,
     const char *cl_hdr = find_header_ci(req, "Content-Length");
     size_t content_len = 0u;
     if (cl_hdr) {
-        char *cl_end = NULL;
-        long cl_val = strtol(cl_hdr, &cl_end, 10);
-        if (cl_end == cl_hdr || cl_val < 0) {
+        if (!parse_content_length_hdr(cl_hdr, &content_len)) {
             (void)send_simple_resp(cfd, 400, "Bad Request", "text/plain",
                                    "bad content-length", 18u, NULL, false, false);
             return false;
         }
-        if ((size_t)cl_val > sizeof(req)) {
+        if (content_len > sizeof(req)) {
             (void)send_simple_resp(cfd, 413, "Payload Too Large", "text/plain",
                                    "payload too large", 17u, NULL, false, false);
             return false;
         }
-        content_len = (size_t)cl_val;
     }
     while (body_have < content_len && rlen + 1u < sizeof(req) && !s_http_stop) {
         ssize_t n = recv(cfd, req + rlen, sizeof(req) - 1u - rlen, MSG_DONTWAIT);
