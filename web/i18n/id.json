@@ -32,6 +32,11 @@
   "sel.push": "Kirim ke FTP",
   "sel.download": "Unduh",
   "zip.progress": "Mengemas ZIP {i}/{n}…",
+  "dl.title": "Cara mengunduh",
+  "dl.sub": "{n} item dipilih — pilih cara mengunduh.",
+  "dl.zip": "Unduh sebagai ZIP",
+  "dl.each": "Unduh satu per satu",
+  "dl.cancel": "Batal",
 
   "lb.download": "Unduh berkas asli",
   "lb.downloadVideo": "Unduh video",

@@ -32,6 +32,11 @@
   "sel.push": "FTP へ送信",
   "sel.download": "ダウンロード",
   "zip.progress": "ZIP をまとめています {i}/{n}…",
+  "dl.title": "ダウンロード方法",
+  "dl.sub": "{n} 件選択中 — ダウンロード方法を選択してください。",
+  "dl.zip": "ZIP でまとめてダウンロード",
+  "dl.each": "1 枚ずつダウンロード",
+  "dl.cancel": "キャンセル",
 
   "lb.download": "元画像をダウンロード",
   "lb.downloadVideo": "動画をダウンロード",

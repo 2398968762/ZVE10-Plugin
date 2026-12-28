@@ -298,6 +298,30 @@ describe('download (ZIP)', () => {
     await t.close();
   });
 
+  test('multi-selection can choose to download files one by one', async () => {
+    const t = await open('vi');
+    await t.page.locator('.item[data-kind="jpg"] .chk').nth(0).click();
+    await t.page.locator('.item[data-kind="jpg"] .chk').nth(1).click();
+    assert.equal(await t.page.textContent('#sel-cnt'), 'Đã chọn 2');
+
+    const names = [];
+    t.page.on('download', (d) => names.push(d.suggestedFilename()));
+    await t.page.click('.dock .btn.pri');
+    await t.page.waitForSelector('#dl-choice.on');
+    await t.page.click('#dl-cancel');
+    assert.equal(await t.page.$eval('#dl-choice', (e) => e.className), 'modal choice');
+    assert.equal(names.length, 0, 'cancel downloads nothing');
+
+    await t.page.click('.dock .btn.pri');
+    await t.page.waitForSelector('#dl-choice.on');
+    await t.page.click('#dl-each');
+    for (let i = 0; i < 60 && names.length < 2; i++) await t.page.waitForTimeout(100);
+    assert.equal(names.length, 2, 'one download per selected file');
+    assert.ok(names.every((n) => /\.JPG$/.test(n)), names.join(', '));
+    assert.equal(await t.page.$eval('#dl-choice', (e) => e.className), 'modal choice');
+    await t.close();
+  });
+
   test('multi-selection downloads one ZIP with every selected file', async () => {
     const t = await open('vi');
     await t.page.click('.dgrp-hd .dgrp-sel');   // 6 JPG + 1 ARW + 1 MP4 of the newest day
@@ -307,8 +331,14 @@ describe('download (ZIP)', () => {
 
     const seen = [];
     t.page.on('download', (d) => seen.push(d));
-    const dlPromise = t.page.waitForEvent('download', { timeout: 15000 });
     await t.page.click('.dock .btn.pri');
+    await t.page.waitForSelector('#dl-choice.on');
+    assert.ok((await t.page.textContent('#dl-sub')).includes('8'));
+    assert.ok(await t.page.isVisible('#dl-zip'));
+    assert.ok(await t.page.isVisible('#dl-each'));
+    assert.equal(seen.length, 0, 'nothing downloads before choosing a method');
+    const dlPromise = t.page.waitForEvent('download', { timeout: 15000 });
+    await t.page.click('#dl-zip');
     const dl = await dlPromise;
     assert.match(dl.suggestedFilename(), /^ZVE10_Share_\d{8}_\d{6}\.zip$/);
     const zipPath = path.join(TMP, 'batch-selection.zip');

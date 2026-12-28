@@ -59,10 +59,10 @@ tham chiếu nên chỉ nó đi vào `.so`**; sáu ngôn ngữ còn lại không
 
 * Chọn **một tệp** rồi bấm **“Tải về”** → trình duyệt tải trực tiếp tệp gốc
   (`/api/file?dl=1&path=...`).
-* Chọn **từ hai tệp trở lên** rồi bấm **“Tải về”** → trang tải từng tệp vào bộ nhớ và đóng gói
-  thành một tệp `ZVE10_Share_YYYYMMDD_HHMMSS.zip` (ZIP không nén vì JPG/MP4/ARW vốn đã nén),
-  sau đó kích hoạt **một lần tải duy nhất**. Mọi loại tệp đang chọn (JPG/ARW/MP4) đều nằm
-  trong ZIP; trong lúc gói, màn hình hiện tiến độ `Đang đóng gói ZIP i/n…`.
+* Chọn **từ hai tệp trở lên** rồi bấm **“Tải về”** → hiện hộp thoại chọn **Tải dạng ZIP**
+  (đóng gói mọi tệp đang chọn vào `ZVE10_Share_YYYYMMDD_HHMMSS.zip` không nén rồi tải một lần),
+  **Tải từng tệp** (tải lần lượt từng tệp như trước) hoặc **Hủy**. Mọi loại tệp đang chọn
+  (JPG/ARW/MP4) đều nằm trong ZIP; trong lúc gói, màn hình hiện tiến độ `Đang đóng gói ZIP i/n…`.
 * Trong khung xem ảnh lớn, nút “Tải ảnh gốc”/“Tải video” vẫn tải trực tiếp tệp đang xem.
 * Toàn bộ tệp được gói trong bộ nhớ trình duyệt, nên với lô rất lớn nên chia nhỏ bớt để tránh
   quá tải bộ nhớ điện thoại.
@@ -70,7 +70,7 @@ tham chiếu nên chỉ nó đi vào `.so`**; sáu ngôn ngữ còn lại không
 ## 4. Chạy thử trên máy tính (không cần máy ảnh)
 
 ```bash
-# giao diện trong Chromium + máy ảnh giả lập (22 kiểm thử)
+# giao diện trong Chromium + máy ảnh giả lập (23 kiểm thử)
 node --test tests/web/ui.test.mjs
 
 # kiểm tra header sinh ra + đủ khoá dịch (chỉ cần trình biên dịch C)
@@ -91,15 +91,15 @@ của macro i18n hay của phần escape chuỗi C đều làm test đỏ.
 
 | | PR #190 (ngôn ngữ UI + tiếng Anh) | Bản này (một ngôn ngữ, PIN + ZIP) |
 | :--- | ---: | ---: |
-| Trang phục vụ (`vi`) | 72 537 B | 58 716 B (**−13 821 B, −19,1 %**) |
-| Trang phục vụ (`zh`) | 71 836 B | 58 253 B (**−13 583 B, −18,9 %**) |
-| Trang phục vụ (`en`) | 66 913 B | 58 167 B (**−8 746 B, −13,1 %**) |
-| `g_zvp_share_index_html` trong `.so` (FULL, `zh`) | 71 837 B | 58 254 B (**−13 583 B**) |
-| `.rodata` trong `libzve10plugin.so` (FULL, `zh`) | 1 025 368 B | 1 011 976 B (**−13 392 B**) |
+| Trang phục vụ (`vi`) | 72 537 B | 60 424 B (**−12 113 B, −16,7 %**) |
+| Trang phục vụ (`zh`) | 71 836 B | 59 936 B (**−11 900 B, −16,6 %**) |
+| Trang phục vụ (`en`) | 66 913 B | 59 865 B (**−7 048 B, −10,5 %**) |
+| `g_zvp_share_index_html` trong `.so` (FULL, `zh`) | 71 837 B | 59 937 B (**−11 900 B**) |
+| `.rodata` trong `libzve10plugin.so` (FULL, `zh`) | 1 025 368 B | 1 013 660 B (**−11 708 B**) |
 | Tệp `libzve10plugin.so` (FULL, `zh`) | 1 960 748 B | 1 960 740 B (−8 B) * |
 
 \* Khoảng căn chỉnh 64 KB giữa hai LOAD segment lớn hơn mức tiết kiệm nên kích thước tệp `.so`
-gần như không đổi; phần `.rodata` thực sự nhỏ đi 13 392 B.
+gần như không đổi; phần `.rodata` thực sự nhỏ đi 11 708 B.
 
 Trang chỉ nằm trong `.rodata` và được gửi một lần mỗi lần tải trang.
 
@@ -119,13 +119,14 @@ sources in `web/` instead of one hand-written Chinese C string.
   Wi-Fi / FTP settings tab to persist `http_pin=` in `/setting/zvc/share.ini`. The auth
   cookie is persistent (`Max-Age=31536000`) and is refreshed automatically when the PIN
   changes.
-* **Multi-select ZIP download**: selecting one item downloads the original file directly;
-  selecting two or more packs every selected file (JPG/ARW/MP4) into one stored-mode
-  `ZVE10_Share_YYYYMMDD_HHMMSS.zip` in the browser and triggers a single download. The old
-  Save-to-Photos assistant and saved-mark filter were removed.
-* Size: the served `vi` page drops from 72,537 B to 58,716 B (−13,821 B, −19.1%), `zh` from
-  71,836 B to 58,253 B (−13,583 B, −18.9%) and `en` from 66,913 B to 58,167 B (−8,746 B,
-  −13.1%); `.rodata` in the ARM FULL `zh` build drops by 13,392 B (the `.so` file size is
+* **Multi-select download choice**: selecting one item downloads the original file directly;
+  selecting two or more opens a dialog to choose **Download as ZIP** (packs every selected
+  JPG/ARW/MP4 into one stored-mode `ZVE10_Share_YYYYMMDD_HHMMSS.zip` and triggers a single
+  download) or **Download one by one** (the previous sequential downloads), plus Cancel. The
+  old Save-to-Photos assistant and saved-mark filter were removed.
+* Size: the served `vi` page drops from 72,537 B to 60,424 B (−12,113 B, −16.7%), `zh` from
+  71,836 B to 59,936 B (−11,900 B, −16.6%) and `en` from 66,913 B to 59,865 B (−7,048 B,
+  −10.5%); `.rodata` in the ARM FULL `zh` build drops by 11,708 B (the `.so` file size is
   1,960,740 B because the 64 KB LOAD-segment alignment gap absorbs most of the saving).
 * Edit `web/*`, then run `uv run python tools/gen_share_web.py`; never edit
   `include/zvp_share_web.h` by hand. Tests: `node --test tests/web/ui.test.mjs` and

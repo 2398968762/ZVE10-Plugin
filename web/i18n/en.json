@@ -32,6 +32,11 @@
   "sel.push": "To FTP",
   "sel.download": "Download",
   "zip.progress": "Packing ZIP {i}/{n}…",
+  "dl.title": "Download method",
+  "dl.sub": "{n} items selected — choose how to download.",
+  "dl.zip": "Download as ZIP",
+  "dl.each": "Download one by one",
+  "dl.cancel": "Cancel",
 
   "lb.download": "Download original",
   "lb.downloadVideo": "Download video",

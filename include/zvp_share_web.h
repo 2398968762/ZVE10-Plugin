@@ -19,16 +19,17 @@
     "快传码」弹窗中。\",\"cfg.pin.label\":\"访问 PIN（6 位数字）\",\"cfg.pin.ph\":\"6 位数字，留空则每次随机\",\"cfg.save\":\"仅保存至相机\",\"cfg.saveApply\":\"保存并重启 Wi-Fi\",\"cfg.sta.pa" \
     "ss\":\"外部路由器密码\",\"cfg.sta.pass.ph\":\"无密码请留空\",\"cfg.sta.ssid\":\"外部路由器名称（STA SSID）\",\"cfg.sta.ssid.ph\":\"输入家中 / 影棚 Wi-Fi 名称\",\"cfg.wifi.ap\":\"5G" \
     " AP 相机自建热点\",\"cfg.wifi.mode\":\"工作模式\",\"cfg.wifi.sta\":\"STA 接入外部路由器（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi 模式与热点 / 路由器设置\",\"date.all\":\"全部日期\",\"date" \
-    ".unknown\":\"未知日期\",\"dock.selected\":\"已选 {n} 项\",\"filter.all\":\"全部\",\"filter.sd\":\"SD 卡\",\"fs.download\":\"下载\",\"fs.empty\":\"此目录为空。\",\"fs.fo" \
-    "lder\":\"文件夹\",\"fs.up\":\"上一级\",\"grid.empty\":\"当前分类暂无文件。\",\"grid.end\":\"已到底部\",\"grid.loadMore\":\"加载更多\",\"group.byDate\":\"按日期分组\",\"group.dayC" \
-    "ount\":\"{n} 个文件\",\"group.flat\":\"平铺列表\",\"group.selectDay\":\"选当天\",\"lb.close\":\"关闭\",\"lb.download\":\"下载原图\",\"lb.downloadVideo\":\"下载视频\",\"se" \
-    "l.cancel\":\"取消\",\"sel.download\":\"下载\",\"sel.push\":\"推到 FTP\",\"stat.media\":\"{n} 个文件（{j} JPG / {a} ARW / {v} MP4）\",\"stat.offline\":\"服务未启动\",\"" \
-    "stat.online\":\"服务已启动\",\"tab.gallery\":\"相册\",\"tab.settings\":\"配网 / FTP\",\"theme.toggle\":\"主题\",\"toast.apPassShort\":\"AP 热点密码至少需要 8 位。\",\"toas" \
-    "t.cfgApply\":\"配置已保存，正在重启相机 Wi-Fi…\",\"toast.cfgFail\":\"保存失败。\",\"toast.cfgSaved\":\"已保存到相机 /setting/zvc/share.ini。\",\"toast.dirFail\":\"读取目录失败。\",\"" \
-    "toast.dirRefreshed\":\"目录已刷新。\",\"toast.ftpNeedUrl\":\"请先填写 FTP 地址。\",\"toast.ftpQueued\":\"已加入 FTP 队列（{n} 项）。\",\"toast.galRefreshed\":\"相册已刷新。\",\"t" \
-    "oast.ipFail\":\"无法识别当前设备 IP。\",\"toast.ipFilled\":\"已填入 {ip}。\",\"toast.loadFail\":\"加载失败，请检查 Wi-Fi 连接。\",\"toast.netErr\":\"网络异常。\",\"toast.pinInvali" \
-    "d\":\"PIN 必须是 6 位数字\",\"toast.scanning\":\"正在扫描 SD 卡…\",\"toast.theme.auto\":\"主题：跟随系统\",\"toast.theme.dark\":\"主题：深色\",\"toast.theme.light\":\"主题：浅色\"" \
-    ",\"toast.zipFail\":\"打包 ZIP 失败，请重试。\",\"zip.progress\":\"正在打包 ZIP {i}/{n}…\"}"
+    ".unknown\":\"未知日期\",\"dl.cancel\":\"取消\",\"dl.each\":\"逐张下载\",\"dl.sub\":\"已选 {n} 项，请选择下载方式\",\"dl.title\":\"下载方式\",\"dl.zip\":\"打包下载 (ZIP)\",\"dock.s" \
+    "elected\":\"已选 {n} 项\",\"filter.all\":\"全部\",\"filter.sd\":\"SD 卡\",\"fs.download\":\"下载\",\"fs.empty\":\"此目录为空。\",\"fs.folder\":\"文件夹\",\"fs.up\":\"上" \
+    "一级\",\"grid.empty\":\"当前分类暂无文件。\",\"grid.end\":\"已到底部\",\"grid.loadMore\":\"加载更多\",\"group.byDate\":\"按日期分组\",\"group.dayCount\":\"{n} 个文件\",\"group.f" \
+    "lat\":\"平铺列表\",\"group.selectDay\":\"选当天\",\"lb.close\":\"关闭\",\"lb.download\":\"下载原图\",\"lb.downloadVideo\":\"下载视频\",\"sel.cancel\":\"取消\",\"sel.down" \
+    "load\":\"下载\",\"sel.push\":\"推到 FTP\",\"stat.media\":\"{n} 个文件（{j} JPG / {a} ARW / {v} MP4）\",\"stat.offline\":\"服务未启动\",\"stat.online\":\"服务已启动\",\"t" \
+    "ab.gallery\":\"相册\",\"tab.settings\":\"配网 / FTP\",\"theme.toggle\":\"主题\",\"toast.apPassShort\":\"AP 热点密码至少需要 8 位。\",\"toast.cfgApply\":\"配置已保存，正在重启相机" \
+    " Wi-Fi…\",\"toast.cfgFail\":\"保存失败。\",\"toast.cfgSaved\":\"已保存到相机 /setting/zvc/share.ini。\",\"toast.dirFail\":\"读取目录失败。\",\"toast.dirRefreshed\":\"目录已" \
+    "刷新。\",\"toast.ftpNeedUrl\":\"请先填写 FTP 地址。\",\"toast.ftpQueued\":\"已加入 FTP 队列（{n} 项）。\",\"toast.galRefreshed\":\"相册已刷新。\",\"toast.ipFail\":\"无法识别当前设备 I" \
+    "P。\",\"toast.ipFilled\":\"已填入 {ip}。\",\"toast.loadFail\":\"加载失败，请检查 Wi-Fi 连接。\",\"toast.netErr\":\"网络异常。\",\"toast.pinInvalid\":\"PIN 必须是 6 位数字\",\"to" \
+    "ast.scanning\":\"正在扫描 SD 卡…\",\"toast.theme.auto\":\"主题：跟随系统\",\"toast.theme.dark\":\"主题：深色\",\"toast.theme.light\":\"主题：浅色\",\"toast.zipFail\":\"打包 Z" \
+    "IP 失败，请重试。\",\"zip.progress\":\"正在打包 ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_TW \
     "{\"app.title\":\"Sony ZV-E10 無線快傳\",\"auth.doctitle\":\"ZV-E10 無線快傳 · 存取驗證\",\"auth.hint\":\"請掃描相機上的 QR 碼自動登入，或輸入相機螢幕顯示的 6 位數字 PIN 碼。\",\"auth.placeho" \
@@ -40,16 +41,17 @@
     "相機「網頁快傳碼」彈窗中。\",\"cfg.pin.label\":\"存取 PIN（6 位數字）\",\"cfg.pin.ph\":\"6 位數字，留空則每次隨機\",\"cfg.save\":\"僅儲存至相機\",\"cfg.saveApply\":\"儲存並重啟 Wi-Fi\",\"cfg.s" \
     "ta.pass\":\"外部路由器密碼\",\"cfg.sta.pass.ph\":\"無密碼請留空\",\"cfg.sta.ssid\":\"外部路由器名稱（STA SSID）\",\"cfg.sta.ssid.ph\":\"輸入家中 / 攝影棚 Wi-Fi 名稱\",\"cfg.wifi.ap\"" \
     ":\"5G AP 相機自建熱點\",\"cfg.wifi.mode\":\"運作模式\",\"cfg.wifi.sta\":\"STA 連線外部路由器（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi 模式與熱點 / 路由器設定\",\"date.all\":\"全部日期\",\"" \
-    "date.unknown\":\"未知日期\",\"dock.selected\":\"已選 {n} 項\",\"filter.all\":\"全部\",\"filter.sd\":\"SD 卡\",\"fs.download\":\"下載\",\"fs.empty\":\"此資料夾是空的。\",\"" \
-    "fs.folder\":\"資料夾\",\"fs.up\":\"上一層\",\"grid.empty\":\"目前分類沒有檔案。\",\"grid.end\":\"已到底部\",\"grid.loadMore\":\"載入更多\",\"group.byDate\":\"依日期分組\",\"group" \
-    ".dayCount\":\"{n} 個檔案\",\"group.flat\":\"平鋪清單\",\"group.selectDay\":\"選當天\",\"lb.close\":\"關閉\",\"lb.download\":\"下載原圖\",\"lb.downloadVideo\":\"下載影片\"" \
-    ",\"sel.cancel\":\"取消\",\"sel.download\":\"下載\",\"sel.push\":\"推到 FTP\",\"stat.media\":\"{n} 個檔案（{j} JPG / {a} ARW / {v} MP4）\",\"stat.offline\":\"服務未啟" \
-    "動\",\"stat.online\":\"服務已啟動\",\"tab.gallery\":\"相簿\",\"tab.settings\":\"配網 / FTP\",\"theme.toggle\":\"主題\",\"toast.apPassShort\":\"AP 熱點密碼至少需要 8 位。\"," \
-    "\"toast.cfgApply\":\"設定已儲存，正在重啟相機 Wi-Fi…\",\"toast.cfgFail\":\"儲存失敗。\",\"toast.cfgSaved\":\"已儲存到相機 /setting/zvc/share.ini。\",\"toast.dirFail\":\"讀取目錄失" \
-    "敗。\",\"toast.dirRefreshed\":\"目錄已重新整理。\",\"toast.ftpNeedUrl\":\"請先填寫 FTP 位址。\",\"toast.ftpQueued\":\"已加入 FTP 佇列（{n} 項）。\",\"toast.galRefreshed\":\"相簿已" \
-    "重新整理。\",\"toast.ipFail\":\"無法辨識目前裝置 IP。\",\"toast.ipFilled\":\"已填入 {ip}。\",\"toast.loadFail\":\"載入失敗，請檢查 Wi-Fi 連線。\",\"toast.netErr\":\"網路異常。\",\"toas" \
-    "t.pinInvalid\":\"PIN 必須是 6 位數字\",\"toast.scanning\":\"正在掃描 SD 卡…\",\"toast.theme.auto\":\"主題：跟隨系統\",\"toast.theme.dark\":\"主題：深色\",\"toast.theme.light" \
-    "\":\"主題：淺色\",\"toast.zipFail\":\"打包 ZIP 失敗，請重試。\",\"zip.progress\":\"正在打包 ZIP {i}/{n}…\"}"
+    "date.unknown\":\"未知日期\",\"dl.cancel\":\"取消\",\"dl.each\":\"逐張下載\",\"dl.sub\":\"已選 {n} 項，請選擇下載方式\",\"dl.title\":\"下載方式\",\"dl.zip\":\"打包下載 (ZIP)\",\"do" \
+    "ck.selected\":\"已選 {n} 項\",\"filter.all\":\"全部\",\"filter.sd\":\"SD 卡\",\"fs.download\":\"下載\",\"fs.empty\":\"此資料夾是空的。\",\"fs.folder\":\"資料夾\",\"fs.up" \
+    "\":\"上一層\",\"grid.empty\":\"目前分類沒有檔案。\",\"grid.end\":\"已到底部\",\"grid.loadMore\":\"載入更多\",\"group.byDate\":\"依日期分組\",\"group.dayCount\":\"{n} 個檔案\",\"g" \
+    "roup.flat\":\"平鋪清單\",\"group.selectDay\":\"選當天\",\"lb.close\":\"關閉\",\"lb.download\":\"下載原圖\",\"lb.downloadVideo\":\"下載影片\",\"sel.cancel\":\"取消\",\"se" \
+    "l.download\":\"下載\",\"sel.push\":\"推到 FTP\",\"stat.media\":\"{n} 個檔案（{j} JPG / {a} ARW / {v} MP4）\",\"stat.offline\":\"服務未啟動\",\"stat.online\":\"服務已啟動" \
+    "\",\"tab.gallery\":\"相簿\",\"tab.settings\":\"配網 / FTP\",\"theme.toggle\":\"主題\",\"toast.apPassShort\":\"AP 熱點密碼至少需要 8 位。\",\"toast.cfgApply\":\"設定已儲存，" \
+    "正在重啟相機 Wi-Fi…\",\"toast.cfgFail\":\"儲存失敗。\",\"toast.cfgSaved\":\"已儲存到相機 /setting/zvc/share.ini。\",\"toast.dirFail\":\"讀取目錄失敗。\",\"toast.dirRefreshed\"" \
+    ":\"目錄已重新整理。\",\"toast.ftpNeedUrl\":\"請先填寫 FTP 位址。\",\"toast.ftpQueued\":\"已加入 FTP 佇列（{n} 項）。\",\"toast.galRefreshed\":\"相簿已重新整理。\",\"toast.ipFail\":\"" \
+    "無法辨識目前裝置 IP。\",\"toast.ipFilled\":\"已填入 {ip}。\",\"toast.loadFail\":\"載入失敗，請檢查 Wi-Fi 連線。\",\"toast.netErr\":\"網路異常。\",\"toast.pinInvalid\":\"PIN 必須是 6 " \
+    "位數字\",\"toast.scanning\":\"正在掃描 SD 卡…\",\"toast.theme.auto\":\"主題：跟隨系統\",\"toast.theme.dark\":\"主題：深色\",\"toast.theme.light\":\"主題：淺色\",\"toast.zipFai" \
+    "l\":\"打包 ZIP 失敗，請重試。\",\"zip.progress\":\"正在打包 ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_EN \
     "{\"app.title\":\"ZV-E10 Wireless Share\",\"auth.doctitle\":\"ZV-E10 Wireless Share · Verification\",\"auth.hint\":\"Scan the QR code on the camera to " \
@@ -64,20 +66,21 @@
     "\"cfg.pin.ph\":\"6 digits; leave blank to randomize each time\",\"cfg.save\":\"Save to camera\",\"cfg.saveApply\":\"Save and restart Wi-Fi\",\"cfg.sta" \
     ".pass\":\"Router password\",\"cfg.sta.pass.ph\":\"Leave empty for an open network\",\"cfg.sta.ssid\":\"Router name (STA SSID)\",\"cfg.sta.ssid.ph\":\"" \
     "Your home or studio Wi-Fi\",\"cfg.wifi.ap\":\"5G AP — camera creates the hotspot\",\"cfg.wifi.mode\":\"Mode\",\"cfg.wifi.sta\":\"STA — join an existin" \
-    "g router (DHCP)\",\"cfg.wifi.title\":\"Wi-Fi mode, hotspot and router\",\"date.all\":\"All dates\",\"date.unknown\":\"No date\",\"dock.selected\":\"{n" \
-    "} selected\",\"filter.all\":\"All\",\"filter.sd\":\"SD card\",\"fs.download\":\"Download\",\"fs.empty\":\"This folder is empty.\",\"fs.folder\":\"Fold" \
-    "er\",\"fs.up\":\"Up\",\"grid.empty\":\"No files in this category.\",\"grid.end\":\"End of list\",\"grid.loadMore\":\"Load more\",\"group.byDate\":\"Gr" \
-    "ouped by date\",\"group.dayCount\":\"{n} files\",\"group.flat\":\"Flat list\",\"group.selectDay\":\"Select day\",\"lb.close\":\"Close\",\"lb.download\"" \
-    ":\"Download original\",\"lb.downloadVideo\":\"Download video\",\"sel.cancel\":\"Cancel\",\"sel.download\":\"Download\",\"sel.push\":\"To FTP\",\"stat." \
-    "media\":\"{n} files ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"Offline\",\"stat.online\":\"Online\",\"tab.gallery\":\"Gallery\",\"tab.settings" \
-    "\":\"Wi-Fi / FTP\",\"theme.toggle\":\"Theme\",\"toast.apPassShort\":\"The hotspot password needs 8 characters or more.\",\"toast.cfgApply\":\"Saved. R" \
-    "estarting the camera Wi-Fi…\",\"toast.cfgFail\":\"Could not save.\",\"toast.cfgSaved\":\"Saved to /setting/zvc/share.ini on the camera.\",\"toast.dirF" \
-    "ail\":\"Could not read the folder.\",\"toast.dirRefreshed\":\"Folder refreshed.\",\"toast.ftpNeedUrl\":\"Set the FTP address first.\",\"toast.ftpQueue" \
-    "d\":\"Queued {n} file(s) for FTP.\",\"toast.galRefreshed\":\"Gallery refreshed.\",\"toast.ipFail\":\"Could not detect this device's IP.\",\"toast.ipFi" \
-    "lled\":\"Filled in {ip}.\",\"toast.loadFail\":\"Could not load. Check the Wi-Fi connection.\",\"toast.netErr\":\"Network error.\",\"toast.pinInvalid\"" \
-    ":\"PIN must be exactly 6 digits.\",\"toast.scanning\":\"Scanning the SD card…\",\"toast.theme.auto\":\"Theme: follow the system\",\"toast.theme.dark\"" \
-    ":\"Theme: dark\",\"toast.theme.light\":\"Theme: light\",\"toast.zipFail\":\"Could not create the ZIP file.\",\"zip.progress\":\"Packing ZIP {i}/{n}…\"" \
-    "}"
+    "g router (DHCP)\",\"cfg.wifi.title\":\"Wi-Fi mode, hotspot and router\",\"date.all\":\"All dates\",\"date.unknown\":\"No date\",\"dl.cancel\":\"Cancel" \
+    "\",\"dl.each\":\"Download one by one\",\"dl.sub\":\"{n} items selected — choose how to download.\",\"dl.title\":\"Download method\",\"dl.zip\":\"Downl" \
+    "oad as ZIP\",\"dock.selected\":\"{n} selected\",\"filter.all\":\"All\",\"filter.sd\":\"SD card\",\"fs.download\":\"Download\",\"fs.empty\":\"This fold" \
+    "er is empty.\",\"fs.folder\":\"Folder\",\"fs.up\":\"Up\",\"grid.empty\":\"No files in this category.\",\"grid.end\":\"End of list\",\"grid.loadMore\":" \
+    "\"Load more\",\"group.byDate\":\"Grouped by date\",\"group.dayCount\":\"{n} files\",\"group.flat\":\"Flat list\",\"group.selectDay\":\"Select day\",\"" \
+    "lb.close\":\"Close\",\"lb.download\":\"Download original\",\"lb.downloadVideo\":\"Download video\",\"sel.cancel\":\"Cancel\",\"sel.download\":\"Downlo" \
+    "ad\",\"sel.push\":\"To FTP\",\"stat.media\":\"{n} files ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"Offline\",\"stat.online\":\"Online\",\"tab." \
+    "gallery\":\"Gallery\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"Theme\",\"toast.apPassShort\":\"The hotspot password needs 8 characters or m" \
+    "ore.\",\"toast.cfgApply\":\"Saved. Restarting the camera Wi-Fi…\",\"toast.cfgFail\":\"Could not save.\",\"toast.cfgSaved\":\"Saved to /setting/zvc/sha" \
+    "re.ini on the camera.\",\"toast.dirFail\":\"Could not read the folder.\",\"toast.dirRefreshed\":\"Folder refreshed.\",\"toast.ftpNeedUrl\":\"Set the F" \
+    "TP address first.\",\"toast.ftpQueued\":\"Queued {n} file(s) for FTP.\",\"toast.galRefreshed\":\"Gallery refreshed.\",\"toast.ipFail\":\"Could not det" \
+    "ect this device's IP.\",\"toast.ipFilled\":\"Filled in {ip}.\",\"toast.loadFail\":\"Could not load. Check the Wi-Fi connection.\",\"toast.netErr\":\"N" \
+    "etwork error.\",\"toast.pinInvalid\":\"PIN must be exactly 6 digits.\",\"toast.scanning\":\"Scanning the SD card…\",\"toast.theme.auto\":\"Theme: foll" \
+    "ow the system\",\"toast.theme.dark\":\"Theme: dark\",\"toast.theme.light\":\"Theme: light\",\"toast.zipFail\":\"Could not create the ZIP file.\",\"zip" \
+    ".progress\":\"Packing ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_VI \
     "{\"app.title\":\"ZV-E10 Chia sẻ không dây\",\"auth.doctitle\":\"ZV-E10 Chia sẻ không dây · Xác thực\",\"auth.hint\":\"Quét mã QR trên máy ảnh để vào t" \
@@ -92,19 +95,20 @@
     "nhiên mỗi lần\",\"cfg.save\":\"Chỉ lưu vào máy ảnh\",\"cfg.saveApply\":\"Lưu và khởi động lại Wi-Fi\",\"cfg.sta.pass\":\"Mật khẩu router\",\"cfg.sta.p" \
     "ass.ph\":\"Để trống nếu mạng không mật khẩu\",\"cfg.sta.ssid\":\"Tên router (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi nhà hoặc studio của bạn\",\"cfg.w" \
     "ifi.ap\":\"5G AP — máy ảnh tự phát sóng\",\"cfg.wifi.mode\":\"Chế độ\",\"cfg.wifi.sta\":\"STA — vào router có sẵn (DHCP)\",\"cfg.wifi.title\":\"Chế độ" \
-    " Wi-Fi, điểm phát và router\",\"date.all\":\"Mọi ngày\",\"date.unknown\":\"Không rõ ngày\",\"dock.selected\":\"Đã chọn {n}\",\"filter.all\":\"Tất cả\"" \
-    ",\"filter.sd\":\"Thẻ SD\",\"fs.download\":\"Tải\",\"fs.empty\":\"Thư mục này trống.\",\"fs.folder\":\"Thư mục\",\"fs.up\":\"Lên một cấp\",\"grid.empty" \
-    "\":\"Chưa có tệp nào trong mục này.\",\"grid.end\":\"Đã hết danh sách\",\"grid.loadMore\":\"Tải thêm\",\"group.byDate\":\"Nhóm theo ngày\",\"group.day" \
-    "Count\":\"{n} tệp\",\"group.flat\":\"Danh sách phẳng\",\"group.selectDay\":\"Chọn cả ngày\",\"lb.close\":\"Đóng\",\"lb.download\":\"Tải ảnh gốc\",\"lb" \
-    ".downloadVideo\":\"Tải video\",\"sel.cancel\":\"Bỏ chọn\",\"sel.download\":\"Tải về\",\"sel.push\":\"Đẩy FTP\",\"stat.media\":\"{n} tệp ({j} JPG / {a}" \
-    " ARW / {v} MP4)\",\"stat.offline\":\"Đã tắt\",\"stat.online\":\"Đang chạy\",\"tab.gallery\":\"Thư viện\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.togg" \
-    "le\":\"Giao diện\",\"toast.apPassShort\":\"Mật khẩu điểm phát phải từ 8 ký tự.\",\"toast.cfgApply\":\"Đã lưu. Đang khởi động lại Wi-Fi máy ảnh…\",\"to" \
-    "ast.cfgFail\":\"Lưu không thành công.\",\"toast.cfgSaved\":\"Đã lưu vào /setting/zvc/share.ini trên máy ảnh.\",\"toast.dirFail\":\"Không đọc được thư " \
-    "mục.\",\"toast.dirRefreshed\":\"Đã làm mới thư mục.\",\"toast.ftpNeedUrl\":\"Hãy điền địa chỉ FTP trước.\",\"toast.ftpQueued\":\"Đã xếp {n} tệp vào hà" \
-    "ng đợi FTP.\",\"toast.galRefreshed\":\"Đã làm mới thư viện.\",\"toast.ipFail\":\"Không nhận ra IP của thiết bị này.\",\"toast.ipFilled\":\"Đã điền {ip" \
-    "}.\",\"toast.loadFail\":\"Không tải được. Kiểm tra lại kết nối Wi-Fi.\",\"toast.netErr\":\"Lỗi mạng.\",\"toast.pinInvalid\":\"PIN phải gồm đúng 6 chữ " \
-    "số.\",\"toast.scanning\":\"Đang quét thẻ SD…\",\"toast.theme.auto\":\"Giao diện: theo hệ thống\",\"toast.theme.dark\":\"Giao diện: tối\",\"toast.theme" \
-    ".light\":\"Giao diện: sáng\",\"toast.zipFail\":\"Không thể tạo tệp ZIP.\",\"zip.progress\":\"Đang đóng gói ZIP {i}/{n}…\"}"
+    " Wi-Fi, điểm phát và router\",\"date.all\":\"Mọi ngày\",\"date.unknown\":\"Không rõ ngày\",\"dl.cancel\":\"Hủy\",\"dl.each\":\"Tải từng tệp\",\"dl.sub" \
+    "\":\"Đã chọn {n} mục — chọn cách tải xuống.\",\"dl.title\":\"Cách tải xuống\",\"dl.zip\":\"Tải dạng ZIP\",\"dock.selected\":\"Đã chọn {n}\",\"filter.a" \
+    "ll\":\"Tất cả\",\"filter.sd\":\"Thẻ SD\",\"fs.download\":\"Tải\",\"fs.empty\":\"Thư mục này trống.\",\"fs.folder\":\"Thư mục\",\"fs.up\":\"Lên một cấp" \
+    "\",\"grid.empty\":\"Chưa có tệp nào trong mục này.\",\"grid.end\":\"Đã hết danh sách\",\"grid.loadMore\":\"Tải thêm\",\"group.byDate\":\"Nhóm theo ngà" \
+    "y\",\"group.dayCount\":\"{n} tệp\",\"group.flat\":\"Danh sách phẳng\",\"group.selectDay\":\"Chọn cả ngày\",\"lb.close\":\"Đóng\",\"lb.download\":\"Tải" \
+    " ảnh gốc\",\"lb.downloadVideo\":\"Tải video\",\"sel.cancel\":\"Bỏ chọn\",\"sel.download\":\"Tải về\",\"sel.push\":\"Đẩy FTP\",\"stat.media\":\"{n} tệp" \
+    " ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"Đã tắt\",\"stat.online\":\"Đang chạy\",\"tab.gallery\":\"Thư viện\",\"tab.settings\":\"Wi-Fi / FTP" \
+    "\",\"theme.toggle\":\"Giao diện\",\"toast.apPassShort\":\"Mật khẩu điểm phát phải từ 8 ký tự.\",\"toast.cfgApply\":\"Đã lưu. Đang khởi động lại Wi-Fi " \
+    "máy ảnh…\",\"toast.cfgFail\":\"Lưu không thành công.\",\"toast.cfgSaved\":\"Đã lưu vào /setting/zvc/share.ini trên máy ảnh.\",\"toast.dirFail\":\"Khôn" \
+    "g đọc được thư mục.\",\"toast.dirRefreshed\":\"Đã làm mới thư mục.\",\"toast.ftpNeedUrl\":\"Hãy điền địa chỉ FTP trước.\",\"toast.ftpQueued\":\"Đã xếp" \
+    " {n} tệp vào hàng đợi FTP.\",\"toast.galRefreshed\":\"Đã làm mới thư viện.\",\"toast.ipFail\":\"Không nhận ra IP của thiết bị này.\",\"toast.ipFilled\"" \
+    ":\"Đã điền {ip}.\",\"toast.loadFail\":\"Không tải được. Kiểm tra lại kết nối Wi-Fi.\",\"toast.netErr\":\"Lỗi mạng.\",\"toast.pinInvalid\":\"PIN phải g" \
+    "ồm đúng 6 chữ số.\",\"toast.scanning\":\"Đang quét thẻ SD…\",\"toast.theme.auto\":\"Giao diện: theo hệ thống\",\"toast.theme.dark\":\"Giao diện: tối\"" \
+    ",\"toast.theme.light\":\"Giao diện: sáng\",\"toast.zipFail\":\"Không thể tạo tệp ZIP.\",\"zip.progress\":\"Đang đóng gói ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_JA \
     "{\"app.title\":\"ZV-E10 ワイヤレス転送\",\"auth.doctitle\":\"ZV-E10 ワイヤレス転送 · 認証\",\"auth.hint\":\"カメラの QR コードを読み取ると自動でログインします。またはカメラ画面に表示された 6 桁の PIN を入力してく" \
@@ -116,18 +120,19 @@
     ":\"未設定\",\"cfg.pin.hint\":\"保存すると固定されます。空欄の場合は共有を開始するたびにランダム生成され、カメラの「QR接続」画面に表示されます。\",\"cfg.pin.label\":\"アクセス PIN（6桁の数字）\",\"cfg.pin.ph\":\"6桁の数字（空" \
     "欄なら毎回ランダム）\",\"cfg.save\":\"カメラに保存のみ\",\"cfg.saveApply\":\"保存して Wi-Fi を再起動\",\"cfg.sta.pass\":\"ルーターのパスワード\",\"cfg.sta.pass.ph\":\"パスワードなしの場合は空欄\",\"c" \
     "fg.sta.ssid\":\"ルーター名（STA SSID）\",\"cfg.sta.ssid.ph\":\"自宅やスタジオの Wi-Fi 名\",\"cfg.wifi.ap\":\"5G AP — カメラがアクセスポイントになる\",\"cfg.wifi.mode\":\"動作モード\",\"c" \
-    "fg.wifi.sta\":\"STA — 既存のルーターに接続（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi モードとアクセスポイント / ルーター\",\"date.all\":\"すべての日付\",\"date.unknown\":\"日付不明\",\"dock.sel" \
-    "ected\":\"{n} 件を選択\",\"filter.all\":\"すべて\",\"filter.sd\":\"SD カード\",\"fs.download\":\"保存\",\"fs.empty\":\"このフォルダーは空です。\",\"fs.folder\":\"フォルダー\",\"fs" \
-    ".up\":\"上の階層へ\",\"grid.empty\":\"このカテゴリにファイルはありません。\",\"grid.end\":\"最後まで表示しました\",\"grid.loadMore\":\"さらに読み込む\",\"group.byDate\":\"日付ごと\",\"group.dayC" \
-    "ount\":\"{n} 件\",\"group.flat\":\"一覧表示\",\"group.selectDay\":\"この日を選択\",\"lb.close\":\"閉じる\",\"lb.download\":\"元画像をダウンロード\",\"lb.downloadVideo\":\"動画を" \
-    "ダウンロード\",\"sel.cancel\":\"キャンセル\",\"sel.download\":\"ダウンロード\",\"sel.push\":\"FTP へ送信\",\"stat.media\":\"{n} 件（JPG {j} / ARW {a} / MP4 {v}）\",\"stat.of" \
-    "fline\":\"停止中\",\"stat.online\":\"稼働中\",\"tab.gallery\":\"アルバム\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"テーマ\",\"toast.apPassShort\":\"アクセ" \
-    "スポイントのパスワードは 8 文字以上にしてください。\",\"toast.cfgApply\":\"保存しました。カメラの Wi-Fi を再起動しています…\",\"toast.cfgFail\":\"保存できませんでした。\",\"toast.cfgSaved\":\"カメラの /setting" \
-    "/zvc/share.ini に保存しました。\",\"toast.dirFail\":\"フォルダーを読み込めませんでした。\",\"toast.dirRefreshed\":\"フォルダーを更新しました。\",\"toast.ftpNeedUrl\":\"先に FTP アドレスを入力してください" \
-    "。\",\"toast.ftpQueued\":\"{n} 件を FTP キューに追加しました。\",\"toast.galRefreshed\":\"アルバムを更新しました。\",\"toast.ipFail\":\"この端末の IP を取得できませんでした。\",\"toast.ipFilled" \
-    "\":\"{ip} を入力しました。\",\"toast.loadFail\":\"読み込めませんでした。Wi-Fi 接続を確認してください。\",\"toast.netErr\":\"通信エラーです。\",\"toast.pinInvalid\":\"PIN は 6 桁の数字で入力してください。\"" \
-    ",\"toast.scanning\":\"SD カードをスキャン中…\",\"toast.theme.auto\":\"テーマ：システムに合わせる\",\"toast.theme.dark\":\"テーマ：ダーク\",\"toast.theme.light\":\"テーマ：ライト\",\"toas" \
-    "t.zipFail\":\"ZIP ファイルを作成できませんでした。\",\"zip.progress\":\"ZIP をまとめています {i}/{n}…\"}"
+    "fg.wifi.sta\":\"STA — 既存のルーターに接続（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi モードとアクセスポイント / ルーター\",\"date.all\":\"すべての日付\",\"date.unknown\":\"日付不明\",\"dl.cance" \
+    "l\":\"キャンセル\",\"dl.each\":\"1 枚ずつダウンロード\",\"dl.sub\":\"{n} 件選択中 — ダウンロード方法を選択してください。\",\"dl.title\":\"ダウンロード方法\",\"dl.zip\":\"ZIP でまとめてダウンロード\",\"dock" \
+    ".selected\":\"{n} 件を選択\",\"filter.all\":\"すべて\",\"filter.sd\":\"SD カード\",\"fs.download\":\"保存\",\"fs.empty\":\"このフォルダーは空です。\",\"fs.folder\":\"フォルダー\"," \
+    "\"fs.up\":\"上の階層へ\",\"grid.empty\":\"このカテゴリにファイルはありません。\",\"grid.end\":\"最後まで表示しました\",\"grid.loadMore\":\"さらに読み込む\",\"group.byDate\":\"日付ごと\",\"group." \
+    "dayCount\":\"{n} 件\",\"group.flat\":\"一覧表示\",\"group.selectDay\":\"この日を選択\",\"lb.close\":\"閉じる\",\"lb.download\":\"元画像をダウンロード\",\"lb.downloadVideo\":\"" \
+    "動画をダウンロード\",\"sel.cancel\":\"キャンセル\",\"sel.download\":\"ダウンロード\",\"sel.push\":\"FTP へ送信\",\"stat.media\":\"{n} 件（JPG {j} / ARW {a} / MP4 {v}）\",\"stat" \
+    ".offline\":\"停止中\",\"stat.online\":\"稼働中\",\"tab.gallery\":\"アルバム\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"テーマ\",\"toast.apPassShort\":\"" \
+    "アクセスポイントのパスワードは 8 文字以上にしてください。\",\"toast.cfgApply\":\"保存しました。カメラの Wi-Fi を再起動しています…\",\"toast.cfgFail\":\"保存できませんでした。\",\"toast.cfgSaved\":\"カメラの /sett" \
+    "ing/zvc/share.ini に保存しました。\",\"toast.dirFail\":\"フォルダーを読み込めませんでした。\",\"toast.dirRefreshed\":\"フォルダーを更新しました。\",\"toast.ftpNeedUrl\":\"先に FTP アドレスを入力してく" \
+    "ださい。\",\"toast.ftpQueued\":\"{n} 件を FTP キューに追加しました。\",\"toast.galRefreshed\":\"アルバムを更新しました。\",\"toast.ipFail\":\"この端末の IP を取得できませんでした。\",\"toast.ipFil" \
+    "led\":\"{ip} を入力しました。\",\"toast.loadFail\":\"読み込めませんでした。Wi-Fi 接続を確認してください。\",\"toast.netErr\":\"通信エラーです。\",\"toast.pinInvalid\":\"PIN は 6 桁の数字で入力してくださ" \
+    "い。\",\"toast.scanning\":\"SD カードをスキャン中…\",\"toast.theme.auto\":\"テーマ：システムに合わせる\",\"toast.theme.dark\":\"テーマ：ダーク\",\"toast.theme.light\":\"テーマ：ライト\",\"" \
+    "toast.zipFail\":\"ZIP ファイルを作成できませんでした。\",\"zip.progress\":\"ZIP をまとめています {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_TH \
     "{\"app.title\":\"ZV-E10 แชร์ไฟล์ไร้สาย\",\"auth.doctitle\":\"ZV-E10 แชร์ไร้สาย · ยืนยันตัวตน\",\"auth.hint\":\"สแกนคิวอาร์โค้ดบนกล้องเพื่อเข้าสู่ระบบอ" \
@@ -142,19 +147,20 @@
     "\"บันทึกไว้ในกล้องเท่านั้น\",\"cfg.saveApply\":\"บันทึกแล้วรีสตาร์ท Wi-Fi\",\"cfg.sta.pass\":\"รหัสผ่านเราเตอร์\",\"cfg.sta.pass.ph\":\"เว้นว่างถ้าไม่" \
     "มีรหัสผ่าน\",\"cfg.sta.ssid\":\"ชื่อเราเตอร์ (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi ที่บ้านหรือสตูดิโอ\",\"cfg.wifi.ap\":\"5G AP — กล้องปล่อยฮอตสปอต" \
     "เอง\",\"cfg.wifi.mode\":\"โหมดทำงาน\",\"cfg.wifi.sta\":\"STA — เข้าเราเตอร์ที่มีอยู่ (DHCP)\",\"cfg.wifi.title\":\"โหมด Wi-Fi ฮอตสปอตและเราเตอร์\",\"d" \
-    "ate.all\":\"ทุกวันที่\",\"date.unknown\":\"ไม่ทราบวันที่\",\"dock.selected\":\"เลือกไว้ {n} รายการ\",\"filter.all\":\"ทั้งหมด\",\"filter.sd\":\"การ์ด " \
-    "SD\",\"fs.download\":\"ดาวน์โหลด\",\"fs.empty\":\"โฟลเดอร์นี้ว่างเปล่า\",\"fs.folder\":\"โฟลเดอร์\",\"fs.up\":\"ขึ้นหนึ่งระดับ\",\"grid.empty\":\"ยังไ" \
-    "ม่มีไฟล์ในหมวดนี้\",\"grid.end\":\"สิ้นสุดรายการ\",\"grid.loadMore\":\"โหลดเพิ่ม\",\"group.byDate\":\"จัดกลุ่มตามวันที่\",\"group.dayCount\":\"{n} ไฟล" \
-    "์\",\"group.flat\":\"แสดงเรียงต่อกัน\",\"group.selectDay\":\"เลือกทั้งวัน\",\"lb.close\":\"ปิด\",\"lb.download\":\"ดาวน์โหลดไฟล์ต้นฉบับ\",\"lb.downloa" \
-    "dVideo\":\"ดาวน์โหลดวิดีโอ\",\"sel.cancel\":\"ยกเลิก\",\"sel.download\":\"ดาวน์โหลด\",\"sel.push\":\"ส่งขึ้น FTP\",\"stat.media\":\"{n} ไฟล์ ({j} JPG " \
-    "/ {a} ARW / {v} MP4)\",\"stat.offline\":\"หยุดทำงาน\",\"stat.online\":\"กำลังทำงาน\",\"tab.gallery\":\"อัลบั้ม\",\"tab.settings\":\"Wi-Fi / FTP\",\"th" \
-    "eme.toggle\":\"ธีม\",\"toast.apPassShort\":\"รหัสผ่านฮอตสปอตต้องยาวอย่างน้อย 8 ตัว\",\"toast.cfgApply\":\"บันทึกแล้ว กำลังรีสตาร์ท Wi-Fi ของกล้อง…\",\"" \
-    "toast.cfgFail\":\"บันทึกไม่สำเร็จ\",\"toast.cfgSaved\":\"บันทึกลง /setting/zvc/share.ini ในกล้องแล้ว\",\"toast.dirFail\":\"อ่านโฟลเดอร์ไม่สำเร็จ\",\"t" \
-    "oast.dirRefreshed\":\"รีเฟรชโฟลเดอร์แล้ว\",\"toast.ftpNeedUrl\":\"กรุณากรอกที่อยู่ FTP ก่อน\",\"toast.ftpQueued\":\"เพิ่ม {n} ไฟล์เข้าคิว FTP แล้ว\",\"" \
-    "toast.galRefreshed\":\"รีเฟรชอัลบั้มแล้ว\",\"toast.ipFail\":\"ไม่พบ IP ของอุปกรณ์นี้\",\"toast.ipFilled\":\"ใส่ {ip} แล้ว\",\"toast.loadFail\":\"โหลดไ" \
-    "ม่สำเร็จ ตรวจสอบการเชื่อมต่อ Wi-Fi\",\"toast.netErr\":\"เครือข่ายมีปัญหา\",\"toast.pinInvalid\":\"PIN ต้องเป็นตัวเลข 6 หลัก\",\"toast.scanning\":\"กำล" \
-    "ังสแกนการ์ด SD…\",\"toast.theme.auto\":\"ธีม: ตามระบบ\",\"toast.theme.dark\":\"ธีม: มืด\",\"toast.theme.light\":\"ธีม: สว่าง\",\"toast.zipFail\":\"สร้" \
-    "างไฟล์ ZIP ไม่สำเร็จ\",\"zip.progress\":\"กำลังรวมไฟล์ ZIP {i}/{n}…\"}"
+    "ate.all\":\"ทุกวันที่\",\"date.unknown\":\"ไม่ทราบวันที่\",\"dl.cancel\":\"ยกเลิก\",\"dl.each\":\"ดาวน์โหลดทีละไฟล์\",\"dl.sub\":\"เลือก {n} รายการ — " \
+    "เลือกวิธีดาวน์โหลด\",\"dl.title\":\"วิธีดาวน์โหลด\",\"dl.zip\":\"ดาวน์โหลดเป็น ZIP\",\"dock.selected\":\"เลือกไว้ {n} รายการ\",\"filter.all\":\"ทั้งหม" \
+    "ด\",\"filter.sd\":\"การ์ด SD\",\"fs.download\":\"ดาวน์โหลด\",\"fs.empty\":\"โฟลเดอร์นี้ว่างเปล่า\",\"fs.folder\":\"โฟลเดอร์\",\"fs.up\":\"ขึ้นหนึ่งระด" \
+    "ับ\",\"grid.empty\":\"ยังไม่มีไฟล์ในหมวดนี้\",\"grid.end\":\"สิ้นสุดรายการ\",\"grid.loadMore\":\"โหลดเพิ่ม\",\"group.byDate\":\"จัดกลุ่มตามวันที่\",\"" \
+    "group.dayCount\":\"{n} ไฟล์\",\"group.flat\":\"แสดงเรียงต่อกัน\",\"group.selectDay\":\"เลือกทั้งวัน\",\"lb.close\":\"ปิด\",\"lb.download\":\"ดาวน์โหลด" \
+    "ไฟล์ต้นฉบับ\",\"lb.downloadVideo\":\"ดาวน์โหลดวิดีโอ\",\"sel.cancel\":\"ยกเลิก\",\"sel.download\":\"ดาวน์โหลด\",\"sel.push\":\"ส่งขึ้น FTP\",\"stat.me" \
+    "dia\":\"{n} ไฟล์ ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"หยุดทำงาน\",\"stat.online\":\"กำลังทำงาน\",\"tab.gallery\":\"อัลบั้ม\",\"tab.setti" \
+    "ngs\":\"Wi-Fi / FTP\",\"theme.toggle\":\"ธีม\",\"toast.apPassShort\":\"รหัสผ่านฮอตสปอตต้องยาวอย่างน้อย 8 ตัว\",\"toast.cfgApply\":\"บันทึกแล้ว กำลังรี" \
+    "สตาร์ท Wi-Fi ของกล้อง…\",\"toast.cfgFail\":\"บันทึกไม่สำเร็จ\",\"toast.cfgSaved\":\"บันทึกลง /setting/zvc/share.ini ในกล้องแล้ว\",\"toast.dirFail\":\"" \
+    "อ่านโฟลเดอร์ไม่สำเร็จ\",\"toast.dirRefreshed\":\"รีเฟรชโฟลเดอร์แล้ว\",\"toast.ftpNeedUrl\":\"กรุณากรอกที่อยู่ FTP ก่อน\",\"toast.ftpQueued\":\"เพิ่ม {" \
+    "n} ไฟล์เข้าคิว FTP แล้ว\",\"toast.galRefreshed\":\"รีเฟรชอัลบั้มแล้ว\",\"toast.ipFail\":\"ไม่พบ IP ของอุปกรณ์นี้\",\"toast.ipFilled\":\"ใส่ {ip} แล้ว\"" \
+    ",\"toast.loadFail\":\"โหลดไม่สำเร็จ ตรวจสอบการเชื่อมต่อ Wi-Fi\",\"toast.netErr\":\"เครือข่ายมีปัญหา\",\"toast.pinInvalid\":\"PIN ต้องเป็นตัวเลข 6 หลัก" \
+    "\",\"toast.scanning\":\"กำลังสแกนการ์ด SD…\",\"toast.theme.auto\":\"ธีม: ตามระบบ\",\"toast.theme.dark\":\"ธีม: มืด\",\"toast.theme.light\":\"ธีม: สว่า" \
+    "ง\",\"toast.zipFail\":\"สร้างไฟล์ ZIP ไม่สำเร็จ\",\"zip.progress\":\"กำลังรวมไฟล์ ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_ID \
     "{\"app.title\":\"ZV-E10 Berbagi Nirkabel\",\"auth.doctitle\":\"ZV-E10 Berbagi Nirkabel · Verifikasi\",\"auth.hint\":\"Pindai kode QR pada kamera untuk" \
@@ -170,19 +176,20 @@
     "ly\":\"Simpan dan mulai ulang Wi-Fi\",\"cfg.sta.pass\":\"Kata sandi router\",\"cfg.sta.pass.ph\":\"Kosongkan untuk jaringan terbuka\",\"cfg.sta.ssid\"" \
     ":\"Nama router (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi rumah atau studio Anda\",\"cfg.wifi.ap\":\"5G AP — kamera membuat hotspot sendiri\",\"cfg.wifi" \
     ".mode\":\"Mode kerja\",\"cfg.wifi.sta\":\"STA — bergabung ke router yang ada (DHCP)\",\"cfg.wifi.title\":\"Mode Wi-Fi, hotspot, dan router\",\"date.al" \
-    "l\":\"Semua tanggal\",\"date.unknown\":\"Tanpa tanggal\",\"dock.selected\":\"{n} dipilih\",\"filter.all\":\"Semua\",\"filter.sd\":\"Kartu SD\",\"fs.do" \
-    "wnload\":\"Unduh\",\"fs.empty\":\"Folder ini kosong.\",\"fs.folder\":\"Folder\",\"fs.up\":\"Naik satu tingkat\",\"grid.empty\":\"Belum ada berkas di k" \
-    "ategori ini.\",\"grid.end\":\"Akhir daftar\",\"grid.loadMore\":\"Muat lagi\",\"group.byDate\":\"Dikelompokkan per tanggal\",\"group.dayCount\":\"{n} b" \
-    "erkas\",\"group.flat\":\"Daftar datar\",\"group.selectDay\":\"Pilih hari ini\",\"lb.close\":\"Tutup\",\"lb.download\":\"Unduh berkas asli\",\"lb.downl" \
-    "oadVideo\":\"Unduh video\",\"sel.cancel\":\"Batal\",\"sel.download\":\"Unduh\",\"sel.push\":\"Kirim ke FTP\",\"stat.media\":\"{n} berkas ({j} JPG / {a" \
-    "} ARW / {v} MP4)\",\"stat.offline\":\"Nonaktif\",\"stat.online\":\"Aktif\",\"tab.gallery\":\"Galeri\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\"" \
-    ":\"Tema\",\"toast.apPassShort\":\"Kata sandi hotspot minimal 8 karakter.\",\"toast.cfgApply\":\"Tersimpan. Memulai ulang Wi-Fi kamera…\",\"toast.cfgFa" \
-    "il\":\"Gagal menyimpan.\",\"toast.cfgSaved\":\"Tersimpan ke /setting/zvc/share.ini di kamera.\",\"toast.dirFail\":\"Gagal membaca folder.\",\"toast.di" \
-    "rRefreshed\":\"Folder disegarkan.\",\"toast.ftpNeedUrl\":\"Isi dulu alamat FTP-nya.\",\"toast.ftpQueued\":\"{n} berkas masuk antrean FTP.\",\"toast.ga" \
-    "lRefreshed\":\"Galeri disegarkan.\",\"toast.ipFail\":\"IP perangkat ini tidak terdeteksi.\",\"toast.ipFilled\":\"{ip} sudah diisikan.\",\"toast.loadFa" \
-    "il\":\"Gagal memuat. Periksa koneksi Wi-Fi.\",\"toast.netErr\":\"Gangguan jaringan.\",\"toast.pinInvalid\":\"PIN harus 6 digit angka.\",\"toast.scanni" \
-    "ng\":\"Memindai kartu SD…\",\"toast.theme.auto\":\"Tema: mengikuti sistem\",\"toast.theme.dark\":\"Tema: gelap\",\"toast.theme.light\":\"Tema: terang\"" \
-    ",\"toast.zipFail\":\"Gagal membuat file ZIP.\",\"zip.progress\":\"Mengemas ZIP {i}/{n}…\"}"
+    "l\":\"Semua tanggal\",\"date.unknown\":\"Tanpa tanggal\",\"dl.cancel\":\"Batal\",\"dl.each\":\"Unduh satu per satu\",\"dl.sub\":\"{n} item dipilih — p" \
+    "ilih cara mengunduh.\",\"dl.title\":\"Cara mengunduh\",\"dl.zip\":\"Unduh sebagai ZIP\",\"dock.selected\":\"{n} dipilih\",\"filter.all\":\"Semua\",\"f" \
+    "ilter.sd\":\"Kartu SD\",\"fs.download\":\"Unduh\",\"fs.empty\":\"Folder ini kosong.\",\"fs.folder\":\"Folder\",\"fs.up\":\"Naik satu tingkat\",\"grid." \
+    "empty\":\"Belum ada berkas di kategori ini.\",\"grid.end\":\"Akhir daftar\",\"grid.loadMore\":\"Muat lagi\",\"group.byDate\":\"Dikelompokkan per tangg" \
+    "al\",\"group.dayCount\":\"{n} berkas\",\"group.flat\":\"Daftar datar\",\"group.selectDay\":\"Pilih hari ini\",\"lb.close\":\"Tutup\",\"lb.download\":\"" \
+    "Unduh berkas asli\",\"lb.downloadVideo\":\"Unduh video\",\"sel.cancel\":\"Batal\",\"sel.download\":\"Unduh\",\"sel.push\":\"Kirim ke FTP\",\"stat.medi" \
+    "a\":\"{n} berkas ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"Nonaktif\",\"stat.online\":\"Aktif\",\"tab.gallery\":\"Galeri\",\"tab.settings\":\"" \
+    "Wi-Fi / FTP\",\"theme.toggle\":\"Tema\",\"toast.apPassShort\":\"Kata sandi hotspot minimal 8 karakter.\",\"toast.cfgApply\":\"Tersimpan. Memulai ulang" \
+    " Wi-Fi kamera…\",\"toast.cfgFail\":\"Gagal menyimpan.\",\"toast.cfgSaved\":\"Tersimpan ke /setting/zvc/share.ini di kamera.\",\"toast.dirFail\":\"Gaga" \
+    "l membaca folder.\",\"toast.dirRefreshed\":\"Folder disegarkan.\",\"toast.ftpNeedUrl\":\"Isi dulu alamat FTP-nya.\",\"toast.ftpQueued\":\"{n} berkas m" \
+    "asuk antrean FTP.\",\"toast.galRefreshed\":\"Galeri disegarkan.\",\"toast.ipFail\":\"IP perangkat ini tidak terdeteksi.\",\"toast.ipFilled\":\"{ip} su" \
+    "dah diisikan.\",\"toast.loadFail\":\"Gagal memuat. Periksa koneksi Wi-Fi.\",\"toast.netErr\":\"Gangguan jaringan.\",\"toast.pinInvalid\":\"PIN harus 6" \
+    " digit angka.\",\"toast.scanning\":\"Memindai kartu SD…\",\"toast.theme.auto\":\"Tema: mengikuti sistem\",\"toast.theme.dark\":\"Tema: gelap\",\"toast" \
+    ".theme.light\":\"Tema: terang\",\"toast.zipFail\":\"Gagal membuat file ZIP.\",\"zip.progress\":\"Mengemas ZIP {i}/{n}…\"}"
 
 /* The PIN page, one copy per language. Only the copy the #if chain below
  * selects is referenced, so the other six cost nothing in the .so. */
@@ -399,301 +406,312 @@ static const char g_zvp_share_index_html[] =
     "h:100%;max-height:100%;border-radius:8px;object-fit:contain;background:#000}.nav{position:absolute;top:50%;transform:translateY(-50%);width:42px;heigh"
     "t:62px;border-radius:10px;background:rgba(255,255,255,.1);color:#fff;font-size:20px;z-index:2}.nav.prev{left:6px}.nav.next{right:6px}.nav[disabled]{op"
     "acity:.2;pointer-events:none}.mbar{width:100%;max-width:620px;margin-top:12px;display:flex;flex-direction:column;gap:10px;align-items:center}.mod-name"
-    "{font-size:12px;color:#cfd4de;text-align:center}.mod-name em{font-style:normal;color:#8e95a3}.toast{position:fixed;left:50%;transform:translateX(-50%)"
-    ";bottom:calc(96px + var(--safe-b));z-index:70;display:none;max-width:86vw;text-align:center;background:#232734;color:#fff;border:1px solid var(--bd2);"
-    "padding:10px 18px;border-radius:22px;font-size:13px;box-shadow:var(--sh)}.toast.on{display:block}.busy{position:fixed;inset:0;z-index:65;display:none;"
-    "flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;text-align:center;paddin"
-    "g:24px}.busy.on{display:flex}.spin{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:var(--ac);animatio"
-    "n:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media (hover:hover) and (pointer:fine){.item:hover{border-color:var(--bd2)}.btn:h"
-    "over:not([disabled]),.chip:hover,.icn:hover,.dgrp-sel:hover{border-color:var(--ac)}.nav:hover{background:rgba(255,255,255,.22)}.fsrow:hover{border-col"
-    "or:var(--bd2)}.tab:hover{color:var(--fg)}}@media (min-width:760px){body{padding-bottom:calc(96px + var(--safe-b))}.bar,.subbar{flex-wrap:wrap;overflow"
-    "-x:visible;-webkit-mask-image:none;mask-image:none}.chips{flex-wrap:wrap}.grid{gap:12px}.grid.l{grid-template-columns:repeat(auto-fill,minmax(250px,1f"
-    "r))}.grid.m{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}.grid.s{grid-template-columns:repeat(auto-fill,minmax(116px,1fr))}.nav{width:52p"
-    "x;height:78px;font-size:24px}.nav.prev{left:20px}.nav.next{right:20px}}@media (min-width:1180px){.hd-main,.tabs,.statline,#v-gal{max-width:1180px;marg"
-    "in-left:auto;margin-right:auto}body{font-size:15px}.brand{font-size:19px}.tab{font-size:15px}.grid.l{grid-template-columns:repeat(auto-fill,minmax(280"
-    "px,1fr))}#v-cfg{max-width:1180px}#v-cfg.on{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}#v-cfg .cfg-foot{grid-column:1 / -1"
-    "}.mbar{max-width:760px}}@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head><body><header clas"
-    "s=\"hd\"><div class=\"hd-main\"><div class=\"brand\">ZV-E10 <span>Share</span></div><div class=\"hd-act\"><button class=\"icn\" id=\"btn-theme\" data-"
-    "tt=\"theme.toggle\" onclick=\"Z.cycleTheme()\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" "
-    "r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M12 3a9 9 0 0 1 0 18z\" fill=\"currentColor\"/></svg></button></div></div>"
-    "<div class=\"tabs\"><button class=\"tab on\" id=\"t-gal\" data-t=\"tab.gallery\" onclick=\"Z.swTab(0)\"></button><button class=\"tab\" id=\"t-cfg\" da"
-    "ta-t=\"tab.settings\" onclick=\"Z.swTab(1)\"></button></div><div class=\"statline\" id=\"statline\"></div></header><main id=\"v-gal\"><div class=\"bar"
-    "wrap\"><div class=\"bar\"><div class=\"chips\" id=\"kind-chips\"><button class=\"chip on\" id=\"c-all\" onclick=\"Z.setF('all',this)\"><b data-t=\"fil"
-    "ter.all\"></b><i class=\"cnt\" id=\"n-all\"></i></button><button class=\"chip\" id=\"c-jpg\" onclick=\"Z.setF('jpg',this)\"><b>JPG</b><i class=\"cnt\""
-    " id=\"n-jpg\"></i></button><button class=\"chip\" id=\"c-arw\" onclick=\"Z.setF('arw',this)\"><b>ARW</b><i class=\"cnt\" id=\"n-arw\"></i></button><bu"
-    "tton class=\"chip\" id=\"c-mp4\" onclick=\"Z.setF('mp4',this)\"><b>MP4</b><i class=\"cnt\" id=\"n-mp4\"></i></button><button class=\"chip\" id=\"c-sd\""
-    " onclick=\"Z.openSdMode(this)\"><b data-t=\"filter.sd\"></b></button></div></div><div class=\"bar-fix\"><button class=\"btn sm ico\" id=\"btn-refresh\""
-    " data-tt=\"bar.refresh\" onclick=\"Z.refreshCur()\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\""
-    "currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M20 11a8 8 0 1 0-.7 4.2\"/><path d=\"M20 4.5V11h-6\"/></svg><span class=\"lbl\" d"
-    "ata-t=\"bar.refresh\"></span></button><button class=\"btn sm ico\" id=\"btn-all\" data-tt=\"bar.selectAll\" onclick=\"Z.toggleAll()\"><svg viewBox=\"0"
-    " 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-li"
-    "nejoin=\"round\"><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"4\"/><path d=\"M7.8 12.2l2.8 2.8 5.6-5.6\"/></svg><span class=\"lbl\" data-"
-    "t=\"bar.selectAll\"></span></button></div></div><div id=\"v-grid-wrap\"><div class=\"barwrap sub\"><div class=\"subbar\"><select class=\"sel-in\" id=\""
-    "date-sel\" onchange=\"Z.setDate(this.value)\"></select><button class=\"chip on sm\" id=\"btn-grp\" data-t=\"group.byDate\" onclick=\"Z.toggleGrp()\"><"
-    "/button></div><div class=\"bar-fix\"><div class=\"dens\" id=\"dens\"><button class=\"dn\" data-d=\"l\" onclick=\"Z.setDens('l')\"><svg viewBox=\"0 0 2"
-    "4 24\" width=\"15\" height=\"15\" aria-hidden=\"true\"><rect x=\"3.0\" y=\"3.0\" width=\"18.0\" height=\"18.0\" rx=\"1.2\" fill=\"currentColor\"/></sv"
-    "g></button><button class=\"dn on\" data-d=\"m\" onclick=\"Z.setDens('m')\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"true\">"
-    "<rect x=\"1.6\" y=\"1.6\" width=\"8.8\" height=\"8.8\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"13.6\" y=\"1.6\" width=\"8.8\" height=\"8.8\" rx=\""
-    "1.2\" fill=\"currentColor\"/><rect x=\"1.6\" y=\"13.6\" width=\"8.8\" height=\"8.8\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"13.6\" y=\"13.6\" wid"
-    "th=\"8.8\" height=\"8.8\" rx=\"1.2\" fill=\"currentColor\"/></svg></button><button class=\"dn\" data-d=\"s\" onclick=\"Z.setDens('s')\"><svg viewBox=\""
-    "0 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"true\"><rect x=\"1.0\" y=\"1.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><"
-    "rect x=\"9.0\" y=\"1.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"17.0\" y=\"1.0\" width=\"6.0\" height=\"6.0\" rx=\"1"
-    ".2\" fill=\"currentColor\"/><rect x=\"1.0\" y=\"9.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"9.0\" y=\"9.0\" width=\""
-    "6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"17.0\" y=\"9.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect"
-    " x=\"1.0\" y=\"17.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"9.0\" y=\"17.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\""
-    " fill=\"currentColor\"/><rect x=\"17.0\" y=\"17.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/></svg></button></div></div></div><d"
-    "iv id=\"gal-body\"></div><div class=\"more-wrap\"><button class=\"btn\" id=\"btn-more\" onclick=\"Z.loadMore()\" style=\"display:none\"></button></div"
-    "><div class=\"endline\" id=\"endline\" style=\"display:none\" data-t=\"grid.end\"></div></div><div id=\"v-fs\" style=\"display:none\"><div class=\"fsb"
-    "ar\"><button class=\"btn sm\" id=\"fs-up\" data-t=\"fs.up\" onclick=\"Z.fsUp()\"></button><div class=\"chips\" id=\"fs-drives\"></div><div class=\"fsp"
-    "ath\" id=\"fs-path\">A:/</div></div><div class=\"fslist\" id=\"fs-list\"></div></div></main><section id=\"v-cfg\" class=\"panel\"><div class=\"card\">"
-    "<h3 data-t=\"cfg.wifi.title\"></h3><div class=\"row\"><label data-t=\"cfg.wifi.mode\"></label><select id=\"wifi_mode\"><option value=\"0\" data-t=\"cf"
-    "g.wifi.ap\"></option><option value=\"1\" data-t=\"cfg.wifi.sta\"></option></select></div><div class=\"row\"><label data-t=\"cfg.ap.ssid\"></label><inp"
-    "ut id=\"ap_ssid\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"row\"><label data-t=\"cfg.ap.pass\"></label><div class=\"pw\"><input "
-    "id=\"ap_pass\" type=\"password\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('ap_pass',this)\"><svg viewBox=\"0 "
-    "0 24 24\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"n"
-    "one\" stroke=\"currentColor\" stroke-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/>"
-    "</svg></button></div></div><div class=\"row\"><label data-t=\"cfg.ap.channel\"></label><select id=\"ap_channel\"><option value=\"149\">Ch.149 &middot;"
-    " 5GHz</option><option value=\"153\">Ch.153 &middot; 5GHz</option><option value=\"157\">Ch.157 &middot; 5GHz</option><option value=\"161\">Ch.161 &midd"
-    "ot; 5GHz</option><option value=\"165\">Ch.165 &middot; 5GHz</option><option value=\"36\">Ch.36 &middot; 5GHz</option><option value=\"40\">Ch.40 &middo"
-    "t; 5GHz</option><option value=\"44\">Ch.44 &middot; 5GHz</option><option value=\"48\">Ch.48 &middot; 5GHz</option><option value=\"6\">Ch.6 &middot; 2."
-    "4GHz</option><option value=\"1\">Ch.1 &middot; 2.4GHz</option><option value=\"11\">Ch.11 &middot; 2.4GHz</option></select></div><div class=\"row\"><la"
-    "bel data-t=\"cfg.sta.ssid\"></label><input id=\"sta_ssid\" data-tp=\"cfg.sta.ssid.ph\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\""
-    "row\"><label data-t=\"cfg.sta.pass\"></label><div class=\"pw\"><input id=\"sta_pass\" type=\"password\" data-tp=\"cfg.sta.pass.ph\" autocapitalize=\"o"
-    "ff\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('sta_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-hidden=\""
-    "true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/"
-    "><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></div></div><div class=\"row\"><labe"
-    "l data-t=\"cfg.pin.label\"></label><input id=\"http_pin\" inputmode=\"numeric\" maxlength=\"6\" pattern=\"[0-9]*\" data-tp=\"cfg.pin.ph\" autocapitali"
-    "ze=\"off\" autocomplete=\"off\"></div><div class=\"hint\" data-t=\"cfg.pin.hint\"></div></div><div class=\"card\"><h3 data-t=\"cfg.ftp.title\"></h3><d"
-    "iv class=\"sw\"><span data-t=\"cfg.ftp.enable\"></span><input type=\"checkbox\" id=\"ftp_enabled\"></div><div class=\"sw\"><span data-t=\"cfg.ftp.auto"
-    "\"></span><input type=\"checkbox\" id=\"ftp_auto_push\"></div><div class=\"sw\"><span data-t=\"cfg.ftp.raw\"></span><input type=\"checkbox\" id=\"ftp_"
-    "include_raw\"></div><div class=\"row\"><label data-t=\"cfg.ftp.url\"></label><div class=\"inline\"><input id=\"ftp_url\" placeholder=\"ftp://192.168.x"
-    ".x:2121\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"btn sm\" type=\"button\" data-t=\"cfg.ftp.fillIp\" onclick=\"Z.fillMyIp()\"></bu"
-    "tton></div></div><div class=\"row\"><label data-t=\"cfg.ftp.user\"></label><input id=\"ftp_user\" autocapitalize=\"off\" autocomplete=\"off\"></div><d"
-    "iv class=\"row\"><label data-t=\"cfg.ftp.pass\"></label><div class=\"pw\"><input id=\"ftp_pass\" type=\"password\" autocapitalize=\"off\" autocomplete"
-    "=\"off\"><button class=\"eye\" onclick=\"Z.eye('ftp_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\""
-    "M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><circle cx=\"12\""
-    " cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></div></div><div class=\"row\"><label data-t=\"cfg.ftp"
-    ".dir\"></label><input id=\"ftp_remote_dir\" placeholder=\"/DCIM\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"ftp-st\" id=\"ftp-st\""
-    "></div><button class=\"btn wide\" data-t=\"cfg.ftp.pushNow\" onclick=\"Z.pushPending()\"></button></div><div class=\"cfg-foot\"><button class=\"btn pr"
-    "i\" data-t=\"cfg.save\" onclick=\"Z.saveCfg(false)\"></button><button class=\"btn ok\" data-t=\"cfg.saveApply\" onclick=\"Z.saveCfg(true)\"></button><"
-    "/div></section><div class=\"dock\" id=\"dock\"><span id=\"sel-cnt\"></span><div class=\"dock-act\"><button class=\"btn sm\" data-t=\"sel.cancel\" oncl"
-    "ick=\"Z.clearSel()\"></button><button class=\"btn sm ok\" data-t=\"sel.push\" onclick=\"Z.pushSel()\"></button><button class=\"btn sm pri\" data-t=\"s"
-    "el.download\" onclick=\"Z.dlSel()\"></button></div></div><div class=\"modal\" id=\"mod\" onclick=\"if(event.target===this)Z.closeMod()\"><button class"
-    "=\"nav prev\" id=\"mod-prev\" onclick=\"Z.modStep(-1)\">&#10094;</button><button class=\"nav next\" id=\"mod-next\" onclick=\"Z.modStep(1)\">&#10095;<"
-    "/button><div class=\"mod-stage\" id=\"mod-stage\"><img id=\"mod-img\" alt=\"\"><video id=\"mod-vid\" controls playsinline preload=\"metadata\" style=\""
-    "display:none\"></video></div><div class=\"mbar\"><div class=\"mod-name\" id=\"mod-name\"></div><div class=\"mod-act\"><a class=\"btn sm\" id=\"mod-dl\""
-    " download data-t=\"lb.download\"></a><button class=\"btn sm\" data-t=\"lb.close\" onclick=\"Z.closeMod()\"></button></div></div></div><div class=\"toa"
-    "st\" id=\"toast\"></div><div class=\"busy\" id=\"busy\"><div class=\"spin\"></div><div id=\"busy-txt\"></div></div><script>"
+    "{font-size:12px;color:#cfd4de;text-align:center}.mod-name em{font-style:normal;color:#8e95a3}.choice-box{width:100%;max-width:340px;background:var(--c"
+    "ard);border:1px solid var(--bd);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--sh)}.choice-ttl{font-size"
+    ":16px;font-weight:700;text-align:center}.choice-sub{font-size:12.5px;color:var(--sub);text-align:center;line-height:1.5}.toast{position:fixed;left:50%"
+    ";transform:translateX(-50%);bottom:calc(96px + var(--safe-b));z-index:70;display:none;max-width:86vw;text-align:center;background:#232734;color:#fff;b"
+    "order:1px solid var(--bd2);padding:10px 18px;border-radius:22px;font-size:13px;box-shadow:var(--sh)}.toast.on{display:block}.busy{position:fixed;inset"
+    ":0;z-index:65;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,.72);color:#fff;font-size:13"
+    "px;text-align:center;padding:24px}.busy.on{display:flex}.spin{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-t"
+    "op-color:var(--ac);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}@media (hover:hover) and (pointer:fine){.item:hover{bor"
+    "der-color:var(--bd2)}.btn:hover:not([disabled]),.chip:hover,.icn:hover,.dgrp-sel:hover{border-color:var(--ac)}.nav:hover{background:rgba(255,255,255,."
+    "22)}.fsrow:hover{border-color:var(--bd2)}.tab:hover{color:var(--fg)}}@media (min-width:760px){body{padding-bottom:calc(96px + var(--safe-b))}.bar,.sub"
+    "bar{flex-wrap:wrap;overflow-x:visible;-webkit-mask-image:none;mask-image:none}.chips{flex-wrap:wrap}.grid{gap:12px}.grid.l{grid-template-columns:repea"
+    "t(auto-fill,minmax(250px,1fr))}.grid.m{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}.grid.s{grid-template-columns:repeat(auto-fill,minmax"
+    "(116px,1fr))}.nav{width:52px;height:78px;font-size:24px}.nav.prev{left:20px}.nav.next{right:20px}}@media (min-width:1180px){.hd-main,.tabs,.statline,#"
+    "v-gal{max-width:1180px;margin-left:auto;margin-right:auto}body{font-size:15px}.brand{font-size:19px}.tab{font-size:15px}.grid.l{grid-template-columns:"
+    "repeat(auto-fill,minmax(280px,1fr))}#v-cfg{max-width:1180px}#v-cfg.on{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}#v-cfg ."
+    "cfg-foot{grid-column:1 / -1}.mbar{max-width:760px}}@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</styl"
+    "e></head><body><header class=\"hd\"><div class=\"hd-main\"><div class=\"brand\">ZV-E10 <span>Share</span></div><div class=\"hd-act\"><button class=\"i"
+    "cn\" id=\"btn-theme\" data-tt=\"theme.toggle\" onclick=\"Z.cycleTheme()\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" aria-hidden=\"true\"><"
+    "circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M12 3a9 9 0 0 1 0 18z\" fill=\"currentColor\"/>"
+    "</svg></button></div></div><div class=\"tabs\"><button class=\"tab on\" id=\"t-gal\" data-t=\"tab.gallery\" onclick=\"Z.swTab(0)\"></button><button cl"
+    "ass=\"tab\" id=\"t-cfg\" data-t=\"tab.settings\" onclick=\"Z.swTab(1)\"></button></div><div class=\"statline\" id=\"statline\"></div></header><main id"
+    "=\"v-gal\"><div class=\"barwrap\"><div class=\"bar\"><div class=\"chips\" id=\"kind-chips\"><button class=\"chip on\" id=\"c-all\" onclick=\"Z.setF('a"
+    "ll',this)\"><b data-t=\"filter.all\"></b><i class=\"cnt\" id=\"n-all\"></i></button><button class=\"chip\" id=\"c-jpg\" onclick=\"Z.setF('jpg',this)\""
+    "><b>JPG</b><i class=\"cnt\" id=\"n-jpg\"></i></button><button class=\"chip\" id=\"c-arw\" onclick=\"Z.setF('arw',this)\"><b>ARW</b><i class=\"cnt\" id"
+    "=\"n-arw\"></i></button><button class=\"chip\" id=\"c-mp4\" onclick=\"Z.setF('mp4',this)\"><b>MP4</b><i class=\"cnt\" id=\"n-mp4\"></i></button><butto"
+    "n class=\"chip\" id=\"c-sd\" onclick=\"Z.openSdMode(this)\"><b data-t=\"filter.sd\"></b></button></div></div><div class=\"bar-fix\"><button class=\"bt"
+    "n sm ico\" id=\"btn-refresh\" data-tt=\"bar.refresh\" onclick=\"Z.refreshCur()\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"t"
+    "rue\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M20 11a8 8 0 1 0-.7 4.2\"/><path d=\"M20 4.5V11h-6\""
+    "/></svg><span class=\"lbl\" data-t=\"bar.refresh\"></span></button><button class=\"btn sm ico\" id=\"btn-all\" data-tt=\"bar.selectAll\" onclick=\"Z.t"
+    "oggleAll()\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" strok"
+    "e-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"4\"/><path d=\"M7.8 12.2l2.8 2.8 5.6-5.6\"/></"
+    "svg><span class=\"lbl\" data-t=\"bar.selectAll\"></span></button></div></div><div id=\"v-grid-wrap\"><div class=\"barwrap sub\"><div class=\"subbar\">"
+    "<select class=\"sel-in\" id=\"date-sel\" onchange=\"Z.setDate(this.value)\"></select><button class=\"chip on sm\" id=\"btn-grp\" data-t=\"group.byDate"
+    "\" onclick=\"Z.toggleGrp()\"></button></div><div class=\"bar-fix\"><div class=\"dens\" id=\"dens\"><button class=\"dn\" data-d=\"l\" onclick=\"Z.setDe"
+    "ns('l')\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"true\"><rect x=\"3.0\" y=\"3.0\" width=\"18.0\" height=\"18.0\" rx=\"1.2"
+    "\" fill=\"currentColor\"/></svg></button><button class=\"dn on\" data-d=\"m\" onclick=\"Z.setDens('m')\"><svg viewBox=\"0 0 24 24\" width=\"15\" heigh"
+    "t=\"15\" aria-hidden=\"true\"><rect x=\"1.6\" y=\"1.6\" width=\"8.8\" height=\"8.8\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"13.6\" y=\"1.6\" widt"
+    "h=\"8.8\" height=\"8.8\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"1.6\" y=\"13.6\" width=\"8.8\" height=\"8.8\" rx=\"1.2\" fill=\"currentColor\"/><"
+    "rect x=\"13.6\" y=\"13.6\" width=\"8.8\" height=\"8.8\" rx=\"1.2\" fill=\"currentColor\"/></svg></button><button class=\"dn\" data-d=\"s\" onclick=\"Z"
+    ".setDens('s')\"><svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" aria-hidden=\"true\"><rect x=\"1.0\" y=\"1.0\" width=\"6.0\" height=\"6.0\" rx=\""
+    "1.2\" fill=\"currentColor\"/><rect x=\"9.0\" y=\"1.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"17.0\" y=\"1.0\" width"
+    "=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"1.0\" y=\"9.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><re"
+    "ct x=\"9.0\" y=\"9.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"17.0\" y=\"9.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2"
+    "\" fill=\"currentColor\"/><rect x=\"1.0\" y=\"17.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"9.0\" y=\"17.0\" width=\""
+    "6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/><rect x=\"17.0\" y=\"17.0\" width=\"6.0\" height=\"6.0\" rx=\"1.2\" fill=\"currentColor\"/></sv"
+    "g></button></div></div></div><div id=\"gal-body\"></div><div class=\"more-wrap\"><button class=\"btn\" id=\"btn-more\" onclick=\"Z.loadMore()\" style="
+    "\"display:none\"></button></div><div class=\"endline\" id=\"endline\" style=\"display:none\" data-t=\"grid.end\"></div></div><div id=\"v-fs\" style=\""
+    "display:none\"><div class=\"fsbar\"><button class=\"btn sm\" id=\"fs-up\" data-t=\"fs.up\" onclick=\"Z.fsUp()\"></button><div class=\"chips\" id=\"fs-"
+    "drives\"></div><div class=\"fspath\" id=\"fs-path\">A:/</div></div><div class=\"fslist\" id=\"fs-list\"></div></div></main><section id=\"v-cfg\" class"
+    "=\"panel\"><div class=\"card\"><h3 data-t=\"cfg.wifi.title\"></h3><div class=\"row\"><label data-t=\"cfg.wifi.mode\"></label><select id=\"wifi_mode\">"
+    "<option value=\"0\" data-t=\"cfg.wifi.ap\"></option><option value=\"1\" data-t=\"cfg.wifi.sta\"></option></select></div><div class=\"row\"><label data"
+    "-t=\"cfg.ap.ssid\"></label><input id=\"ap_ssid\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"row\"><label data-t=\"cfg.ap.pass\"></"
+    "label><div class=\"pw\"><input id=\"ap_pass\" type=\"password\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('ap_"
+    "pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12"
+    " 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"curren"
+    "tColor\" stroke-width=\"1.8\"/></svg></button></div></div><div class=\"row\"><label data-t=\"cfg.ap.channel\"></label><select id=\"ap_channel\"><optio"
+    "n value=\"149\">Ch.149 &middot; 5GHz</option><option value=\"153\">Ch.153 &middot; 5GHz</option><option value=\"157\">Ch.157 &middot; 5GHz</option><op"
+    "tion value=\"161\">Ch.161 &middot; 5GHz</option><option value=\"165\">Ch.165 &middot; 5GHz</option><option value=\"36\">Ch.36 &middot; 5GHz</option><o"
+    "ption value=\"40\">Ch.40 &middot; 5GHz</option><option value=\"44\">Ch.44 &middot; 5GHz</option><option value=\"48\">Ch.48 &middot; 5GHz</option><opti"
+    "on value=\"6\">Ch.6 &middot; 2.4GHz</option><option value=\"1\">Ch.1 &middot; 2.4GHz</option><option value=\"11\">Ch.11 &middot; 2.4GHz</option></sele"
+    "ct></div><div class=\"row\"><label data-t=\"cfg.sta.ssid\"></label><input id=\"sta_ssid\" data-tp=\"cfg.sta.ssid.ph\" autocapitalize=\"off\" autocompl"
+    "ete=\"off\"></div><div class=\"row\"><label data-t=\"cfg.sta.pass\"></label><div class=\"pw\"><input id=\"sta_pass\" type=\"password\" data-tp=\"cfg.s"
+    "ta.pass.ph\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('sta_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"1"
+    "6\" height=\"16\" aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"curr"
+    "entColor\" stroke-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></di"
+    "v></div><div class=\"row\"><label data-t=\"cfg.pin.label\"></label><input id=\"http_pin\" inputmode=\"numeric\" maxlength=\"6\" pattern=\"[0-9]*\" dat"
+    "a-tp=\"cfg.pin.ph\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"hint\" data-t=\"cfg.pin.hint\"></div></div><div class=\"card\"><h3 "
+    "data-t=\"cfg.ftp.title\"></h3><div class=\"sw\"><span data-t=\"cfg.ftp.enable\"></span><input type=\"checkbox\" id=\"ftp_enabled\"></div><div class=\""
+    "sw\"><span data-t=\"cfg.ftp.auto\"></span><input type=\"checkbox\" id=\"ftp_auto_push\"></div><div class=\"sw\"><span data-t=\"cfg.ftp.raw\"></span><i"
+    "nput type=\"checkbox\" id=\"ftp_include_raw\"></div><div class=\"row\"><label data-t=\"cfg.ftp.url\"></label><div class=\"inline\"><input id=\"ftp_url"
+    "\" placeholder=\"ftp://192.168.x.x:2121\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"btn sm\" type=\"button\" data-t=\"cfg.ftp.fillIp"
+    "\" onclick=\"Z.fillMyIp()\"></button></div></div><div class=\"row\"><label data-t=\"cfg.ftp.user\"></label><input id=\"ftp_user\" autocapitalize=\"off"
+    "\" autocomplete=\"off\"></div><div class=\"row\"><label data-t=\"cfg.ftp.pass\"></label><div class=\"pw\"><input id=\"ftp_pass\" type=\"password\" aut"
+    "ocapitalize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('ftp_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\""
+    " aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke"
+    "-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></div></div><div clas"
+    "s=\"row\"><label data-t=\"cfg.ftp.dir\"></label><input id=\"ftp_remote_dir\" placeholder=\"/DCIM\" autocapitalize=\"off\" autocomplete=\"off\"></div><"
+    "div class=\"ftp-st\" id=\"ftp-st\"></div><button class=\"btn wide\" data-t=\"cfg.ftp.pushNow\" onclick=\"Z.pushPending()\"></button></div><div class=\""
+    "cfg-foot\"><button class=\"btn pri\" data-t=\"cfg.save\" onclick=\"Z.saveCfg(false)\"></button><button class=\"btn ok\" data-t=\"cfg.saveApply\" oncli"
+    "ck=\"Z.saveCfg(true)\"></button></div></section><div class=\"dock\" id=\"dock\"><span id=\"sel-cnt\"></span><div class=\"dock-act\"><button class=\"bt"
+    "n sm\" data-t=\"sel.cancel\" onclick=\"Z.clearSel()\"></button><button class=\"btn sm ok\" data-t=\"sel.push\" onclick=\"Z.pushSel()\"></button><butto"
+    "n class=\"btn sm pri\" data-t=\"sel.download\" onclick=\"Z.dlSel()\"></button></div></div><div class=\"modal\" id=\"mod\" onclick=\"if(event.target==="
+    "this)Z.closeMod()\"><button class=\"nav prev\" id=\"mod-prev\" onclick=\"Z.modStep(-1)\">&#10094;</button><button class=\"nav next\" id=\"mod-next\" o"
+    "nclick=\"Z.modStep(1)\">&#10095;</button><div class=\"mod-stage\" id=\"mod-stage\"><img id=\"mod-img\" alt=\"\"><video id=\"mod-vid\" controls playsin"
+    "line preload=\"metadata\" style=\"display:none\"></video></div><div class=\"mbar\"><div class=\"mod-name\" id=\"mod-name\"></div><div class=\"mod-act\""
+    "><a class=\"btn sm\" id=\"mod-dl\" download data-t=\"lb.download\"></a><button class=\"btn sm\" data-t=\"lb.close\" onclick=\"Z.closeMod()\"></button>"
+    "</div></div></div><div class=\"modal choice\" id=\"dl-choice\" onclick=\"if(event.target===this)Z.closeDlChoice()\"><div class=\"choice-box\"><div cla"
+    "ss=\"choice-ttl\" data-t=\"dl.title\"></div><div class=\"choice-sub\" id=\"dl-sub\"></div><button class=\"btn wide pri\" id=\"dl-zip\" data-t=\"dl.zip"
+    "\" onclick=\"Z.chooseDl('zip')\"></button><button class=\"btn wide\" id=\"dl-each\" data-t=\"dl.each\" onclick=\"Z.chooseDl('each')\"></button><button"
+    " class=\"btn wide\" id=\"dl-cancel\" data-t=\"dl.cancel\" onclick=\"Z.closeDlChoice()\"></button></div></div><div class=\"toast\" id=\"toast\"></div><"
+    "div class=\"busy\" id=\"busy\"><div class=\"spin\"></div><div id=\"busy-txt\"></div></div><script>"
     "window.ZVP_I18N=" ZVP_WEB_ACTIVE_DICT ";"
     "</script><script>(function (global) {\n'use strict';\nvar LS = {\ntheme: 'zvp.theme', dens: 'zvp.dens', grp: 'zvp.grp'\n};\nvar PAGE = 48;\nvar S = {\n"
     "flt: 'all', dateFlt: '', grpDate: 1, dens: 'm',\noff: 0, items: [], fltTotal: 0, gen: Date.now(),\ngalSel: {}, sdSel: {}, sdMode: 0,\nfsPath: 'A:/', f"
-    "sParent: '', fsFiles: [],\nlastGrpDate: null, lastGrid: null, loading: 0, loadedOnce: 0,\nmodIdx: -1, modList: [],\npassSet: {}, ftpTmr: null, statTmr"
-    ": null, io: null\n};\nfunction res(r) {\nif (r.status === 401) { global.location.reload(); throw 0; }\nreturn r.json();\n}\nfunction dicts() { return "
-    "global.ZVP_I18N || {}; }\nfunction T(k, vars) {\nvar s = dicts()[k];\nif (s === undefined) s = k;\nif (vars) {\nfor (var v in vars) {\nif (Object.prot"
-    "otype.hasOwnProperty.call(vars, v)) {\ns = s.split('{' + v + '}').join(String(vars[v]));\n}\n}\n}\nreturn s;\n}\nfunction applyLang() {\ndocument.titl"
-    "e = T('app.title');\neach(document.querySelectorAll('[data-t]'), function (el) { el.textContent = T(el.getAttribute('data-t')); });\neach(document.que"
-    "rySelectorAll('[data-tp]'), function (el) { el.setAttribute('placeholder', T(el.getAttribute('data-tp'))); });\neach(document.querySelectorAll('[data-"
-    "tt]'), function (el) {\nel.setAttribute('title', T(el.getAttribute('data-tt')));\nel.setAttribute('aria-label', T(el.getAttribute('data-tt')));\n});\n"
-    "var more = $('btn-more');\nif (more) {\nmore.textContent = (S.off > 0 && S.off < S.fltTotal)\n\? T('grid.loadMore') + ' (' + S.off + '/' + S.fltTotal "
-    "+ ')'\n: T('grid.loadMore');\n}\napplyPassPh();\nsyncDateSel(S.dateLabels || [], 1);\nrenderSel();\nrerenderGal();\nif (S.sdMode) renderFs();\nif ($('"
-    "v-cfg').className.indexOf('on') >= 0) pollFtp();\nupdateStatline();\n}\nfunction $(id) { return document.getElementById(id); }\nfunction setLabel(id, "
-    "text) {\nvar el = $(id); if (!el) return;\nvar lbl = el.querySelector('.lbl');\nif (lbl) lbl.textContent = text; else el.textContent = text;\nif (el.h"
-    "asAttribute('data-tt')) { el.setAttribute('title', text); el.setAttribute('aria-label', text); }\n}\nfunction each(nl, fn) { Array.prototype.forEach.c"
-    "all(nl, fn); }\nfunction store(k, v) { try { global.localStorage.setItem(k, v); } catch (e) { /* private mode */ } }\nfunction load(k) { try { return "
-    "global.localStorage.getItem(k); } catch (e) { return null; } }\nfunction enc(p) { return encodeURIComponent(p); }\nfunction fmtSz(b) {\nb = +b || 0;\n"
-    "if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';\nif (b >= 1024) return Math.round(b / 1024) + ' KB';\nreturn b + ' B';\n}\nvar toastTmr = n"
-    "ull;\nfunction toast(m) {\nvar t = $('toast'); t.textContent = m; t.className = 'toast on';\nif (toastTmr) clearTimeout(toastTmr);\ntoastTmr = setTime"
-    "out(function () { t.className = 'toast'; }, 2600);\n}\nfunction busy(on, txt) {\n$('busy').className = 'busy' + (on \? ' on' : '');\n$('busy-txt').tex"
-    "tContent = txt || '';\n}\nfunction origUrl(p) { return '/api/file\?path=' + enc(p); }\nfunction dlUrl(p) { return '/api/file\?dl=1&path=' + enc(p); }\n"
-    "function thumbUrl(p, sz, prev) {\nreturn '/api/thumb\?' + (prev \? 'preview=1&' : '') + 'path=' + enc(p) + '&v=' + (sz || 0) + '_' + S.gen;\n}\nfuncti"
-    "on applyTheme(t) {\ndocument.documentElement.setAttribute('data-theme', t);\nvar b = $('btn-theme');\nif (b) b.setAttribute('data-mode', t);\n}\nfunct"
-    "ion cycleTheme() {\nvar cur = document.documentElement.getAttribute('data-theme') || 'auto';\nvar nxt = cur === 'auto' \? 'dark' : (cur === 'dark' \? "
-    "'light' : 'auto');\napplyTheme(nxt); store(LS.theme, nxt); toast(T('toast.theme.' + nxt));\n}\nfunction swTab(n) {\n$('v-gal').style.display = n \? 'n"
-    "one' : 'block';\n$('v-cfg').className = 'panel' + (n \? ' on' : '');\n$('t-gal').className = 'tab' + (n \? '' : ' on');\n$('t-cfg').className = 'tab' "
-    "+ (n \? ' on' : '');\nif (n) { loadCfg(); pollFtp(); }\n}\nfunction updateStatline() {\nfetch('/api/status', { cache: 'no-store' }).then(res).then(fun"
-    "ction (s) {\nvar el = $('statline'); if (!el) return;\nvar bits = [];\nif (s.ssid) bits.push(s.ssid);\nif (s.ip) bits.push(s.ip);\nbits.push(T('stat.m"
-    "edia', { n: s.media_total, j: s.media_jpg, a: s.media_arw, v: s.media_mp4 }));\nel.innerHTML = '';\nvar b = document.createElement('b');\nb.textConten"
-    "t = s.http_running \? T('stat.online') : T('stat.offline');\nel.appendChild(b);\nel.appendChild(document.createTextNode(' \\u00B7 ' + bits.join(' \\u0"
-    "0B7 ')));\n}).catch(function () { /* status line is cosmetic */ });\n}\nfunction resetGal() {\nS.off = 0; S.items = []; S.loadedOnce = 0; S.lastGrpDat"
-    "e = null; S.lastGrid = null;\n$('gal-body').innerHTML = ''; $('endline').style.display = 'none';\n}\nfunction setF(f, el) {\nS.sdMode = 0; S.flt = f; "
-    "S.dateFlt = '';\nvar ds = $('date-sel'); if (ds) ds.value = '';\nS.gen = Date.now();\neach(document.querySelectorAll('#kind-chips .chip'), function (c"
-    ") { c.className = 'chip'; });\nif (el) el.className = 'chip on';\n$('v-grid-wrap').style.display = 'block';\n$('v-fs').style.display = 'none';\nresetG"
-    "al(); renderSel(); loadMore();\n}\nfunction setDate(v) { S.dateFlt = v || ''; resetGal(); loadMore(); }\nfunction toggleGrp() {\nS.grpDate = S.grpDate"
-    " \? 0 : 1;\nstore(LS.grp, String(S.grpDate));\nvar b = $('btn-grp');\nb.className = 'chip sm' + (S.grpDate \? ' on' : '');\nb.textContent = T(S.grpDat"
-    "e \? 'group.byDate' : 'group.flat');\nrerenderGal();\n}\nfunction setDens(d) {\nS.dens = d; store(LS.dens, d);\neach(document.querySelectorAll('#dens "
-    ".dn'), function (b) {\nb.className = 'dn' + (b.getAttribute('data-d') === d \? ' on' : '');\n});\neach(document.querySelectorAll('.grid'), function (g"
-    ") { g.className = 'grid ' + d; });\n}\nfunction visibleItems() { return S.items; }\nfunction mkCard(it) {\nvar div = document.createElement('div');\nd"
-    "iv.className = 'item' + (S.galSel[it.path] \? ' sel' : '');\ndiv.setAttribute('data-path', it.path);\ndiv.setAttribute('data-kind', it.kind);\nvar bd "
-    "= document.createElement('span');\nbd.className = 'badge'; bd.textContent = it.kind; div.appendChild(bd);\nvar ck = document.createElement('div');\nck"
-    ".className = 'chk'; ck.textContent = '\\u2713';\nck.onclick = function (e) { e.stopPropagation(); togglePick(S.galSel, it.path); };\ndiv.appendChild(c"
-    "k);\nvar tw = document.createElement('div');\ntw.className = 'twrap';\ntw.onclick = function () { openMod(it); };\nvar ph = document.createElement('di"
-    "v'); ph.className = 'ph'; tw.appendChild(ph);\nvar im = document.createElement('img');\nim.className = 'thumb'; im.loading = 'lazy'; im.alt = it.name;"
-    "\nim.onload = function () { im.className = 'thumb rdy'; if (ph.parentNode) ph.parentNode.removeChild(ph); };\nim.onerror = function () { if (ph.parent"
-    "Node) ph.parentNode.removeChild(ph); };\nim.src = thumbUrl(it.path, it.size, 0);\ntw.appendChild(im);\nif (it.kind === 'mp4') { var pl = document.crea"
-    "teElement('div'); pl.className = 'play'; pl.textContent = '\\u25B6'; tw.appendChild(pl); }\ndiv.appendChild(tw);\nvar mt = document.createElement('div"
-    "'); mt.className = 'meta';\nvar nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = it.name; mt.appendChild(nm);\nvar sz = docu"
-    "ment.createElement('span'); sz.textContent = fmtSz(it.size); mt.appendChild(sz);\ndiv.appendChild(mt);\nreturn div;\n}\nfunction newGrid() {\nvar g = "
-    "document.createElement('div');\ng.className = 'grid ' + S.dens;\nreturn g;\n}\nfunction appendCards(list) {\nvar body = $('gal-body');\nif (!S.grpDate"
-    ") {\nif (!S.lastGrid) { S.lastGrid = newGrid(); body.appendChild(S.lastGrid); }\nlist.forEach(function (it) { S.lastGrid.appendChild(mkCard(it)); });\n"
-    "return;\n}\nlist.forEach(function (it) {\nvar dk = it.date || T('date.unknown');\nif (dk !== S.lastGrpDate || !S.lastGrid) {\nS.lastGrpDate = dk;\nvar"
-    " hd = document.createElement('div'); hd.className = 'dgrp-hd';\nvar sp = document.createElement('span');\nvar strong = document.createElement('div'); "
-    "strong.textContent = dk; sp.appendChild(strong);\nvar cnt = document.createElement('small'); cnt.setAttribute('data-daycount', dk); sp.appendChild(cnt"
-    ");\nhd.appendChild(sp);\nvar bt = document.createElement('button');\nbt.className = 'dgrp-sel'; bt.textContent = T('group.selectDay');\nbt.onclick = f"
-    "unction () { selByDate(dk); };\nhd.appendChild(bt);\nbody.appendChild(hd);\nS.lastGrid = newGrid(); body.appendChild(S.lastGrid);\n}\nS.lastGrid.appen"
-    "dChild(mkCard(it));\n});\nupdateDayCounts();\n}\nfunction updateDayCounts() {\nvar vis = visibleItems();\neach(document.querySelectorAll('[data-daycou"
-    "nt]'), function (el) {\nvar dk = el.getAttribute('data-daycount');\nvar n = vis.filter(function (it) { return (it.date || T('date.unknown')) === dk; }"
-    ").length;\nel.textContent = T('group.dayCount', { n: n });\n});\n}\nfunction rerenderGal() {\nS.lastGrpDate = null; S.lastGrid = null;\nvar body = $('"
-    "gal-body'); if (!body) return;\nbody.innerHTML = '';\nvar vis = visibleItems();\nif (!vis.length) {\nif (S.loadedOnce && !S.loading) emptyMsg('grid.em"
-    "pty');\nreturn;\n}\nappendCards(vis);\n}\nfunction emptyMsg(key) {\nvar d = document.createElement('div'); d.className = 'empty'; d.textContent = T(ke"
-    "y);\n$('gal-body').appendChild(d);\n}\nfunction selByDate(dk) {\nvar sub = visibleItems().filter(function (it) { return (it.date || T('date.unknown'))"
-    " === dk; });\nif (!sub.length) return;\nvar allOn = sub.every(function (it) { return !!S.galSel[it.path]; });\nsub.forEach(function (it) { if (allOn) "
-    "delete S.galSel[it.path]; else S.galSel[it.path] = 1; });\nrenderSel();\n}\nfunction syncDateSel(dates, keep) {\nvar sel = $('date-sel'); if (!sel) re"
-    "turn;\nS.dateLabels = dates || [];\nvar prev = S.dateFlt;\nsel.innerHTML = '';\nvar o0 = document.createElement('option'); o0.value = ''; o0.textConte"
-    "nt = T('date.all'); sel.appendChild(o0);\n(dates || []).forEach(function (ds) {\nvar o = document.createElement('option'); o.value = ds; o.textContent"
-    " = ds; sel.appendChild(o);\n});\nsel.value = keep \? prev : '';\n}\nfunction setCount(id, n) { var e = $(id); if (e) e.textContent = (n === undefined "
-    "\? '' : n); }\nfunction loadMore() {\nif (S.loading) return;\nS.loading = 1;\nvar firstPage = (S.off === 0);\nvar url = '/api/media\?type=' + S.flt + "
-    "'&offset=' + S.off + '&limit=' + PAGE +\n(S.dateFlt \? '&date=' + enc(S.dateFlt) : '') + '&_=' + S.gen;\nfetch(url, { cache: 'no-store' }).then(res).t"
-    "hen(function (d) {\nsetCount('n-all', d.total); setCount('n-jpg', d.jpg); setCount('n-arw', d.arw); setCount('n-mp4', d.mp4);\nif (S.off === 0) syncDa"
-    "teSel(d.dates, 1);\nS.fltTotal = (d.filtered !== undefined) \? d.filtered : d.total;\nvar list = d.items || [];\nlist.forEach(function (it) { S.items."
-    "push(it); });\nS.off += list.length;\nS.loading = 0;\nS.loadedOnce = 1;\nif (firstPage) {\nrerenderGal();\n} else if (list.length) {\nappendCards(list"
-    ");\n} else {\nupdateDayCounts();\n}\nrenderSel();\nvar bm = $('btn-more');\nif (S.off < S.fltTotal && list.length > 0) {\nbm.style.display = 'inline-f"
-    "lex';\nbm.textContent = T('grid.loadMore') + ' (' + S.off + '/' + S.fltTotal + ')';\n$('endline').style.display = 'none';\n} else {\nbm.style.display "
-    "= 'none';\n$('endline').style.display = S.items.length \? 'block' : 'none';\n}\n}).catch(function () { S.loading = 0; toast(T('toast.loadFail')); });\n"
-    "}\nfunction refreshCur() {\nif (S.sdMode) { loadFs(S.fsPath); toast(T('toast.dirRefreshed')); return; }\nrescan();\n}\nfunction rescan() {\ntoast(T('t"
-    "oast.scanning'));\nfetch('/api/scan', { method: 'POST', cache: 'no-store' }).then(function () {\nS.gen = Date.now(); resetGal(); loadMore(); updateSta"
-    "tline(); toast(T('toast.galRefreshed'));\n}).catch(function () { toast(T('toast.netErr')); });\n}\nfunction curSel() { return S.sdMode \? S.sdSel : S."
-    "galSel; }\nfunction togglePick(bag, p) { if (bag[p]) delete bag[p]; else bag[p] = 1; renderSel(); }\nfunction renderSel() {\nvar s = curSel(), c = Obj"
-    "ect.keys(s).length;\neach(document.querySelectorAll('.item'), function (d) {\nd.className = 'item' + (S.galSel[d.getAttribute('data-path')] \? ' sel' "
-    ": '');\n});\neach(document.querySelectorAll('.fsrow'), function (d) {\nd.className = 'fsrow' + (S.sdSel[d.getAttribute('data-path')] \? ' sel' : '');\n"
-    "});\n$('sel-cnt').textContent = T('dock.selected', { n: c });\n$('dock').className = 'dock' + (c \? ' show' : '');\nvar src = S.sdMode \? S.fsFiles : "
-    "visibleItems();\nvar allOn = src.length > 0 && src.every(function (it) { return !!s[it.path]; });\nsetLabel('btn-all', T(allOn \? 'bar.deselectAll' : "
-    "'bar.selectAll'));\n}\nfunction clearSel() { if (S.sdMode) S.sdSel = {}; else S.galSel = {}; renderSel(); }\nfunction toggleAll() {\nvar src = S.sdMod"
-    "e \? S.fsFiles : visibleItems();\nvar s = curSel();\nvar allOn = src.length > 0 && src.every(function (it) { return !!s[it.path]; });\nif (S.sdMode) S"
-    ".sdSel = {}; else S.galSel = {};\ns = curSel();\nif (!allOn) src.forEach(function (it) { s[it.path] = 1; });\nrenderSel();\n}\nfunction selectedItems("
-    ") {\nvar ks = Object.keys(curSel());\nvar pool = S.sdMode \? S.fsFiles : S.items;\nreturn ks.map(function (p) {\nfor (var i = 0; i < pool.length; i++)"
-    " if (pool[i].path === p) return pool[i];\nreturn { path: p, name: p.split('/').pop(), kind: guessKind(p), size: 0 };\n});\n}\nfunction guessKind(p) {\n"
-    "var m = /\\.([A-Za-z0-9]+)$/.exec(p || '');\nvar e = m \? m[1].toLowerCase() : '';\nif (e === 'jpg' || e === 'jpeg') return 'jpg';\nif (e === 'arw') r"
-    "eturn 'arw';\nif (e === 'mp4') return 'mp4';\nreturn 'file';\n}\nfunction openSdMode(el) {\nS.sdMode = 1;\neach(document.querySelectorAll('#kind-chips"
-    " .chip'), function (c) { c.className = 'chip'; });\nif (el) el.className = 'chip on';\n$('v-grid-wrap').style.display = 'none';\n$('v-fs').style.displ"
-    "ay = 'block';\nrenderSel(); loadFs(S.fsPath);\n}\nfunction fsUp() { if (S.fsParent) loadFs(S.fsParent); }\nfunction loadFs(p) {\nfetch('/api/fs\?path="
-    "' + enc(p || '') + '&_=' + Date.now(), { cache: 'no-store' })\n.then(res)\n.then(function (d) {\nif (!d.ok) { toast(d.err || T('toast.dirFail')); retu"
-    "rn; }\nS.fsPath = d.path || 'A:/'; S.fsParent = d.parent || '';\nS.fsFiles = []; S.fsData = d;\nrenderFs();\n}).catch(function () { toast(T('toast.net"
-    "Err')); });\n}\nfunction renderFs() {\nvar d = S.fsData; if (!d) return;\n$('fs-path').textContent = S.fsPath;\n$('fs-up').disabled = !S.fsParent;\nva"
-    "r dr = $('fs-drives'); dr.innerHTML = '';\n(d.drives || []).forEach(function (dv) {\nvar b = document.createElement('button');\nb.className = 'chip sm"
-    "' + (S.fsPath.indexOf(dv) === 0 \? ' on' : '');\nb.textContent = dv;\nb.onclick = function () { loadFs(dv); };\ndr.appendChild(b);\n});\nvar ls = $('f"
-    "s-list'); ls.innerHTML = ''; S.fsFiles = [];\nif (!(d.items || []).length) {\nvar em = document.createElement('div'); em.className = 'empty'; em.textC"
-    "ontent = T('fs.empty');\nls.appendChild(em); renderSel(); return;\n}\n(d.items || []).forEach(function (it) {\nvar row = document.createElement('div')"
-    ";\nrow.className = 'fsrow' + (S.sdSel[it.path] \? ' sel' : '');\nrow.setAttribute('data-path', it.path);\nif (!it.is_dir && (it.kind === 'jpg' || it.k"
-    "ind === 'arw' || it.kind === 'mp4')) {\nvar tw = document.createElement('div'); tw.className = 'fsth-wrap';\nvar im = document.createElement('img'); i"
-    "m.className = 'fsth'; im.loading = 'lazy'; im.alt = it.name;\nim.src = thumbUrl(it.path, it.size, 0); tw.appendChild(im);\nif (it.kind === 'mp4') { va"
-    "r pl = document.createElement('div'); pl.className = 'fsth-play'; pl.textContent = '\\u25B6'; tw.appendChild(pl); }\nrow.appendChild(tw);\n} else {\nv"
-    "ar ic = document.createElement('div');\nic.className = 'fsic' + (it.is_dir \? ' dir' : '');\nic.textContent = it.is_dir \? 'DIR' : (it.kind === 'file'"
-    " \? 'FILE' : it.kind);\nrow.appendChild(ic);\n}\nvar info = document.createElement('div'); info.className = 'fsinfo';\nvar nm = document.createElement"
-    "('div'); nm.className = 'fsnm'; nm.textContent = it.name; info.appendChild(nm);\nvar sz = document.createElement('div'); sz.className = 'fssz';\nsz.te"
-    "xtContent = it.is_dir \? T('fs.folder') : (String(it.kind).toUpperCase() + ' \\u00B7 ' + fmtSz(it.size));\ninfo.appendChild(sz); row.appendChild(info)"
-    ";\nif (it.is_dir) {\nrow.onclick = function () { loadFs(it.path); };\nvar ar = document.createElement('span'); ar.style.color = 'var(--sub)'; ar.textC"
-    "ontent = '\\u203A';\nrow.appendChild(ar);\n} else {\nS.fsFiles.push(it);\nrow.onclick = function () {\nif (it.kind === 'jpg' || it.kind === 'arw' || i"
-    "t.kind === 'mp4') openMod(it);\nelse togglePick(S.sdSel, it.path);\n};\nvar dl = document.createElement('a');\ndl.className = 'btn sm'; dl.textContent"
-    " = T('fs.download');\ndl.href = dlUrl(it.path); dl.download = it.name;\ndl.onclick = function (e) { e.stopPropagation(); };\nrow.appendChild(dl);\nvar"
-    " cb = document.createElement('div');\ncb.className = 'chk'; cb.style.position = 'static'; cb.textContent = '\\u2713';\ncb.onclick = function (e) { e.s"
-    "topPropagation(); togglePick(S.sdSel, it.path); };\nrow.appendChild(cb);\n}\nls.appendChild(row);\n});\nrenderSel();\n}\nfunction openMod(it) {\nS.mod"
-    "List = S.sdMode \? S.fsFiles : visibleItems();\nS.modIdx = -1;\nfor (var i = 0; i < S.modList.length; i++) if (S.modList[i].path === it.path) { S.modI"
-    "dx = i; break; }\nif (S.modIdx < 0) { S.modList = [it]; S.modIdx = 0; }\nshowMod();\n$('mod').className = 'modal on';\n}\nfunction showMod() {\nvar it"
-    " = S.modList[S.modIdx]; if (!it) return;\nvar bits = [it.name];\nif (it.size) bits.push(fmtSz(it.size));\nif (it.date) bits.push(it.date + (it.time \?"
-    " ' ' + it.time : ''));\n$('mod-name').textContent = bits.join('  \\u00B7  ');\nvar dl = $('mod-dl');\ndl.href = dlUrl(it.path); dl.download = it.name;"
-    "\ndl.textContent = T(it.kind === 'mp4' \? 'lb.downloadVideo' : 'lb.download');\n$('mod-prev').disabled = S.modIdx <= 0;\n$('mod-next').disabled = S.mo"
-    "dIdx >= S.modList.length - 1;\nvar im = $('mod-img'), vd = $('mod-vid');\nif (it.kind === 'mp4') {\nim.style.display = 'none'; im.removeAttribute('src"
-    "');\nvd.style.display = 'block';\nvd.poster = thumbUrl(it.path, it.size, 1);\nvd.src = origUrl(it.path);\n} else {\nvd.pause(); vd.removeAttribute('sr"
-    "c'); vd.load(); vd.style.display = 'none';\nim.style.display = 'block';\nim.onerror = function () { im.onerror = null; if (it.kind === 'jpg') im.src ="
-    " origUrl(it.path); };\nim.src = thumbUrl(it.path, it.size, 1);\n}\n}\nfunction modStep(d) {\nvar n = S.modIdx + d;\nif (n < 0 || n >= S.modList.length"
-    ") return;\nS.modIdx = n; showMod();\n}\nfunction closeMod() {\n$('mod').className = 'modal';\n$('mod-img').removeAttribute('src');\nvar vd = $('mod-vi"
-    "d'); vd.pause(); vd.removeAttribute('src'); vd.load(); vd.style.display = 'none';\n}\nvar CRC_TABLE = null;\nfunction crcTable() {\nif (CRC_TABLE) ret"
-    "urn CRC_TABLE;\nvar t = new Uint32Array(256);\nfor (var n = 0; n < 256; n++) {\nvar c = n;\nfor (var k = 0; k < 8; k++) c = (c & 1) \? (0xEDB88320 ^ ("
-    "c >>> 1)) : (c >>> 1);\nt[n] = c >>> 0;\n}\nCRC_TABLE = t;\nreturn t;\n}\nfunction crc32(u8) {\nvar t = crcTable(), c = 0xFFFFFFFF;\nfor (var i = 0; i"
-    " < u8.length; i++) c = t[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);\nreturn (c ^ 0xFFFFFFFF) >>> 0;\n}\nfunction utf8Bytes(s) {\nvar out = [];\nfor (var i = 0; "
-    "i < s.length; i++) {\nvar c = s.charCodeAt(i);\nif (c < 0x80) out.push(c);\nelse if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));\nelse if"
-    " (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {\nvar cp = 0x10000 + (((c & 0x3FF) << 10) | (s.charCodeAt(++i) & 0x3FF));\nout.push(0xF0 | (cp >> 1"
-    "8), 0x80 | ((cp >> 12) & 0x3F),\n0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F));\n} else {\nout.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 "
-    "| (c & 0x3F));\n}\n}\nreturn new Uint8Array(out);\n}\nfunction setU16(a, off, v) { a[off] = v & 0xFF; a[off + 1] = (v >>> 8) & 0xFF; }\nfunction setU3"
-    "2(a, off, v) {\na[off] = v & 0xFF; a[off + 1] = (v >>> 8) & 0xFF;\na[off + 2] = (v >>> 16) & 0xFF; a[off + 3] = (v >>> 24) & 0xFF;\n}\nfunction dosTim"
-    "e(d) {\nvar year = Math.max(1980, d.getFullYear());\nreturn {\ntime: ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >>> 1)) & 0xFFFF,"
-    "\ndate: (((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF\n};\n}\nfunction pad2(n) { return n < 10 \? '0' + n : String(n); }\n"
-    "function zipFilename() {\nvar d = new Date();\nreturn 'ZVE10_Share_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +\n'_' + pad2(d.ge"
-    "tHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + '.zip';\n}\nfunction uniqueName(name, used) {\nvar dot = name.lastIndexOf('.');\nvar stem = "
-    "dot > 0 \? name.slice(0, dot) : name;\nvar ext = dot > 0 \? name.slice(dot) : '';\nvar out = name, k = 1;\nwhile (used[out.toLowerCase()]) {\nk++;\nou"
-    "t = stem + ' (' + k + ')' + ext;\n}\nused[out.toLowerCase()] = 1;\nreturn out;\n}\nfunction buildZip(items, rawList) {\nvar parts = [], central = [], "
-    "offset = 0, used = {};\nvar dt = dosTime(new Date());\nfor (var i = 0; i < items.length; i++) {\nvar name = uniqueName(items[i].name || ('file' + (i +"
-    " 1)), used);\nvar nb = utf8Bytes(name);\nvar data = new Uint8Array(rawList[i]);\nvar crc = crc32(data);\nvar lh = new Uint8Array(30 + nb.length);\nset"
-    "U32(lh, 0, 0x04034B50);\nsetU16(lh, 4, 20);\nsetU16(lh, 6, 0x0800);\nsetU16(lh, 8, 0);\nsetU16(lh, 10, dt.time);\nsetU16(lh, 12, dt.date);\nsetU32(lh,"
-    " 14, crc);\nsetU32(lh, 18, data.length);\nsetU32(lh, 22, data.length);\nsetU16(lh, 26, nb.length);\nsetU16(lh, 28, 0);\nlh.set(nb, 30);\nparts.push(lh"
-    ", data);\nvar ch = new Uint8Array(46 + nb.length);\nsetU32(ch, 0, 0x02014B50);\nsetU16(ch, 4, 20);\nsetU16(ch, 6, 20);\nsetU16(ch, 8, 0x0800);\nsetU16"
-    "(ch, 10, 0);\nsetU16(ch, 12, dt.time);\nsetU16(ch, 14, dt.date);\nsetU32(ch, 16, crc);\nsetU32(ch, 20, data.length);\nsetU32(ch, 24, data.length);\nse"
-    "tU16(ch, 28, nb.length);\nsetU16(ch, 30, 0);\nsetU16(ch, 32, 0);\nsetU16(ch, 34, 0);\nsetU16(ch, 36, 0);\nsetU32(ch, 38, 0);\nsetU32(ch, 42, offset);\n"
-    "ch.set(nb, 46);\ncentral.push(ch);\noffset += lh.length + data.length;\n}\nvar cdSize = 0;\nfor (var j = 0; j < central.length; j++) {\nparts.push(cen"
-    "tral[j]);\ncdSize += central[j].length;\n}\nvar eocd = new Uint8Array(22);\nsetU32(eocd, 0, 0x06054B50);\nsetU16(eocd, 4, 0);\nsetU16(eocd, 6, 0);\nse"
-    "tU16(eocd, 8, items.length);\nsetU16(eocd, 10, items.length);\nsetU32(eocd, 12, cdSize);\nsetU32(eocd, 16, offset);\nsetU16(eocd, 20, 0);\nparts.push("
-    "eocd);\nreturn new Blob(parts, { type: 'application/zip' });\n}\nfunction saveBlob(blob, filename) {\nvar url = URL.createObjectURL(blob);\nvar a = do"
-    "cument.createElement('a');\na.href = url; a.download = filename;\ndocument.body.appendChild(a); a.click(); document.body.removeChild(a);\nsetTimeout(f"
-    "unction () { URL.revokeObjectURL(url); }, 5000);\n}\nfunction downloadOne(it) {\nvar a = document.createElement('a');\na.href = dlUrl(it.path); a.down"
-    "load = it.name;\ndocument.body.appendChild(a); a.click(); document.body.removeChild(a);\n}\nfunction downloadZip(list) {\nvar raw = [], idx = 0;\n(fun"
-    "ction next() {\nif (idx >= list.length) {\nvar blob;\ntry {\nblob = buildZip(list, raw);\n} catch (e) {\nbusy(false); toast(T('toast.zipFail')); retur"
-    "n;\n}\nbusy(false);\nsaveBlob(blob, zipFilename());\nreturn;\n}\nvar it = list[idx];\nbusy(true, T('zip.progress', { i: idx + 1, n: list.length }));\n"
-    "fetch(origUrl(it.path), { cache: 'no-store' }).then(function (r) {\nif (r.status === 401) { global.location.reload(); throw 0; }\nif (!r.ok) throw new"
-    " Error('http ' + r.status);\nreturn r.arrayBuffer();\n}).then(function (buf) {\nraw.push(buf);\nidx++;\nnext();\n}).catch(function () {\nbusy(false); "
-    "toast(T('toast.zipFail'));\n});\n})();\n}\nfunction dlSel() {\nvar list = selectedItems();\nif (!list.length) return;\nif (list.length === 1) download"
-    "One(list[0]);\nelse downloadZip(list);\n}\nfunction pushSel() {\nvar ks = Object.keys(curSel());\nif (!ks.length) return;\nfetch('/api/ftp_push', {\nm"
-    "ethod: 'POST', headers: { 'Content-Type': 'application/json' },\nbody: JSON.stringify({ paths: ks })\n}).then(res).then(function (res) {\nif (!res.ok)"
-    " { toast(res.err || T('toast.ftpNeedUrl')); return; }\ntoast(T('toast.ftpQueued', { n: res.queued }));\nclearSel();\n}).catch(function () { toast(T('t"
-    "oast.netErr')); });\n}\nfunction pushPending() {\nfetch('/api/ftp_push', { method: 'POST', body: '{}' })\n.then(res).then(function (res) {\nif (!res.o"
-    "k) { toast(res.err || T('toast.ftpNeedUrl')); return; }\ntoast(T('toast.ftpQueued', { n: res.queued })); pollFtp();\n}).catch(function () { toast(T('t"
-    "oast.netErr')); });\n}\nfunction pollFtp() {\nfetch('/api/ftp_status', { cache: 'no-store' }).then(res).then(function (s) {\nvar el = $('ftp-st');\nif"
-    " (el) {\nel.textContent = T('cfg.ftp.stat', {\ns: s.status || '-', ok: s.sent_ok, q: s.queued,\np: s.uploading \? (' ' + s.pct + '%') : '', k: (s.kbps"
-    " > 0) \? (' \\u00B7 ' + s.kbps + ' KB/s') : ''\n});\n}\nif (!S.ftpTmr) {\nS.ftpTmr = setInterval(function () {\nif ($('v-cfg').className.indexOf('on')"
-    " >= 0) pollFtp();\n}, 1800);\n}\n}).catch(function () { /* settings tab may be closed */ });\n}\nfunction fillMyIp() {\nfetch('/api/myip').then(res).t"
-    "hen(function (d) {\nif (!d.ok || !d.ip) { toast(T('toast.ipFail')); return; }\nvar el = $('ftp_url');\nvar cur = (el.value || '').trim();\nif (cur) {\n"
-    "var m = cur.match(/^([a-zA-Z]+:\\/\\/)\?([^:\\/]+)(:\\d+)\?(\\/.*)\?$/);\nvar proto = (m && m[1]) \? m[1] : 'ftp://';\nvar port = (m && m[3]) \? m[3] "
-    ": ':2121';\nvar pth = (m && m[4]) \? m[4] : '';\nel.value = proto + d.ip + port + pth;\n} else {\nel.value = 'ftp://' + d.ip + ':2121';\n}\ntoast(T('t"
-    "oast.ipFilled', { ip: d.ip }));\n}).catch(function () { toast(T('toast.netErr')); });\n}\nvar TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_channel', 'sta_s"
-    "sid', 'http_pin',\n'ftp_url', 'ftp_user', 'ftp_remote_dir'];\nvar PASS_KEYS = ['ap_pass', 'sta_pass', 'ftp_pass'];\nvar CHK_KEYS = ['ftp_enabled', 'ft"
-    "p_auto_push', 'ftp_include_raw'];\nfunction loadCfg() {\nfetch('/api/config', { cache: 'no-store' }).then(res).then(function (c) {\nTXT_KEYS.forEach(f"
-    "unction (k) { var el = $(k); if (el && c[k] !== undefined) el.value = c[k]; });\nCHK_KEYS.forEach(function (k) { var el = $(k); if (el) el.checked = !"
-    "!c[k]; });\nPASS_KEYS.forEach(function (k) { S.passSet[k] = !!c[k + '_set']; $(k).value = ''; });\napplyPassPh();\n}).catch(function () { toast(T('toa"
-    "st.netErr')); });\n}\nfunction applyPassPh() {\nPASS_KEYS.forEach(function (k) {\nvar el = $(k); if (!el) return;\nvar own = el.getAttribute('data-tp'"
-    ");\nel.setAttribute('placeholder',\nS.passSet[k] \? T('cfg.pass.keep') : (own \? T(own) : ''));\n});\n}\nfunction saveCfg(apply) {\nvar o = {};\n['ap_"
-    "ssid', 'sta_ssid', 'ftp_url', 'ftp_user', 'ftp_remote_dir']\n.forEach(function (k) { o[k] = $(k).value; });\nPASS_KEYS.forEach(function (k) { var v = "
-    "$(k).value; if (v) o[k] = v; });\no.wifi_mode = +$('wifi_mode').value;\no.ap_channel = +$('ap_channel').value;\nCHK_KEYS.forEach(function (k) { o[k] ="
-    " $(k).checked \? 1 : 0; });\nvar pin = ($('http_pin').value || '').trim();\nif (pin && !/^[0-9]{6}$/.test(pin)) { toast(T('toast.pinInvalid')); return"
-    "; }\no.http_pin = pin;\nif (o.ap_pass && o.ap_pass.length < 8) { toast(T('toast.apPassShort')); return; }\nfetch('/api/config', {\nmethod: 'POST', hea"
-    "ders: { 'Content-Type': 'application/json' }, body: JSON.stringify(o)\n}).then(res).then(function (res) {\nif (!res.ok) { toast(T('toast.cfgFail')); r"
-    "eturn; }\nif (!apply) { toast(T('toast.cfgSaved')); return; }\ntoast(T('toast.cfgApply'));\nfetch('/api/apply_wifi', { method: 'POST' });\n}).catch(fu"
-    "nction () { toast(T('toast.netErr')); });\n}\nfunction eye(id, btn) {\nvar el = $(id); if (!el) return;\nel.type = (el.type === 'password') \? 'text' "
-    ": 'password';\nbtn.style.color = (el.type === 'text') \? 'var(--ac)' : 'var(--sub)';\n}\nfunction bindGestures() {\nvar stage = $('mod-stage'), x0 = 0"
-    ", y0 = 0, t0 = 0, armed = 0;\nfunction dragStart(x, y) { x0 = x; y0 = y; t0 = Date.now(); armed = 1; }\nfunction dragEnd(x, y) {\nif (!armed) return;\n"
-    "armed = 0;\nvar dx = x - x0, dy = y - y0;\nif (Date.now() - t0 > 700) return;\nif (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.6) modStep(dx "
-    "< 0 \? 1 : -1);\nelse if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.6) closeMod();\n}\nif (stage) {\nif (global.PointerEvent) {\nstage.addEventListen"
-    "er('pointerdown', function (e) {\nif (e.pointerType === 'mouse' && e.button !== 0) return;\ndragStart(e.clientX, e.clientY);\nif (e.pointerType === 'm"
-    "ouse') e.preventDefault();\n});\nstage.addEventListener('pointerup', function (e) { dragEnd(e.clientX, e.clientY); });\nstage.addEventListener('pointe"
-    "rcancel', function () { armed = 0; });\nstage.addEventListener('pointerleave', function () { armed = 0; });\n} else {\nstage.addEventListener('touchst"
-    "art', function (e) {\nif (!e.touches || e.touches.length !== 1) return;\ndragStart(e.touches[0].clientX, e.touches[0].clientY);\n}, { passive: true })"
-    ";\nstage.addEventListener('touchend', function (e) {\nif (!e.changedTouches || !e.changedTouches.length) return;\ndragEnd(e.changedTouches[0].clientX,"
-    " e.changedTouches[0].clientY);\n}, { passive: true });\n}\n}\ndocument.addEventListener('keydown', function (e) {\nif ($('mod').className.indexOf('on'"
-    ") < 0) return;\nif (e.key === 'ArrowRight') modStep(1);\nelse if (e.key === 'ArrowLeft') modStep(-1);\nelse if (e.key === 'Escape') closeMod();\n});\n"
-    "}\nfunction bindDragScroll() {\nif (!global.PointerEvent) return;\neach(document.querySelectorAll('.bar,.subbar,.chips'), function (row) {\nvar px = 0"
-    ", sl = 0, on = 0, moved = 0;\nrow.addEventListener('pointerdown', function (e) {\nmoved = 0;\nif (e.pointerType === 'touch' || e.button !== 0) return;"
-    "\nif (row.scrollWidth <= row.clientWidth + 1) return;\npx = e.clientX; sl = row.scrollLeft; on = 1;\n});\nrow.addEventListener('pointermove', function"
-    " (e) {\nif (!on) return;\nvar d = e.clientX - px;\nif (!moved && Math.abs(d) < 4) return;\nmoved = 1;\nrow.scrollLeft = sl - d;\ne.preventDefault();\n"
-    "e.stopPropagation();\n});\nfunction stop() { on = 0; }\nrow.addEventListener('pointerup', stop);\nrow.addEventListener('pointercancel', stop);\nrow.ad"
-    "dEventListener('pointerleave', stop);\nrow.addEventListener('click', function (e) {\nif (moved) { e.preventDefault(); e.stopPropagation(); }\n}, true)"
-    ";\n});\n}\nfunction bindInfinite() {\nif (!global.IntersectionObserver) return;\nvar sentinel = $('endline');\nS.io = new IntersectionObserver(functio"
-    "n (ents) {\nfor (var i = 0; i < ents.length; i++) {\nif (ents[i].isIntersecting && $('btn-more').style.display !== 'none') loadMore();\n}\n}, { rootMa"
-    "rgin: '600px' });\nS.io.observe($('btn-more'));\nif (sentinel) S.io.observe(sentinel);\n}\nfunction init() {\napplyTheme(load(LS.theme) || 'auto');\nv"
-    "ar d = load(LS.dens); if (d === 's' || d === 'm' || d === 'l') S.dens = d;\nvar g = load(LS.grp); if (g === '0') S.grpDate = 0;\napplyLang();\nsetDens"
-    "(S.dens);\n$('btn-grp').className = 'chip sm' + (S.grpDate \? ' on' : '');\n$('btn-grp').textContent = T(S.grpDate \? 'group.byDate' : 'group.flat');\n"
-    "bindGestures();\nbindDragScroll();\nbindInfinite();\nloadMore();\nupdateStatline();\nS.statTmr = setInterval(updateStatline, 15000);\n}\nglobal.Z = {\n"
-    "swTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp,\nsetDens: setDens, loadMore: loadMore, refreshCur: refreshCur, toggleAll: toggleAll,"
-    " clearSel: clearSel,\nopenSdMode: openSdMode, fsUp: fsUp, openMod: openMod, closeMod: closeMod, modStep: modStep,\ndlSel: dlSel, pushSel: pushSel, pus"
-    "hPending: pushPending,\nfillMyIp: fillMyIp, saveCfg: saveCfg, loadCfg: loadCfg, eye: eye,\ncycleTheme: cycleTheme, T: T, _s: S, _init: init\n};\nif (d"
-    "ocument.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);\nelse init();\n})(window);</script></body></html>"
+    "sParent: '', fsFiles: [],\nlastGrpDate: null, lastGrid: null, loading: 0, loadedOnce: 0,\nmodIdx: -1, modList: [], dlList: [],\npassSet: {}, ftpTmr: n"
+    "ull, statTmr: null, io: null\n};\nfunction res(r) {\nif (r.status === 401) { global.location.reload(); throw 0; }\nreturn r.json();\n}\nfunction dicts"
+    "() { return global.ZVP_I18N || {}; }\nfunction T(k, vars) {\nvar s = dicts()[k];\nif (s === undefined) s = k;\nif (vars) {\nfor (var v in vars) {\nif "
+    "(Object.prototype.hasOwnProperty.call(vars, v)) {\ns = s.split('{' + v + '}').join(String(vars[v]));\n}\n}\n}\nreturn s;\n}\nfunction applyLang() {\nd"
+    "ocument.title = T('app.title');\neach(document.querySelectorAll('[data-t]'), function (el) { el.textContent = T(el.getAttribute('data-t')); });\neach("
+    "document.querySelectorAll('[data-tp]'), function (el) { el.setAttribute('placeholder', T(el.getAttribute('data-tp'))); });\neach(document.querySelecto"
+    "rAll('[data-tt]'), function (el) {\nel.setAttribute('title', T(el.getAttribute('data-tt')));\nel.setAttribute('aria-label', T(el.getAttribute('data-tt"
+    "')));\n});\nvar more = $('btn-more');\nif (more) {\nmore.textContent = (S.off > 0 && S.off < S.fltTotal)\n\? T('grid.loadMore') + ' (' + S.off + '/' +"
+    " S.fltTotal + ')'\n: T('grid.loadMore');\n}\napplyPassPh();\nsyncDateSel(S.dateLabels || [], 1);\nrenderSel();\nrerenderGal();\nif (S.sdMode) renderFs"
+    "();\nif ($('v-cfg').className.indexOf('on') >= 0) pollFtp();\nupdateStatline();\n}\nfunction $(id) { return document.getElementById(id); }\nfunction s"
+    "etLabel(id, text) {\nvar el = $(id); if (!el) return;\nvar lbl = el.querySelector('.lbl');\nif (lbl) lbl.textContent = text; else el.textContent = tex"
+    "t;\nif (el.hasAttribute('data-tt')) { el.setAttribute('title', text); el.setAttribute('aria-label', text); }\n}\nfunction each(nl, fn) { Array.prototy"
+    "pe.forEach.call(nl, fn); }\nfunction store(k, v) { try { global.localStorage.setItem(k, v); } catch (e) { /* private mode */ } }\nfunction load(k) { t"
+    "ry { return global.localStorage.getItem(k); } catch (e) { return null; } }\nfunction enc(p) { return encodeURIComponent(p); }\nfunction fmtSz(b) {\nb "
+    "= +b || 0;\nif (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';\nif (b >= 1024) return Math.round(b / 1024) + ' KB';\nreturn b + ' B';\n}\nvar "
+    "toastTmr = null;\nfunction toast(m) {\nvar t = $('toast'); t.textContent = m; t.className = 'toast on';\nif (toastTmr) clearTimeout(toastTmr);\ntoastT"
+    "mr = setTimeout(function () { t.className = 'toast'; }, 2600);\n}\nfunction busy(on, txt) {\n$('busy').className = 'busy' + (on \? ' on' : '');\n$('bu"
+    "sy-txt').textContent = txt || '';\n}\nfunction origUrl(p) { return '/api/file\?path=' + enc(p); }\nfunction dlUrl(p) { return '/api/file\?dl=1&path=' "
+    "+ enc(p); }\nfunction thumbUrl(p, sz, prev) {\nreturn '/api/thumb\?' + (prev \? 'preview=1&' : '') + 'path=' + enc(p) + '&v=' + (sz || 0) + '_' + S.ge"
+    "n;\n}\nfunction applyTheme(t) {\ndocument.documentElement.setAttribute('data-theme', t);\nvar b = $('btn-theme');\nif (b) b.setAttribute('data-mode', "
+    "t);\n}\nfunction cycleTheme() {\nvar cur = document.documentElement.getAttribute('data-theme') || 'auto';\nvar nxt = cur === 'auto' \? 'dark' : (cur ="
+    "== 'dark' \? 'light' : 'auto');\napplyTheme(nxt); store(LS.theme, nxt); toast(T('toast.theme.' + nxt));\n}\nfunction swTab(n) {\n$('v-gal').style.disp"
+    "lay = n \? 'none' : 'block';\n$('v-cfg').className = 'panel' + (n \? ' on' : '');\n$('t-gal').className = 'tab' + (n \? '' : ' on');\n$('t-cfg').class"
+    "Name = 'tab' + (n \? ' on' : '');\nif (n) { loadCfg(); pollFtp(); }\n}\nfunction updateStatline() {\nfetch('/api/status', { cache: 'no-store' }).then("
+    "res).then(function (s) {\nvar el = $('statline'); if (!el) return;\nvar bits = [];\nif (s.ssid) bits.push(s.ssid);\nif (s.ip) bits.push(s.ip);\nbits.p"
+    "ush(T('stat.media', { n: s.media_total, j: s.media_jpg, a: s.media_arw, v: s.media_mp4 }));\nel.innerHTML = '';\nvar b = document.createElement('b');\n"
+    "b.textContent = s.http_running \? T('stat.online') : T('stat.offline');\nel.appendChild(b);\nel.appendChild(document.createTextNode(' \\u00B7 ' + bits"
+    ".join(' \\u00B7 ')));\n}).catch(function () { /* status line is cosmetic */ });\n}\nfunction resetGal() {\nS.off = 0; S.items = []; S.loadedOnce = 0; "
+    "S.lastGrpDate = null; S.lastGrid = null;\n$('gal-body').innerHTML = ''; $('endline').style.display = 'none';\n}\nfunction setF(f, el) {\nS.sdMode = 0;"
+    " S.flt = f; S.dateFlt = '';\nvar ds = $('date-sel'); if (ds) ds.value = '';\nS.gen = Date.now();\neach(document.querySelectorAll('#kind-chips .chip'),"
+    " function (c) { c.className = 'chip'; });\nif (el) el.className = 'chip on';\n$('v-grid-wrap').style.display = 'block';\n$('v-fs').style.display = 'no"
+    "ne';\nresetGal(); renderSel(); loadMore();\n}\nfunction setDate(v) { S.dateFlt = v || ''; resetGal(); loadMore(); }\nfunction toggleGrp() {\nS.grpDate"
+    " = S.grpDate \? 0 : 1;\nstore(LS.grp, String(S.grpDate));\nvar b = $('btn-grp');\nb.className = 'chip sm' + (S.grpDate \? ' on' : '');\nb.textContent "
+    "= T(S.grpDate \? 'group.byDate' : 'group.flat');\nrerenderGal();\n}\nfunction setDens(d) {\nS.dens = d; store(LS.dens, d);\neach(document.querySelecto"
+    "rAll('#dens .dn'), function (b) {\nb.className = 'dn' + (b.getAttribute('data-d') === d \? ' on' : '');\n});\neach(document.querySelectorAll('.grid'),"
+    " function (g) { g.className = 'grid ' + d; });\n}\nfunction visibleItems() { return S.items; }\nfunction mkCard(it) {\nvar div = document.createElemen"
+    "t('div');\ndiv.className = 'item' + (S.galSel[it.path] \? ' sel' : '');\ndiv.setAttribute('data-path', it.path);\ndiv.setAttribute('data-kind', it.kin"
+    "d);\nvar bd = document.createElement('span');\nbd.className = 'badge'; bd.textContent = it.kind; div.appendChild(bd);\nvar ck = document.createElement"
+    "('div');\nck.className = 'chk'; ck.textContent = '\\u2713';\nck.onclick = function (e) { e.stopPropagation(); togglePick(S.galSel, it.path); };\ndiv.a"
+    "ppendChild(ck);\nvar tw = document.createElement('div');\ntw.className = 'twrap';\ntw.onclick = function () { openMod(it); };\nvar ph = document.creat"
+    "eElement('div'); ph.className = 'ph'; tw.appendChild(ph);\nvar im = document.createElement('img');\nim.className = 'thumb'; im.loading = 'lazy'; im.al"
+    "t = it.name;\nim.onload = function () { im.className = 'thumb rdy'; if (ph.parentNode) ph.parentNode.removeChild(ph); };\nim.onerror = function () { i"
+    "f (ph.parentNode) ph.parentNode.removeChild(ph); };\nim.src = thumbUrl(it.path, it.size, 0);\ntw.appendChild(im);\nif (it.kind === 'mp4') { var pl = d"
+    "ocument.createElement('div'); pl.className = 'play'; pl.textContent = '\\u25B6'; tw.appendChild(pl); }\ndiv.appendChild(tw);\nvar mt = document.create"
+    "Element('div'); mt.className = 'meta';\nvar nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = it.name; mt.appendChild(nm);\nv"
+    "ar sz = document.createElement('span'); sz.textContent = fmtSz(it.size); mt.appendChild(sz);\ndiv.appendChild(mt);\nreturn div;\n}\nfunction newGrid()"
+    " {\nvar g = document.createElement('div');\ng.className = 'grid ' + S.dens;\nreturn g;\n}\nfunction appendCards(list) {\nvar body = $('gal-body');\nif"
+    " (!S.grpDate) {\nif (!S.lastGrid) { S.lastGrid = newGrid(); body.appendChild(S.lastGrid); }\nlist.forEach(function (it) { S.lastGrid.appendChild(mkCar"
+    "d(it)); });\nreturn;\n}\nlist.forEach(function (it) {\nvar dk = it.date || T('date.unknown');\nif (dk !== S.lastGrpDate || !S.lastGrid) {\nS.lastGrpDa"
+    "te = dk;\nvar hd = document.createElement('div'); hd.className = 'dgrp-hd';\nvar sp = document.createElement('span');\nvar strong = document.createEle"
+    "ment('div'); strong.textContent = dk; sp.appendChild(strong);\nvar cnt = document.createElement('small'); cnt.setAttribute('data-daycount', dk); sp.ap"
+    "pendChild(cnt);\nhd.appendChild(sp);\nvar bt = document.createElement('button');\nbt.className = 'dgrp-sel'; bt.textContent = T('group.selectDay');\nb"
+    "t.onclick = function () { selByDate(dk); };\nhd.appendChild(bt);\nbody.appendChild(hd);\nS.lastGrid = newGrid(); body.appendChild(S.lastGrid);\n}\nS.l"
+    "astGrid.appendChild(mkCard(it));\n});\nupdateDayCounts();\n}\nfunction updateDayCounts() {\nvar vis = visibleItems();\neach(document.querySelectorAll("
+    "'[data-daycount]'), function (el) {\nvar dk = el.getAttribute('data-daycount');\nvar n = vis.filter(function (it) { return (it.date || T('date.unknown"
+    "')) === dk; }).length;\nel.textContent = T('group.dayCount', { n: n });\n});\n}\nfunction rerenderGal() {\nS.lastGrpDate = null; S.lastGrid = null;\nv"
+    "ar body = $('gal-body'); if (!body) return;\nbody.innerHTML = '';\nvar vis = visibleItems();\nif (!vis.length) {\nif (S.loadedOnce && !S.loading) empt"
+    "yMsg('grid.empty');\nreturn;\n}\nappendCards(vis);\n}\nfunction emptyMsg(key) {\nvar d = document.createElement('div'); d.className = 'empty'; d.textC"
+    "ontent = T(key);\n$('gal-body').appendChild(d);\n}\nfunction selByDate(dk) {\nvar sub = visibleItems().filter(function (it) { return (it.date || T('da"
+    "te.unknown')) === dk; });\nif (!sub.length) return;\nvar allOn = sub.every(function (it) { return !!S.galSel[it.path]; });\nsub.forEach(function (it) "
+    "{ if (allOn) delete S.galSel[it.path]; else S.galSel[it.path] = 1; });\nrenderSel();\n}\nfunction syncDateSel(dates, keep) {\nvar sel = $('date-sel');"
+    " if (!sel) return;\nS.dateLabels = dates || [];\nvar prev = S.dateFlt;\nsel.innerHTML = '';\nvar o0 = document.createElement('option'); o0.value = '';"
+    " o0.textContent = T('date.all'); sel.appendChild(o0);\n(dates || []).forEach(function (ds) {\nvar o = document.createElement('option'); o.value = ds; "
+    "o.textContent = ds; sel.appendChild(o);\n});\nsel.value = keep \? prev : '';\n}\nfunction setCount(id, n) { var e = $(id); if (e) e.textContent = (n ="
+    "== undefined \? '' : n); }\nfunction loadMore() {\nif (S.loading) return;\nS.loading = 1;\nvar firstPage = (S.off === 0);\nvar url = '/api/media\?type"
+    "=' + S.flt + '&offset=' + S.off + '&limit=' + PAGE +\n(S.dateFlt \? '&date=' + enc(S.dateFlt) : '') + '&_=' + S.gen;\nfetch(url, { cache: 'no-store' }"
+    ").then(res).then(function (d) {\nsetCount('n-all', d.total); setCount('n-jpg', d.jpg); setCount('n-arw', d.arw); setCount('n-mp4', d.mp4);\nif (S.off "
+    "=== 0) syncDateSel(d.dates, 1);\nS.fltTotal = (d.filtered !== undefined) \? d.filtered : d.total;\nvar list = d.items || [];\nlist.forEach(function (i"
+    "t) { S.items.push(it); });\nS.off += list.length;\nS.loading = 0;\nS.loadedOnce = 1;\nif (firstPage) {\nrerenderGal();\n} else if (list.length) {\napp"
+    "endCards(list);\n} else {\nupdateDayCounts();\n}\nrenderSel();\nvar bm = $('btn-more');\nif (S.off < S.fltTotal && list.length > 0) {\nbm.style.displa"
+    "y = 'inline-flex';\nbm.textContent = T('grid.loadMore') + ' (' + S.off + '/' + S.fltTotal + ')';\n$('endline').style.display = 'none';\n} else {\nbm.s"
+    "tyle.display = 'none';\n$('endline').style.display = S.items.length \? 'block' : 'none';\n}\n}).catch(function () { S.loading = 0; toast(T('toast.load"
+    "Fail')); });\n}\nfunction refreshCur() {\nif (S.sdMode) { loadFs(S.fsPath); toast(T('toast.dirRefreshed')); return; }\nrescan();\n}\nfunction rescan()"
+    " {\ntoast(T('toast.scanning'));\nfetch('/api/scan', { method: 'POST', cache: 'no-store' }).then(function () {\nS.gen = Date.now(); resetGal(); loadMor"
+    "e(); updateStatline(); toast(T('toast.galRefreshed'));\n}).catch(function () { toast(T('toast.netErr')); });\n}\nfunction curSel() { return S.sdMode \?"
+    " S.sdSel : S.galSel; }\nfunction togglePick(bag, p) { if (bag[p]) delete bag[p]; else bag[p] = 1; renderSel(); }\nfunction renderSel() {\nvar s = curS"
+    "el(), c = Object.keys(s).length;\neach(document.querySelectorAll('.item'), function (d) {\nd.className = 'item' + (S.galSel[d.getAttribute('data-path'"
+    ")] \? ' sel' : '');\n});\neach(document.querySelectorAll('.fsrow'), function (d) {\nd.className = 'fsrow' + (S.sdSel[d.getAttribute('data-path')] \? '"
+    " sel' : '');\n});\n$('sel-cnt').textContent = T('dock.selected', { n: c });\n$('dock').className = 'dock' + (c \? ' show' : '');\nvar src = S.sdMode \?"
+    " S.fsFiles : visibleItems();\nvar allOn = src.length > 0 && src.every(function (it) { return !!s[it.path]; });\nsetLabel('btn-all', T(allOn \? 'bar.de"
+    "selectAll' : 'bar.selectAll'));\n}\nfunction clearSel() { if (S.sdMode) S.sdSel = {}; else S.galSel = {}; renderSel(); }\nfunction toggleAll() {\nvar "
+    "src = S.sdMode \? S.fsFiles : visibleItems();\nvar s = curSel();\nvar allOn = src.length > 0 && src.every(function (it) { return !!s[it.path]; });\nif"
+    " (S.sdMode) S.sdSel = {}; else S.galSel = {};\ns = curSel();\nif (!allOn) src.forEach(function (it) { s[it.path] = 1; });\nrenderSel();\n}\nfunction s"
+    "electedItems() {\nvar ks = Object.keys(curSel());\nvar pool = S.sdMode \? S.fsFiles : S.items;\nreturn ks.map(function (p) {\nfor (var i = 0; i < pool"
+    ".length; i++) if (pool[i].path === p) return pool[i];\nreturn { path: p, name: p.split('/').pop(), kind: guessKind(p), size: 0 };\n});\n}\nfunction gu"
+    "essKind(p) {\nvar m = /\\.([A-Za-z0-9]+)$/.exec(p || '');\nvar e = m \? m[1].toLowerCase() : '';\nif (e === 'jpg' || e === 'jpeg') return 'jpg';\nif ("
+    "e === 'arw') return 'arw';\nif (e === 'mp4') return 'mp4';\nreturn 'file';\n}\nfunction openSdMode(el) {\nS.sdMode = 1;\neach(document.querySelectorAl"
+    "l('#kind-chips .chip'), function (c) { c.className = 'chip'; });\nif (el) el.className = 'chip on';\n$('v-grid-wrap').style.display = 'none';\n$('v-fs"
+    "').style.display = 'block';\nrenderSel(); loadFs(S.fsPath);\n}\nfunction fsUp() { if (S.fsParent) loadFs(S.fsParent); }\nfunction loadFs(p) {\nfetch('"
+    "/api/fs\?path=' + enc(p || '') + '&_=' + Date.now(), { cache: 'no-store' })\n.then(res)\n.then(function (d) {\nif (!d.ok) { toast(d.err || T('toast.di"
+    "rFail')); return; }\nS.fsPath = d.path || 'A:/'; S.fsParent = d.parent || '';\nS.fsFiles = []; S.fsData = d;\nrenderFs();\n}).catch(function () { toas"
+    "t(T('toast.netErr')); });\n}\nfunction renderFs() {\nvar d = S.fsData; if (!d) return;\n$('fs-path').textContent = S.fsPath;\n$('fs-up').disabled = !S"
+    ".fsParent;\nvar dr = $('fs-drives'); dr.innerHTML = '';\n(d.drives || []).forEach(function (dv) {\nvar b = document.createElement('button');\nb.classN"
+    "ame = 'chip sm' + (S.fsPath.indexOf(dv) === 0 \? ' on' : '');\nb.textContent = dv;\nb.onclick = function () { loadFs(dv); };\ndr.appendChild(b);\n});\n"
+    "var ls = $('fs-list'); ls.innerHTML = ''; S.fsFiles = [];\nif (!(d.items || []).length) {\nvar em = document.createElement('div'); em.className = 'emp"
+    "ty'; em.textContent = T('fs.empty');\nls.appendChild(em); renderSel(); return;\n}\n(d.items || []).forEach(function (it) {\nvar row = document.createE"
+    "lement('div');\nrow.className = 'fsrow' + (S.sdSel[it.path] \? ' sel' : '');\nrow.setAttribute('data-path', it.path);\nif (!it.is_dir && (it.kind === "
+    "'jpg' || it.kind === 'arw' || it.kind === 'mp4')) {\nvar tw = document.createElement('div'); tw.className = 'fsth-wrap';\nvar im = document.createElem"
+    "ent('img'); im.className = 'fsth'; im.loading = 'lazy'; im.alt = it.name;\nim.src = thumbUrl(it.path, it.size, 0); tw.appendChild(im);\nif (it.kind =="
+    "= 'mp4') { var pl = document.createElement('div'); pl.className = 'fsth-play'; pl.textContent = '\\u25B6'; tw.appendChild(pl); }\nrow.appendChild(tw);"
+    "\n} else {\nvar ic = document.createElement('div');\nic.className = 'fsic' + (it.is_dir \? ' dir' : '');\nic.textContent = it.is_dir \? 'DIR' : (it.ki"
+    "nd === 'file' \? 'FILE' : it.kind);\nrow.appendChild(ic);\n}\nvar info = document.createElement('div'); info.className = 'fsinfo';\nvar nm = document."
+    "createElement('div'); nm.className = 'fsnm'; nm.textContent = it.name; info.appendChild(nm);\nvar sz = document.createElement('div'); sz.className = '"
+    "fssz';\nsz.textContent = it.is_dir \? T('fs.folder') : (String(it.kind).toUpperCase() + ' \\u00B7 ' + fmtSz(it.size));\ninfo.appendChild(sz); row.appe"
+    "ndChild(info);\nif (it.is_dir) {\nrow.onclick = function () { loadFs(it.path); };\nvar ar = document.createElement('span'); ar.style.color = 'var(--su"
+    "b)'; ar.textContent = '\\u203A';\nrow.appendChild(ar);\n} else {\nS.fsFiles.push(it);\nrow.onclick = function () {\nif (it.kind === 'jpg' || it.kind ="
+    "== 'arw' || it.kind === 'mp4') openMod(it);\nelse togglePick(S.sdSel, it.path);\n};\nvar dl = document.createElement('a');\ndl.className = 'btn sm'; d"
+    "l.textContent = T('fs.download');\ndl.href = dlUrl(it.path); dl.download = it.name;\ndl.onclick = function (e) { e.stopPropagation(); };\nrow.appendCh"
+    "ild(dl);\nvar cb = document.createElement('div');\ncb.className = 'chk'; cb.style.position = 'static'; cb.textContent = '\\u2713';\ncb.onclick = funct"
+    "ion (e) { e.stopPropagation(); togglePick(S.sdSel, it.path); };\nrow.appendChild(cb);\n}\nls.appendChild(row);\n});\nrenderSel();\n}\nfunction openMod"
+    "(it) {\nS.modList = S.sdMode \? S.fsFiles : visibleItems();\nS.modIdx = -1;\nfor (var i = 0; i < S.modList.length; i++) if (S.modList[i].path === it.p"
+    "ath) { S.modIdx = i; break; }\nif (S.modIdx < 0) { S.modList = [it]; S.modIdx = 0; }\nshowMod();\n$('mod').className = 'modal on';\n}\nfunction showMo"
+    "d() {\nvar it = S.modList[S.modIdx]; if (!it) return;\nvar bits = [it.name];\nif (it.size) bits.push(fmtSz(it.size));\nif (it.date) bits.push(it.date "
+    "+ (it.time \? ' ' + it.time : ''));\n$('mod-name').textContent = bits.join('  \\u00B7  ');\nvar dl = $('mod-dl');\ndl.href = dlUrl(it.path); dl.downlo"
+    "ad = it.name;\ndl.textContent = T(it.kind === 'mp4' \? 'lb.downloadVideo' : 'lb.download');\n$('mod-prev').disabled = S.modIdx <= 0;\n$('mod-next').di"
+    "sabled = S.modIdx >= S.modList.length - 1;\nvar im = $('mod-img'), vd = $('mod-vid');\nif (it.kind === 'mp4') {\nim.style.display = 'none'; im.removeA"
+    "ttribute('src');\nvd.style.display = 'block';\nvd.poster = thumbUrl(it.path, it.size, 1);\nvd.src = origUrl(it.path);\n} else {\nvd.pause(); vd.remove"
+    "Attribute('src'); vd.load(); vd.style.display = 'none';\nim.style.display = 'block';\nim.onerror = function () { im.onerror = null; if (it.kind === 'j"
+    "pg') im.src = origUrl(it.path); };\nim.src = thumbUrl(it.path, it.size, 1);\n}\n}\nfunction modStep(d) {\nvar n = S.modIdx + d;\nif (n < 0 || n >= S.m"
+    "odList.length) return;\nS.modIdx = n; showMod();\n}\nfunction closeMod() {\n$('mod').className = 'modal';\n$('mod-img').removeAttribute('src');\nvar v"
+    "d = $('mod-vid'); vd.pause(); vd.removeAttribute('src'); vd.load(); vd.style.display = 'none';\n}\nvar CRC_TABLE = null;\nfunction crcTable() {\nif (C"
+    "RC_TABLE) return CRC_TABLE;\nvar t = new Uint32Array(256);\nfor (var n = 0; n < 256; n++) {\nvar c = n;\nfor (var k = 0; k < 8; k++) c = (c & 1) \? (0"
+    "xEDB88320 ^ (c >>> 1)) : (c >>> 1);\nt[n] = c >>> 0;\n}\nCRC_TABLE = t;\nreturn t;\n}\nfunction crc32(u8) {\nvar t = crcTable(), c = 0xFFFFFFFF;\nfor "
+    "(var i = 0; i < u8.length; i++) c = t[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);\nreturn (c ^ 0xFFFFFFFF) >>> 0;\n}\nfunction utf8Bytes(s) {\nvar out = [];\nfor"
+    " (var i = 0; i < s.length; i++) {\nvar c = s.charCodeAt(i);\nif (c < 0x80) out.push(c);\nelse if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 0x3"
+    "F));\nelse if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {\nvar cp = 0x10000 + (((c & 0x3FF) << 10) | (s.charCodeAt(++i) & 0x3FF));\nout.push(0x"
+    "F0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3F),\n0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F));\n} else {\nout.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) &"
+    " 0x3F), 0x80 | (c & 0x3F));\n}\n}\nreturn new Uint8Array(out);\n}\nfunction setU16(a, off, v) { a[off] = v & 0xFF; a[off + 1] = (v >>> 8) & 0xFF; }\nf"
+    "unction setU32(a, off, v) {\na[off] = v & 0xFF; a[off + 1] = (v >>> 8) & 0xFF;\na[off + 2] = (v >>> 16) & 0xFF; a[off + 3] = (v >>> 24) & 0xFF;\n}\nfu"
+    "nction dosTime(d) {\nvar year = Math.max(1980, d.getFullYear());\nreturn {\ntime: ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >>> "
+    "1)) & 0xFFFF,\ndate: (((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF\n};\n}\nfunction pad2(n) { return n < 10 \? '0' + n : S"
+    "tring(n); }\nfunction zipFilename() {\nvar d = new Date();\nreturn 'ZVE10_Share_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +\n'_"
+    "' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + '.zip';\n}\nfunction uniqueName(name, used) {\nvar dot = name.lastIndexOf('.');"
+    "\nvar stem = dot > 0 \? name.slice(0, dot) : name;\nvar ext = dot > 0 \? name.slice(dot) : '';\nvar out = name, k = 1;\nwhile (used[out.toLowerCase()]"
+    ") {\nk++;\nout = stem + ' (' + k + ')' + ext;\n}\nused[out.toLowerCase()] = 1;\nreturn out;\n}\nfunction buildZip(items, rawList) {\nvar parts = [], c"
+    "entral = [], offset = 0, used = {};\nvar dt = dosTime(new Date());\nfor (var i = 0; i < items.length; i++) {\nvar name = uniqueName(items[i].name || ("
+    "'file' + (i + 1)), used);\nvar nb = utf8Bytes(name);\nvar data = new Uint8Array(rawList[i]);\nvar crc = crc32(data);\nvar lh = new Uint8Array(30 + nb."
+    "length);\nsetU32(lh, 0, 0x04034B50);\nsetU16(lh, 4, 20);\nsetU16(lh, 6, 0x0800);\nsetU16(lh, 8, 0);\nsetU16(lh, 10, dt.time);\nsetU16(lh, 12, dt.date)"
+    ";\nsetU32(lh, 14, crc);\nsetU32(lh, 18, data.length);\nsetU32(lh, 22, data.length);\nsetU16(lh, 26, nb.length);\nsetU16(lh, 28, 0);\nlh.set(nb, 30);\n"
+    "parts.push(lh, data);\nvar ch = new Uint8Array(46 + nb.length);\nsetU32(ch, 0, 0x02014B50);\nsetU16(ch, 4, 20);\nsetU16(ch, 6, 20);\nsetU16(ch, 8, 0x0"
+    "800);\nsetU16(ch, 10, 0);\nsetU16(ch, 12, dt.time);\nsetU16(ch, 14, dt.date);\nsetU32(ch, 16, crc);\nsetU32(ch, 20, data.length);\nsetU32(ch, 24, data"
+    ".length);\nsetU16(ch, 28, nb.length);\nsetU16(ch, 30, 0);\nsetU16(ch, 32, 0);\nsetU16(ch, 34, 0);\nsetU16(ch, 36, 0);\nsetU32(ch, 38, 0);\nsetU32(ch, "
+    "42, offset);\nch.set(nb, 46);\ncentral.push(ch);\noffset += lh.length + data.length;\n}\nvar cdSize = 0;\nfor (var j = 0; j < central.length; j++) {\n"
+    "parts.push(central[j]);\ncdSize += central[j].length;\n}\nvar eocd = new Uint8Array(22);\nsetU32(eocd, 0, 0x06054B50);\nsetU16(eocd, 4, 0);\nsetU16(eo"
+    "cd, 6, 0);\nsetU16(eocd, 8, items.length);\nsetU16(eocd, 10, items.length);\nsetU32(eocd, 12, cdSize);\nsetU32(eocd, 16, offset);\nsetU16(eocd, 20, 0)"
+    ";\nparts.push(eocd);\nreturn new Blob(parts, { type: 'application/zip' });\n}\nfunction saveBlob(blob, filename) {\nvar url = URL.createObjectURL(blob"
+    ");\nvar a = document.createElement('a');\na.href = url; a.download = filename;\ndocument.body.appendChild(a); a.click(); document.body.removeChild(a);"
+    "\nsetTimeout(function () { URL.revokeObjectURL(url); }, 5000);\n}\nfunction downloadOne(it) {\nvar a = document.createElement('a');\na.href = dlUrl(it"
+    ".path); a.download = it.name;\ndocument.body.appendChild(a); a.click(); document.body.removeChild(a);\n}\nfunction downloadZip(list) {\nvar raw = [], "
+    "idx = 0;\n(function next() {\nif (idx >= list.length) {\nvar blob;\ntry {\nblob = buildZip(list, raw);\n} catch (e) {\nbusy(false); toast(T('toast.zip"
+    "Fail')); return;\n}\nbusy(false);\nsaveBlob(blob, zipFilename());\nreturn;\n}\nvar it = list[idx];\nbusy(true, T('zip.progress', { i: idx + 1, n: list"
+    ".length }));\nfetch(origUrl(it.path), { cache: 'no-store' }).then(function (r) {\nif (r.status === 401) { global.location.reload(); throw 0; }\nif (!r"
+    ".ok) throw new Error('http ' + r.status);\nreturn r.arrayBuffer();\n}).then(function (buf) {\nraw.push(buf);\nidx++;\nnext();\n}).catch(function () {\n"
+    "busy(false); toast(T('toast.zipFail'));\n});\n})();\n}\nfunction downloadEach(list) {\nvar i = 0;\n(function nxt() {\nif (i >= list.length) return;\nd"
+    "ownloadOne(list[i++]);\nsetTimeout(nxt, 420);\n})();\n}\nfunction closeDlChoice() {\nvar d = $('dl-choice'); if (d) d.className = 'modal choice';\nS.d"
+    "lList = [];\n}\nfunction chooseDl(mode) {\nvar list = S.dlList || [];\ncloseDlChoice();\nif (!list.length) return;\nif (mode === 'zip') downloadZip(li"
+    "st);\nelse if (mode === 'each') downloadEach(list);\n}\nfunction dlSel() {\nvar list = selectedItems();\nif (!list.length) return;\nif (list.length =="
+    "= 1) { downloadOne(list[0]); return; }\nS.dlList = list;\n$('dl-sub').textContent = T('dl.sub', { n: list.length });\n$('dl-choice').className = 'moda"
+    "l choice on';\n}\nfunction pushSel() {\nvar ks = Object.keys(curSel());\nif (!ks.length) return;\nfetch('/api/ftp_push', {\nmethod: 'POST', headers: {"
+    " 'Content-Type': 'application/json' },\nbody: JSON.stringify({ paths: ks })\n}).then(res).then(function (res) {\nif (!res.ok) { toast(res.err || T('to"
+    "ast.ftpNeedUrl')); return; }\ntoast(T('toast.ftpQueued', { n: res.queued }));\nclearSel();\n}).catch(function () { toast(T('toast.netErr')); });\n}\nf"
+    "unction pushPending() {\nfetch('/api/ftp_push', { method: 'POST', body: '{}' })\n.then(res).then(function (res) {\nif (!res.ok) { toast(res.err || T('"
+    "toast.ftpNeedUrl')); return; }\ntoast(T('toast.ftpQueued', { n: res.queued })); pollFtp();\n}).catch(function () { toast(T('toast.netErr')); });\n}\nf"
+    "unction pollFtp() {\nfetch('/api/ftp_status', { cache: 'no-store' }).then(res).then(function (s) {\nvar el = $('ftp-st');\nif (el) {\nel.textContent ="
+    " T('cfg.ftp.stat', {\ns: s.status || '-', ok: s.sent_ok, q: s.queued,\np: s.uploading \? (' ' + s.pct + '%') : '', k: (s.kbps > 0) \? (' \\u00B7 ' + s"
+    ".kbps + ' KB/s') : ''\n});\n}\nif (!S.ftpTmr) {\nS.ftpTmr = setInterval(function () {\nif ($('v-cfg').className.indexOf('on') >= 0) pollFtp();\n}, 180"
+    "0);\n}\n}).catch(function () { /* settings tab may be closed */ });\n}\nfunction fillMyIp() {\nfetch('/api/myip').then(res).then(function (d) {\nif (!"
+    "d.ok || !d.ip) { toast(T('toast.ipFail')); return; }\nvar el = $('ftp_url');\nvar cur = (el.value || '').trim();\nif (cur) {\nvar m = cur.match(/^([a-"
+    "zA-Z]+:\\/\\/)\?([^:\\/]+)(:\\d+)\?(\\/.*)\?$/);\nvar proto = (m && m[1]) \? m[1] : 'ftp://';\nvar port = (m && m[3]) \? m[3] : ':2121';\nvar pth = (m"
+    " && m[4]) \? m[4] : '';\nel.value = proto + d.ip + port + pth;\n} else {\nel.value = 'ftp://' + d.ip + ':2121';\n}\ntoast(T('toast.ipFilled', { ip: d."
+    "ip }));\n}).catch(function () { toast(T('toast.netErr')); });\n}\nvar TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_channel', 'sta_ssid', 'http_pin',\n'ftp_"
+    "url', 'ftp_user', 'ftp_remote_dir'];\nvar PASS_KEYS = ['ap_pass', 'sta_pass', 'ftp_pass'];\nvar CHK_KEYS = ['ftp_enabled', 'ftp_auto_push', 'ftp_inclu"
+    "de_raw'];\nfunction loadCfg() {\nfetch('/api/config', { cache: 'no-store' }).then(res).then(function (c) {\nTXT_KEYS.forEach(function (k) { var el = $"
+    "(k); if (el && c[k] !== undefined) el.value = c[k]; });\nCHK_KEYS.forEach(function (k) { var el = $(k); if (el) el.checked = !!c[k]; });\nPASS_KEYS.fo"
+    "rEach(function (k) { S.passSet[k] = !!c[k + '_set']; $(k).value = ''; });\napplyPassPh();\n}).catch(function () { toast(T('toast.netErr')); });\n}\nfu"
+    "nction applyPassPh() {\nPASS_KEYS.forEach(function (k) {\nvar el = $(k); if (!el) return;\nvar own = el.getAttribute('data-tp');\nel.setAttribute('pla"
+    "ceholder',\nS.passSet[k] \? T('cfg.pass.keep') : (own \? T(own) : ''));\n});\n}\nfunction saveCfg(apply) {\nvar o = {};\n['ap_ssid', 'sta_ssid', 'ftp_"
+    "url', 'ftp_user', 'ftp_remote_dir']\n.forEach(function (k) { o[k] = $(k).value; });\nPASS_KEYS.forEach(function (k) { var v = $(k).value; if (v) o[k] "
+    "= v; });\no.wifi_mode = +$('wifi_mode').value;\no.ap_channel = +$('ap_channel').value;\nCHK_KEYS.forEach(function (k) { o[k] = $(k).checked \? 1 : 0; "
+    "});\nvar pin = ($('http_pin').value || '').trim();\nif (pin && !/^[0-9]{6}$/.test(pin)) { toast(T('toast.pinInvalid')); return; }\no.http_pin = pin;\n"
+    "if (o.ap_pass && o.ap_pass.length < 8) { toast(T('toast.apPassShort')); return; }\nfetch('/api/config', {\nmethod: 'POST', headers: { 'Content-Type': "
+    "'application/json' }, body: JSON.stringify(o)\n}).then(res).then(function (res) {\nif (!res.ok) { toast(T('toast.cfgFail')); return; }\nif (!apply) { "
+    "toast(T('toast.cfgSaved')); return; }\ntoast(T('toast.cfgApply'));\nfetch('/api/apply_wifi', { method: 'POST' });\n}).catch(function () { toast(T('toa"
+    "st.netErr')); });\n}\nfunction eye(id, btn) {\nvar el = $(id); if (!el) return;\nel.type = (el.type === 'password') \? 'text' : 'password';\nbtn.style"
+    ".color = (el.type === 'text') \? 'var(--ac)' : 'var(--sub)';\n}\nfunction bindGestures() {\nvar stage = $('mod-stage'), x0 = 0, y0 = 0, t0 = 0, armed "
+    "= 0;\nfunction dragStart(x, y) { x0 = x; y0 = y; t0 = Date.now(); armed = 1; }\nfunction dragEnd(x, y) {\nif (!armed) return;\narmed = 0;\nvar dx = x "
+    "- x0, dy = y - y0;\nif (Date.now() - t0 > 700) return;\nif (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.6) modStep(dx < 0 \? 1 : -1);\nelse i"
+    "f (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.6) closeMod();\n}\nif (stage) {\nif (global.PointerEvent) {\nstage.addEventListener('pointerdown', funct"
+    "ion (e) {\nif (e.pointerType === 'mouse' && e.button !== 0) return;\ndragStart(e.clientX, e.clientY);\nif (e.pointerType === 'mouse') e.preventDefault"
+    "();\n});\nstage.addEventListener('pointerup', function (e) { dragEnd(e.clientX, e.clientY); });\nstage.addEventListener('pointercancel', function () {"
+    " armed = 0; });\nstage.addEventListener('pointerleave', function () { armed = 0; });\n} else {\nstage.addEventListener('touchstart', function (e) {\ni"
+    "f (!e.touches || e.touches.length !== 1) return;\ndragStart(e.touches[0].clientX, e.touches[0].clientY);\n}, { passive: true });\nstage.addEventListen"
+    "er('touchend', function (e) {\nif (!e.changedTouches || !e.changedTouches.length) return;\ndragEnd(e.changedTouches[0].clientX, e.changedTouches[0].cl"
+    "ientY);\n}, { passive: true });\n}\n}\ndocument.addEventListener('keydown', function (e) {\nif (e.key === 'Escape' && $('dl-choice').className.indexOf"
+    "('on') >= 0) {\ncloseDlChoice();\nreturn;\n}\nif ($('mod').className.indexOf('on') < 0) return;\nif (e.key === 'ArrowRight') modStep(1);\nelse if (e.k"
+    "ey === 'ArrowLeft') modStep(-1);\nelse if (e.key === 'Escape') closeMod();\n});\n}\nfunction bindDragScroll() {\nif (!global.PointerEvent) return;\nea"
+    "ch(document.querySelectorAll('.bar,.subbar,.chips'), function (row) {\nvar px = 0, sl = 0, on = 0, moved = 0;\nrow.addEventListener('pointerdown', fun"
+    "ction (e) {\nmoved = 0;\nif (e.pointerType === 'touch' || e.button !== 0) return;\nif (row.scrollWidth <= row.clientWidth + 1) return;\npx = e.clientX"
+    "; sl = row.scrollLeft; on = 1;\n});\nrow.addEventListener('pointermove', function (e) {\nif (!on) return;\nvar d = e.clientX - px;\nif (!moved && Math"
+    ".abs(d) < 4) return;\nmoved = 1;\nrow.scrollLeft = sl - d;\ne.preventDefault();\ne.stopPropagation();\n});\nfunction stop() { on = 0; }\nrow.addEventL"
+    "istener('pointerup', stop);\nrow.addEventListener('pointercancel', stop);\nrow.addEventListener('pointerleave', stop);\nrow.addEventListener('click', "
+    "function (e) {\nif (moved) { e.preventDefault(); e.stopPropagation(); }\n}, true);\n});\n}\nfunction bindInfinite() {\nif (!global.IntersectionObserve"
+    "r) return;\nvar sentinel = $('endline');\nS.io = new IntersectionObserver(function (ents) {\nfor (var i = 0; i < ents.length; i++) {\nif (ents[i].isIn"
+    "tersecting && $('btn-more').style.display !== 'none') loadMore();\n}\n}, { rootMargin: '600px' });\nS.io.observe($('btn-more'));\nif (sentinel) S.io.o"
+    "bserve(sentinel);\n}\nfunction init() {\napplyTheme(load(LS.theme) || 'auto');\nvar d = load(LS.dens); if (d === 's' || d === 'm' || d === 'l') S.dens"
+    " = d;\nvar g = load(LS.grp); if (g === '0') S.grpDate = 0;\napplyLang();\nsetDens(S.dens);\n$('btn-grp').className = 'chip sm' + (S.grpDate \? ' on' :"
+    " '');\n$('btn-grp').textContent = T(S.grpDate \? 'group.byDate' : 'group.flat');\nbindGestures();\nbindDragScroll();\nbindInfinite();\nloadMore();\nup"
+    "dateStatline();\nS.statTmr = setInterval(updateStatline, 15000);\n}\nglobal.Z = {\nswTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp,\n"
+    "setDens: setDens, loadMore: loadMore, refreshCur: refreshCur, toggleAll: toggleAll, clearSel: clearSel,\nopenSdMode: openSdMode, fsUp: fsUp, openMod: "
+    "openMod, closeMod: closeMod, modStep: modStep,\ndlSel: dlSel, chooseDl: chooseDl, closeDlChoice: closeDlChoice,\npushSel: pushSel, pushPending: pushPe"
+    "nding,\nfillMyIp: fillMyIp, saveCfg: saveCfg, loadCfg: loadCfg, eye: eye,\ncycleTheme: cycleTheme, T: T, _s: S, _init: init\n};\nif (document.readySta"
+    "te === 'loading') document.addEventListener('DOMContentLoaded', init);\nelse init();\n})(window);</script></body></html>"
     ;
 
 static const char g_zvp_share_auth_html[] = ZVP_WEB_AUTH_ACTIVE;

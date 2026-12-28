@@ -144,6 +144,16 @@
   </div>
 </div>
 
+<div class="modal choice" id="dl-choice" onclick="if(event.target===this)Z.closeDlChoice()">
+  <div class="choice-box">
+    <div class="choice-ttl" data-t="dl.title"></div>
+    <div class="choice-sub" id="dl-sub"></div>
+    <button class="btn wide pri" id="dl-zip" data-t="dl.zip" onclick="Z.chooseDl('zip')"></button>
+    <button class="btn wide" id="dl-each" data-t="dl.each" onclick="Z.chooseDl('each')"></button>
+    <button class="btn wide" id="dl-cancel" data-t="dl.cancel" onclick="Z.closeDlChoice()"></button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="busy" id="busy"><div class="spin"></div><div id="busy-txt"></div></div>
 

@@ -15,7 +15,7 @@ var S = {
   galSel: {}, sdSel: {}, sdMode: 0,
   fsPath: 'A:/', fsParent: '', fsFiles: [],
   lastGrpDate: null, lastGrid: null, loading: 0, loadedOnce: 0,
-  modIdx: -1, modList: [],
+  modIdx: -1, modList: [], dlList: [],
   passSet: {}, ftpTmr: null, statTmr: null, io: null
 };
 
@@ -665,11 +665,32 @@ function downloadZip(list) {
     });
   })();
 }
+function downloadEach(list) {
+  var i = 0;
+  (function nxt() {
+    if (i >= list.length) return;
+    downloadOne(list[i++]);
+    setTimeout(nxt, 420);
+  })();
+}
+function closeDlChoice() {
+  var d = $('dl-choice'); if (d) d.className = 'modal choice';
+  S.dlList = [];
+}
+function chooseDl(mode) {
+  var list = S.dlList || [];
+  closeDlChoice();
+  if (!list.length) return;
+  if (mode === 'zip') downloadZip(list);
+  else if (mode === 'each') downloadEach(list);
+}
 function dlSel() {
   var list = selectedItems();
   if (!list.length) return;
-  if (list.length === 1) downloadOne(list[0]);
-  else downloadZip(list);
+  if (list.length === 1) { downloadOne(list[0]); return; }
+  S.dlList = list;
+  $('dl-sub').textContent = T('dl.sub', { n: list.length });
+  $('dl-choice').className = 'modal choice on';
 }
 
 /* ------------------------------------------------------------------ ftp */
@@ -820,6 +841,10 @@ function bindGestures() {
     }
   }
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && $('dl-choice').className.indexOf('on') >= 0) {
+      closeDlChoice();
+      return;
+    }
     if ($('mod').className.indexOf('on') < 0) return;
     if (e.key === 'ArrowRight') modStep(1);
     else if (e.key === 'ArrowLeft') modStep(-1);
@@ -890,7 +915,8 @@ global.Z = {
   swTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp,
   setDens: setDens, loadMore: loadMore, refreshCur: refreshCur, toggleAll: toggleAll, clearSel: clearSel,
   openSdMode: openSdMode, fsUp: fsUp, openMod: openMod, closeMod: closeMod, modStep: modStep,
-  dlSel: dlSel, pushSel: pushSel, pushPending: pushPending,
+  dlSel: dlSel, chooseDl: chooseDl, closeDlChoice: closeDlChoice,
+  pushSel: pushSel, pushPending: pushPending,
   fillMyIp: fillMyIp, saveCfg: saveCfg, loadCfg: loadCfg, eye: eye,
   cycleTheme: cycleTheme, T: T, _s: S, _init: init
 };

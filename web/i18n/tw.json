@@ -32,6 +32,11 @@
   "sel.push": "推到 FTP",
   "sel.download": "下載",
   "zip.progress": "正在打包 ZIP {i}/{n}…",
+  "dl.title": "下載方式",
+  "dl.sub": "已選 {n} 項，請選擇下載方式",
+  "dl.zip": "打包下載 (ZIP)",
+  "dl.each": "逐張下載",
+  "dl.cancel": "取消",
 
   "lb.download": "下載原圖",
   "lb.downloadVideo": "下載影片",

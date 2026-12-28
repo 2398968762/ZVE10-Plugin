@@ -32,6 +32,11 @@
   "sel.push": "Đẩy FTP",
   "sel.download": "Tải về",
   "zip.progress": "Đang đóng gói ZIP {i}/{n}…",
+  "dl.title": "Cách tải xuống",
+  "dl.sub": "Đã chọn {n} mục — chọn cách tải xuống.",
+  "dl.zip": "Tải dạng ZIP",
+  "dl.each": "Tải từng tệp",
+  "dl.cancel": "Hủy",
 
   "lb.download": "Tải ảnh gốc",
   "lb.downloadVideo": "Tải video",
