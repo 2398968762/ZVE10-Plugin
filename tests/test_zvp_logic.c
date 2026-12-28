@@ -12297,6 +12297,82 @@ int main(void)
             assert(sh.media_items == NULL && sh.media_count == 0u && sh.media_capacity == 0u);
         }
 
+        /* HTTP 会话令牌、Cookie/Origin 校验与 /api/config 密码脱敏回归测试 */
+        {
+            /* 初始未启动时 fail-closed */
+            assert(sh.http_token[0] == '\0');
+            assert(!zvp_share_check_http_auth(&sh, "", NULL, NULL));
+
+            zvp_share_rotate_token(&sh);
+            assert(strlen(sh.http_token) == ZVP_SHARE_TOKEN_LEN);
+            char tok1[16];
+            snprintf(tok1, sizeof(tok1), "%s", sh.http_token);
+
+            /* URL 二维码自动携带一次性令牌 */
+            char qr_url[128] = { 0 };
+            zvp_share_format_url_qr(&sh, qr_url, sizeof(qr_url));
+            char expect_q[32];
+            snprintf(expect_q, sizeof(expect_q), "/?t=%s", tok1);
+            assert(strstr(qr_url, expect_q) != NULL);
+
+            /* 令牌鉴权：Query / Header / Cookie 均支持，错误或前缀不匹配拒绝 */
+            assert(zvp_share_check_http_auth(&sh, tok1, NULL, NULL));
+            assert(zvp_share_check_http_auth(&sh, NULL, tok1, NULL));
+            char ck_ok[64], ck_bad[64];
+            snprintf(ck_ok, sizeof(ck_ok), "foo=1; zvp_tok=%s; bar=2\r\n", tok1);
+            snprintf(ck_bad, sizeof(ck_bad), "my_zvp_tok=%s\r\n", tok1);
+            assert(zvp_share_check_http_auth(&sh, NULL, NULL, ck_ok));
+            assert(!zvp_share_check_http_auth(&sh, NULL, NULL, ck_bad));
+            assert(!zvp_share_check_http_auth(&sh, "00000000", NULL, NULL));
+
+            /* Origin vs Host 防跨站 CSRF 校验 */
+            assert(zvp_share_origin_matches_host(NULL, "192.168.43.1:8080"));
+            assert(zvp_share_origin_matches_host("http://192.168.43.1:8080\r\n", "192.168.43.1:8080\r\n"));
+            assert(zvp_share_origin_matches_host("http://192.168.43.1:80\r\n", "192.168.43.1\r\n"));
+            assert(!zvp_share_origin_matches_host("https://evil.example\r\n", "192.168.43.1:8080\r\n"));
+            assert(!zvp_share_origin_matches_host("null\r\n", "192.168.43.1:8080\r\n"));
+            assert(!zvp_share_origin_matches_host("http://192.168.43.1:8080@evil.example\r\n", "192.168.43.1:8080\r\n"));
+
+            /* GET /api/config 不得回传明文 Wi-Fi/FTP 密码，须输出 *_set 掩码 */
+            snprintf(sh.cfg.ap_pass, sizeof(sh.cfg.ap_pass), "ApSecret99");
+            snprintf(sh.cfg.sta_ssid, sizeof(sh.cfg.sta_ssid), "StudioWiFi");
+            snprintf(sh.cfg.sta_pass, sizeof(sh.cfg.sta_pass), "StaSecret88");
+            snprintf(sh.cfg.ftp_pass, sizeof(sh.cfg.ftp_pass), "FtpSecret77");
+            char cfg_json[1024] = { 0 };
+            size_t clen = zvp_share_build_config_json(&sh, cfg_json, sizeof(cfg_json));
+            assert(clen > 0u);
+            assert(strstr(cfg_json, "ApSecret99") == NULL);
+            assert(strstr(cfg_json, "StaSecret88") == NULL);
+            assert(strstr(cfg_json, "FtpSecret77") == NULL);
+            assert(strstr(cfg_json, "\"ap_pass_set\":1") != NULL);
+            assert(strstr(cfg_json, "\"sta_pass_set\":1") != NULL);
+            assert(strstr(cfg_json, "\"ftp_pass_set\":1") != NULL);
+
+            /* POST /api/config 留空密码（同 SSID）时保留机内原密码，不被误清空 */
+            const char *keep_json =
+                "{\"wifi_mode\":1,\"ap_channel\":36,\"ap_ssid\":\"ZVE10-Share\",\"ap_pass\":\"\","
+                "\"sta_ssid\":\"StudioWiFi\",\"sta_pass\":\"\",\"ftp_pass\":\"\"}";
+            assert(zvp_share_apply_config_json(&sh, keep_json, strlen(keep_json)) == 0);
+            assert(strcmp(sh.cfg.ap_pass, "ApSecret99") == 0);
+            assert(strcmp(sh.cfg.sta_pass, "StaSecret88") == 0);
+            assert(strcmp(sh.cfg.ftp_pass, "FtpSecret77") == 0);
+
+            /* 切换新 STA SSID 且密码留空（开放热点）或显式 ftp_pass_clear:1 时清空旧密码 */
+            const char *chg_json =
+                "{\"sta_ssid\":\"OpenCafe\",\"sta_pass\":\"\",\"ftp_pass\":\"\",\"ftp_pass_clear\":1}";
+            assert(zvp_share_apply_config_json(&sh, chg_json, strlen(chg_json)) == 0);
+            assert(strcmp(sh.cfg.sta_ssid, "OpenCafe") == 0 && sh.cfg.sta_pass[0] == '\0');
+            assert(sh.cfg.ftp_pass[0] == '\0');
+
+            /* 显式提交新非空密码时正常更新 */
+            const char *upd_json =
+                "{\"ap_pass\":\"NewApPass12\",\"sta_pass\":\"NewStaPass\",\"ftp_pass\":\"NewFtpPass\"}";
+            assert(zvp_share_apply_config_json(&sh, upd_json, strlen(upd_json)) == 0);
+            assert(strcmp(sh.cfg.ap_pass, "NewApPass12") == 0);
+            assert(strcmp(sh.cfg.sta_pass, "NewStaPass") == 0);
+            assert(strcmp(sh.cfg.ftp_pass, "NewFtpPass") == 0);
+        }
+
         /* 休眠静默标记：清空运行态但必须保留用户配置（免闪存重读） */
         sh.desired_enabled = true;
         sh.busy = true;
@@ -12309,7 +12385,7 @@ int main(void)
         sh.cfg.wifi_mode = ZVP_SHARE_WIFI_STA;
         zvp_share_mark_quiesced(&sh);
         assert(sh.state == ZVP_SHARE_OFF && !sh.desired_enabled && !sh.busy);
-        assert(!sh.http_running && !sh.ftp_uploading);
+        assert(!sh.http_running && !sh.ftp_uploading && sh.http_token[0] == '\0');
         assert(sh.active_ip[0] == '\0' && sh.active_ssid[0] == '\0');
         assert(sh.cfg.wifi_mode == ZVP_SHARE_WIFI_STA && strcmp(sh.cfg.sta_ssid, "B10-2306") == 0);
 
