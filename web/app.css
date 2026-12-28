@@ -46,8 +46,9 @@ button{cursor:pointer;background:none;border:none}
 .tab{position:relative;padding:8px 2px 10px;color:var(--sub);font-size:14px;font-weight:600}
 .tab.on{color:var(--fg)}
 .tab.on::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2.5px;border-radius:2px;background:var(--ac)}
-.statline{font-size:11px;color:var(--sub);padding:0 0 8px;min-height:17px;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Let this wrap. Held to one line it ends in an ellipsis on a phone, and the
+   file counts it exists to report are the part that gets cut off. */
+.statline{font-size:11px;line-height:1.5;color:var(--sub);padding:0 0 8px;min-height:17px}
 .statline b{color:var(--ok);font-weight:600}
 
 /* ---------- bars ---------- */
@@ -65,8 +66,18 @@ button{cursor:pointer;background:none;border:none}
 .bar-fix{flex:0 0 auto;display:flex;gap:6px}
 .btn.ico{gap:5px;padding:6px 10px}
 @media (max-width:520px){.btn.ico .lbl{display:none}.btn.ico{padding:7px 9px}}
-.subbar{padding:0 calc(14px + var(--safe-r)) 10px calc(14px + var(--safe-l))}
+.subbar{flex:1;min-width:0}
+/* The second row splits the same way as the first: only the chips scroll, the
+   density buttons stay put instead of drifting off with a drag. */
+.barwrap.sub{padding-top:0;padding-bottom:10px}
 .bar-sep{width:1px;height:20px;background:var(--bd2);margin:0 2px}
+/* Dragging these rows must not paint a text selection across the labels. */
+.bar,.subbar,.chips{-webkit-user-select:none;user-select:none}
+/* Only below the width where these rows wrap can they still scroll sideways. */
+@media (max-width:759px){
+  .bar,.subbar,.chips{cursor:grab}
+  .bar:active,.subbar:active,.chips:active{cursor:grabbing}
+}
 .dock-act,.mod-act{display:flex;gap:7px;flex-wrap:wrap}
 .chips{display:flex;gap:6px;flex-wrap:nowrap;scrollbar-width:none}
 .chip{display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:18px;
@@ -79,7 +90,7 @@ button{cursor:pointer;background:none;border:none}
 .chip:active{transform:scale(.96)}
 .sel-in{padding:6px 10px;border-radius:16px;background:var(--card);border:1px solid var(--bd);
   color:var(--fg);font-size:12px;max-width:150px}
-.dens{display:flex;margin-left:auto;border:1px solid var(--bd);border-radius:16px;overflow:hidden;background:var(--card)}
+.dens{display:flex;border:1px solid var(--bd);border-radius:16px;overflow:hidden;background:var(--card)}
 .dn{padding:5px 9px;color:var(--sub);font-size:12px}
 .dn.on{background:var(--bd2);color:var(--fg)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;
@@ -188,7 +199,12 @@ button{cursor:pointer;background:none;border:none}
 .modal{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;
   background:rgba(0,0,0,.94);padding:calc(14px + var(--safe-t)) 14px calc(14px + var(--safe-b))}
 .modal.on{display:flex}
-.mod-stage{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+.mod-stage{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;
+  cursor:grab;-webkit-user-select:none;user-select:none;touch-action:pan-y}
+.mod-stage:active{cursor:grabbing}
+/* The drag is read on the stage, so the photo must not swallow the press or
+   start the browser's own image drag halfway through it. */
+.modal img{-webkit-user-drag:none;pointer-events:none}
 .modal img,.modal video{max-width:100%;max-height:100%;border-radius:8px;object-fit:contain;background:#000}
 .nav{position:absolute;top:50%;transform:translateY(-50%);width:42px;height:62px;border-radius:10px;
   background:rgba(255,255,255,.1);color:#fff;font-size:20px;z-index:2}
@@ -227,8 +243,42 @@ button{cursor:pointer;background:none;border:none}
   border-top-color:var(--ac);animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 
+/* Everything above is written for a phone held in one hand. A desktop has a
+   pointer that hovers, a window several times as wide, and no way to flick a
+   toolbar sideways, so from here the page stops being a stretched phone. */
+@media (hover:hover) and (pointer:fine){
+  .item:hover{border-color:var(--bd2)}
+  .btn:hover:not([disabled]),.chip:hover,.icn:hover,.dgrp-sel:hover{border-color:var(--ac)}
+  .nav:hover{background:rgba(255,255,255,.22)}
+  .fsrow:hover{border-color:var(--bd2)}
+  .tab:hover{color:var(--fg)}
+}
 @media (min-width:760px){
   body{padding-bottom:calc(96px + var(--safe-b))}
+  /* A mouse cannot flick a scrolling row: let the toolbars wrap and drop the
+     fade that only ever meant "there is more off to the right". */
+  .bar,.subbar{flex-wrap:wrap;overflow-x:visible;
+    -webkit-mask-image:none;mask-image:none}
+  .chips{flex-wrap:wrap}
+  .grid{gap:12px}
+  .grid.l{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
   .grid.m{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}
+  .grid.s{grid-template-columns:repeat(auto-fill,minmax(116px,1fr))}
+  .nav{width:52px;height:78px;font-size:24px}
+  .nav.prev{left:20px}.nav.next{right:20px}
+}
+@media (min-width:1180px){
+  /* Cap the width. Left full-bleed on a wide monitor every photo becomes a
+     stamp and every toolbar a long thin line. */
+  .hd-main,.tabs,.statline,#v-gal{max-width:1180px;margin-left:auto;margin-right:auto}
+  body{font-size:15px}
+  .brand{font-size:19px}
+  .tab{font-size:15px}
+  .grid.l{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+  /* Two columns of settings cards rather than one tall ribbon nobody scrolls. */
+  #v-cfg{max-width:1180px}
+  #v-cfg.on{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}
+  #v-cfg .cfg-foot{grid-column:1 / -1}
+  .mbar{max-width:760px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

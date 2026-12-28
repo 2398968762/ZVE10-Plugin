@@ -117,5 +117,13 @@
   "toast.apPassShort": "アクセスポイントのパスワードは 8 文字以上にしてください。",
   "toast.cfgSaved": "カメラの /setting/zvc/share.ini に保存しました。",
   "toast.cfgApply": "保存しました。カメラの Wi-Fi を再起動しています…",
-  "toast.cfgFail": "保存できませんでした。"
+  "toast.cfgFail": "保存できませんでした。",
+
+  "cfg.pass.keep": "設定済み — 空欄のままで変更しません",
+  "cfg.pass.none": "未設定",
+  "auth.doctitle": "ZV-E10 ワイヤレス転送 · 認証",
+  "auth.title": "ワイヤレス転送の認証",
+  "auth.hint": "カメラの QR コードを読み取ると自動でログインします。またはカメラ画面に表示された 8 桁の PIN を入力してください。",
+  "auth.placeholder": "8 桁の PIN を入力",
+  "auth.submit": "ロック解除"
 }

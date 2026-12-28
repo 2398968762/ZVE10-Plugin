@@ -117,5 +117,13 @@
   "toast.apPassShort": "The hotspot password needs 8 characters or more.",
   "toast.cfgSaved": "Saved to /setting/zvc/share.ini on the camera.",
   "toast.cfgApply": "Saved. Restarting the camera Wi-Fi\u2026",
-  "toast.cfgFail": "Could not save."
+  "toast.cfgFail": "Could not save.",
+
+  "cfg.pass.keep": "Set — leave blank to keep it",
+  "cfg.pass.none": "Not set",
+  "auth.doctitle": "ZV-E10 Wireless Share · Verification",
+  "auth.title": "Wireless share verification",
+  "auth.hint": "Scan the QR code on the camera to sign in automatically, or type the 8-digit PIN shown on the camera screen.",
+  "auth.placeholder": "Enter the 8-digit PIN",
+  "auth.submit": "Unlock"
 }

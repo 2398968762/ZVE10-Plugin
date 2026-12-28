@@ -17,10 +17,20 @@ var S = {
   fsPath: 'A:/', fsParent: '', fsFiles: [],
   lastGrpDate: null, lastGrid: null, loading: 0, loadedOnce: 0,
   modIdx: -1, modList: [],
-  saved: {}, savedDirty: 0,
+  saved: {}, savedDirty: 0, passSet: {},
   svList: [], svIdx: 0, svQuality: 'orig',
   pending: null, ftpTmr: null, statTmr: null, io: null
 };
+
+/* ------------------------------------------------------------- transport */
+/* Sharing hands out a one-time token and keeps it in a cookie.  That cookie can
+   expire or be cleared while this page sits open, so every /api/ call has to
+   cope with a 401: reload, which lands on the PIN page rather than leaving the
+   UI silently empty. */
+function res(r) {
+  if (r.status === 401) { global.location.reload(); throw 0; }
+  return r.json();
+}
 
 /* ------------------------------------------------------------------ i18n */
 function dicts() { return global.ZVP_I18N || {}; }
@@ -86,6 +96,7 @@ function applyLang() {
       ? T('grid.loadMore') + ' (' + S.off + '/' + S.fltTotal + ')'
       : T('grid.loadMore');
   }
+  applyPassPh();
   syncDateSel(S.dateLabels || [], 1);
   renderSel();
   renderSaveHint();
@@ -192,7 +203,7 @@ function swTab(n) {
 
 /* ------------------------------------------------------------------ status */
 function updateStatline() {
-  fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+  fetch('/api/status', { cache: 'no-store' }).then(res).then(function (s) {
     var el = $('statline'); if (!el) return;
     var bits = [];
     if (s.ssid) bits.push(s.ssid);
@@ -361,7 +372,7 @@ function loadMore() {
   var firstPage = (S.off === 0);
   var url = '/api/media?type=' + S.flt + '&offset=' + S.off + '&limit=' + PAGE +
     (S.dateFlt ? '&date=' + enc(S.dateFlt) : '') + '&_=' + S.gen;
-  fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+  fetch(url, { cache: 'no-store' }).then(res).then(function (d) {
     setCount('n-all', d.total); setCount('n-jpg', d.jpg); setCount('n-arw', d.arw); setCount('n-mp4', d.mp4);
     if (S.off === 0) syncDateSel(d.dates, 1);
     S.fltTotal = (d.filtered !== undefined) ? d.filtered : d.total;
@@ -457,7 +468,7 @@ function openSdMode(el) {
 function fsUp() { if (S.fsParent) loadFs(S.fsParent); }
 function loadFs(p) {
   fetch('/api/fs?path=' + enc(p || '') + '&_=' + Date.now(), { cache: 'no-store' })
-    .then(function (r) { return r.json(); })
+    .then(res)
     .then(function (d) {
       if (!d.ok) { toast(d.err || T('toast.dirFail')); return; }
       S.fsPath = d.path || 'A:/'; S.fsParent = d.parent || '';
@@ -638,6 +649,7 @@ function prepareShare(list, skipped) {
     chain = chain.then(function () {
       busy(true, T('save.preparing', { i: i + 1, n: list.length }));
       return fetch(origUrl(it.path), { cache: 'no-store' }).then(function (r) {
+        if (r.status === 401) { global.location.reload(); throw 0; }
         if (!r.ok) throw new Error('http ' + r.status);
         return r.blob();
       }).then(function (b) {
@@ -755,7 +767,7 @@ function pushSel() {
   fetch('/api/ftp_push', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ paths: ks })
-  }).then(function (r) { return r.json(); }).then(function (res) {
+  }).then(res).then(function (res) {
     if (!res.ok) { toast(res.err || T('toast.ftpNeedUrl')); return; }
     toast(T('toast.ftpQueued', { n: res.queued }));
     clearSel();
@@ -763,13 +775,13 @@ function pushSel() {
 }
 function pushPending() {
   fetch('/api/ftp_push', { method: 'POST', body: '{}' })
-    .then(function (r) { return r.json(); }).then(function (res) {
+    .then(res).then(function (res) {
       if (!res.ok) { toast(res.err || T('toast.ftpNeedUrl')); return; }
       toast(T('toast.ftpQueued', { n: res.queued })); pollFtp();
     }).catch(function () { toast(T('toast.netErr')); });
 }
 function pollFtp() {
-  fetch('/api/ftp_status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+  fetch('/api/ftp_status', { cache: 'no-store' }).then(res).then(function (s) {
     var el = $('ftp-st');
     if (el) {
       el.textContent = T('cfg.ftp.stat', {
@@ -785,7 +797,7 @@ function pollFtp() {
   }).catch(function () { /* settings tab may be closed */ });
 }
 function fillMyIp() {
-  fetch('/api/myip').then(function (r) { return r.json(); }).then(function (d) {
+  fetch('/api/myip').then(res).then(function (d) {
     if (!d.ok || !d.ip) { toast(T('toast.ipFail')); return; }
     var el = $('ftp_url');
     var cur = (el.value || '').trim();
@@ -803,26 +815,45 @@ function fillMyIp() {
 }
 
 /* ------------------------------------------------------------------ config */
-var TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_pass', 'ap_channel', 'sta_ssid', 'sta_pass',
-  'ftp_url', 'ftp_user', 'ftp_pass', 'ftp_remote_dir'];
+var TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_channel', 'sta_ssid',
+  'ftp_url', 'ftp_user', 'ftp_remote_dir'];
+/* The camera reports whether each password is stored, never the password
+   itself, so these three are write-only: blank means "keep what is there". */
+var PASS_KEYS = ['ap_pass', 'sta_pass', 'ftp_pass'];
 var CHK_KEYS = ['ftp_enabled', 'ftp_auto_push', 'ftp_include_raw'];
 function loadCfg() {
-  fetch('/api/config', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) {
+  fetch('/api/config', { cache: 'no-store' }).then(res).then(function (c) {
     TXT_KEYS.forEach(function (k) { var el = $(k); if (el && c[k] !== undefined) el.value = c[k]; });
     CHK_KEYS.forEach(function (k) { var el = $(k); if (el) el.checked = !!c[k]; });
+    PASS_KEYS.forEach(function (k) { S.passSet[k] = !!c[k + '_set']; $(k).value = ''; });
+    applyPassPh();
   }).catch(function () { toast(T('toast.netErr')); });
+}
+/* The camera reports only whether a password exists.  When it does, say so in
+   place of the field's own hint; when it does not, that hint is already the
+   right words, so reuse it rather than carry a second string for the same box. */
+function applyPassPh() {
+  PASS_KEYS.forEach(function (k) {
+    var el = $(k); if (!el) return;
+    var own = el.getAttribute('data-tp');
+    el.setAttribute('placeholder',
+      S.passSet[k] ? T('cfg.pass.keep') : (own ? T(own) : ''));
+  });
 }
 function saveCfg(apply) {
   var o = {};
-  ['ap_ssid', 'ap_pass', 'sta_ssid', 'sta_pass', 'ftp_url', 'ftp_user', 'ftp_pass', 'ftp_remote_dir']
+  ['ap_ssid', 'sta_ssid', 'ftp_url', 'ftp_user', 'ftp_remote_dir']
     .forEach(function (k) { o[k] = $(k).value; });
+  // Send a password only when one was typed: the camera reads an absent field
+  // as "unchanged", which is what an untouched form should mean.
+  PASS_KEYS.forEach(function (k) { var v = $(k).value; if (v) o[k] = v; });
   o.wifi_mode = +$('wifi_mode').value;
   o.ap_channel = +$('ap_channel').value;
   CHK_KEYS.forEach(function (k) { o[k] = $(k).checked ? 1 : 0; });
   if (o.ap_pass && o.ap_pass.length < 8) { toast(T('toast.apPassShort')); return; }
   fetch('/api/config', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o)
-  }).then(function (r) { return r.json(); }).then(function (res) {
+  }).then(res).then(function (res) {
     if (!res.ok) { toast(T('toast.cfgFail')); return; }
     if (!apply) { toast(T('toast.cfgSaved')); return; }
     toast(T('toast.cfgApply'));
@@ -837,26 +868,79 @@ function eye(id, btn) {
 
 /* ------------------------------------------------------------------ input */
 function bindGestures() {
-  var stage = $('mod-stage'), x0 = 0, y0 = 0, t0 = 0;
+  var stage = $('mod-stage'), x0 = 0, y0 = 0, t0 = 0, armed = 0;
+
+  function dragStart(x, y) { x0 = x; y0 = y; t0 = Date.now(); armed = 1; }
+  function dragEnd(x, y) {
+    if (!armed) return;
+    armed = 0;
+    var dx = x - x0, dy = y - y0;
+    if (Date.now() - t0 > 700) return;
+    if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.6) modStep(dx < 0 ? 1 : -1);
+    else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.6) closeMod();
+  }
+
   if (stage) {
-    stage.addEventListener('touchstart', function (e) {
-      if (!e.touches || e.touches.length !== 1) return;
-      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
-    }, { passive: true });
-    stage.addEventListener('touchend', function (e) {
-      if (!e.changedTouches || !e.changedTouches.length) return;
-      var dx = e.changedTouches[0].clientX - x0;
-      var dy = e.changedTouches[0].clientY - y0;
-      if (Date.now() - t0 > 700) return;
-      if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.6) modStep(dx < 0 ? 1 : -1);
-      else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.6) closeMod();
-    }, { passive: true });
+    if (global.PointerEvent) {
+      // One path for finger, pen and mouse, so dragging flips the photo on a
+      // desktop too instead of only on a touchscreen.
+      stage.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        dragStart(e.clientX, e.clientY);
+        // Stop the browser from starting its own image drag mid-gesture.
+        if (e.pointerType === 'mouse') e.preventDefault();
+      });
+      stage.addEventListener('pointerup', function (e) { dragEnd(e.clientX, e.clientY); });
+      stage.addEventListener('pointercancel', function () { armed = 0; });
+      stage.addEventListener('pointerleave', function () { armed = 0; });
+    } else {
+      stage.addEventListener('touchstart', function (e) {
+        if (!e.touches || e.touches.length !== 1) return;
+        dragStart(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      stage.addEventListener('touchend', function (e) {
+        if (!e.changedTouches || !e.changedTouches.length) return;
+        dragEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+      }, { passive: true });
+    }
   }
   document.addEventListener('keydown', function (e) {
     if ($('mod').className.indexOf('on') < 0) return;
     if (e.key === 'ArrowRight') modStep(1);
     else if (e.key === 'ArrowLeft') modStep(-1);
     else if (e.key === 'Escape') closeMod();
+  });
+}
+/* The chip and tool rows scroll sideways whenever the window is too narrow to
+   hold them. A finger drags them already; a mouse had only the wheel, so give
+   it the same drag — and swallow the click that ends a real drag, or letting go
+   over a chip would also press it. */
+function bindDragScroll() {
+  if (!global.PointerEvent) return;
+  each(document.querySelectorAll('.bar,.subbar,.chips'), function (row) {
+    var px = 0, sl = 0, on = 0, moved = 0;
+    row.addEventListener('pointerdown', function (e) {
+      moved = 0;
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      if (row.scrollWidth <= row.clientWidth + 1) return;
+      px = e.clientX; sl = row.scrollLeft; on = 1;
+    });
+    row.addEventListener('pointermove', function (e) {
+      if (!on) return;
+      var d = e.clientX - px;
+      if (!moved && Math.abs(d) < 4) return;
+      moved = 1;
+      row.scrollLeft = sl - d;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    function stop() { on = 0; }
+    row.addEventListener('pointerup', stop);
+    row.addEventListener('pointercancel', stop);
+    row.addEventListener('pointerleave', stop);
+    row.addEventListener('click', function (e) {
+      if (moved) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
   });
 }
 function bindInfinite() {
@@ -886,6 +970,7 @@ function init() {
   $('btn-grp').textContent = T(S.grpDate ? 'group.byDate' : 'group.flat');
   $('save_quality').value = S.svQuality;
   bindGestures();
+  bindDragScroll();
   bindInfinite();
   loadMore();
   updateStatline();

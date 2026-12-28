@@ -43,14 +43,18 @@
   </div>
 
   <div id="v-grid-wrap">
-    <div class="subbar">
-      <select class="sel-in" id="date-sel" onchange="Z.setDate(this.value)"></select>
-      <button class="chip on sm" id="btn-grp" data-t="group.byDate" onclick="Z.toggleGrp()"></button>
-      <button class="chip sm" id="btn-unsaved" data-t="saved.onlyUnsaved" onclick="Z.toggleUnsaved()"></button>
-      <div class="dens" id="dens">
-        <button class="dn" data-d="l" onclick="Z.setDens('l')"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.0" y="3.0" width="18.0" height="18.0" rx="1.2" fill="currentColor"/></svg></button>
-        <button class="dn on" data-d="m" onclick="Z.setDens('m')"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="1.6" y="1.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/><rect x="13.6" y="1.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/><rect x="1.6" y="13.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/><rect x="13.6" y="13.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/></svg></button>
-        <button class="dn" data-d="s" onclick="Z.setDens('s')"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="1.0" y="1.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="9.0" y="1.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="17.0" y="1.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="1.0" y="9.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="9.0" y="9.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="17.0" y="9.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="1.0" y="17.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="9.0" y="17.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="17.0" y="17.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/></svg></button>
+    <div class="barwrap sub">
+      <div class="subbar">
+        <select class="sel-in" id="date-sel" onchange="Z.setDate(this.value)"></select>
+        <button class="chip on sm" id="btn-grp" data-t="group.byDate" onclick="Z.toggleGrp()"></button>
+        <button class="chip sm" id="btn-unsaved" data-t="saved.onlyUnsaved" onclick="Z.toggleUnsaved()"></button>
+      </div>
+      <div class="bar-fix">
+        <div class="dens" id="dens">
+          <button class="dn" data-d="l" onclick="Z.setDens('l')"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="3.0" y="3.0" width="18.0" height="18.0" rx="1.2" fill="currentColor"/></svg></button>
+          <button class="dn on" data-d="m" onclick="Z.setDens('m')"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="1.6" y="1.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/><rect x="13.6" y="1.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/><rect x="1.6" y="13.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/><rect x="13.6" y="13.6" width="8.8" height="8.8" rx="1.2" fill="currentColor"/></svg></button>
+          <button class="dn" data-d="s" onclick="Z.setDens('s')"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="1.0" y="1.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="9.0" y="1.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="17.0" y="1.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="1.0" y="9.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="9.0" y="9.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="17.0" y="9.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="1.0" y="17.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="9.0" y="17.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/><rect x="17.0" y="17.0" width="6.0" height="6.0" rx="1.2" fill="currentColor"/></svg></button>
+        </div>
       </div>
     </div>
     <div id="gal-body"></div>

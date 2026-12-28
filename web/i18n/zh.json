@@ -117,5 +117,13 @@
   "toast.apPassShort": "AP 热点密码至少需要 8 位。",
   "toast.cfgSaved": "已保存到相机 /setting/zvc/share.ini。",
   "toast.cfgApply": "配置已保存，正在重启相机 Wi-Fi…",
-  "toast.cfgFail": "保存失败。"
+  "toast.cfgFail": "保存失败。",
+
+  "cfg.pass.keep": "已设置，留空则保持不变",
+  "cfg.pass.none": "未设置",
+  "auth.doctitle": "ZV-E10 无线快传 · 访问验证",
+  "auth.title": "无线快传验证",
+  "auth.hint": "请扫描相机上的二维码自动登录，或输入相机屏幕显示的 8 位 PIN 码。",
+  "auth.placeholder": "输入 8 位 PIN 码",
+  "auth.submit": "解锁访问"
 }

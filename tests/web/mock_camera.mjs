@@ -7,6 +7,8 @@ import path from 'node:path';
 
 const MIME = { '.jpg': 'image/jpeg', '.JPG': 'image/jpeg', '.mp4': 'video/mp4', '.arw': 'application/octet-stream' };
 
+const PASS_FIELDS = ['ap_pass', 'sta_pass', 'ftp_pass'];
+
 export function startMock({ pageHtml, fixturesDir, port = 0 }) {
   const media = JSON.parse(fs.readFileSync(path.join(fixturesDir, 'media.json'), 'utf8')).items;
   const byPath = new Map(media.map((it) => [it.path, it]));
@@ -135,12 +137,27 @@ export function startMock({ pageHtml, fixturesDir, port = 0 }) {
       return sendJson(res, { ok: true, total: media.length, mp4: media.filter((i) => i.kind === 'mp4').length });
     }
 
-    if (p === '/api/config' && req.method === 'GET') return sendJson(res, config);
+    if (p === '/api/config' && req.method === 'GET') {
+      // Mirror the camera since #188: the passwords never leave the body, only
+      // a flag saying one is stored.
+      const safe = {};
+      for (const [k, v] of Object.entries(config)) {
+        if (PASS_FIELDS.includes(k)) safe[k + '_set'] = v ? 1 : 0;
+        else safe[k] = v;
+      }
+      return sendJson(res, safe);
+    }
     if (p === '/api/config' && req.method === 'POST') {
       const body = await readBody(req);
       let obj = {};
       try { obj = JSON.parse(body); } catch { return sendJson(res, { ok: false }, 400); }
       stats.configPosts.push(obj);
+      // An absent password field means "leave it alone"; *_pass_clear empties it.
+      for (const k of PASS_FIELDS) {
+        if (obj[k + '_clear']) { obj[k] = ''; }
+        else if (!(k in obj)) { delete obj[k]; }
+        delete obj[k + '_clear'];
+      }
       config = Object.assign({}, config, obj);
       return sendJson(res, { ok: true });
     }

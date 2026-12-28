@@ -117,5 +117,13 @@
   "toast.apPassShort": "AP 熱點密碼至少需要 8 位。",
   "toast.cfgSaved": "已儲存到相機 /setting/zvc/share.ini。",
   "toast.cfgApply": "設定已儲存，正在重啟相機 Wi-Fi…",
-  "toast.cfgFail": "儲存失敗。"
+  "toast.cfgFail": "儲存失敗。",
+
+  "cfg.pass.keep": "已設定，留空則保持不變",
+  "cfg.pass.none": "未設定",
+  "auth.doctitle": "ZV-E10 無線快傳 · 存取驗證",
+  "auth.title": "無線快傳驗證",
+  "auth.hint": "請掃描相機上的 QR 碼自動登入，或輸入相機螢幕顯示的 8 位 PIN 碼。",
+  "auth.placeholder": "輸入 8 位 PIN 碼",
+  "auth.submit": "解鎖存取"
 }

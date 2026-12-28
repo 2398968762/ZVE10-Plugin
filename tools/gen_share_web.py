@@ -26,6 +26,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
 I18N = os.path.join(WEB, "i18n")
+AUTH = os.path.join(WEB, "auth.html")
 OUT = os.path.join(ROOT, "include", "zvp_share_web.h")
 
 # Order matters: it fixes the order of the #if chain and of the generated macros.
@@ -52,6 +53,7 @@ CSS_MARK = "/*__ZVP_CSS__*/"
 JS_MARK = "/*__ZVP_JS__*/"
 I18N_MARK = "/*__ZVP_I18N__*/"
 HTML_LANG_MARK = "__ZVP_HTML_LANG__"
+T_MARK = re.compile(r"__T:([A-Za-z0-9_.]+)__")
 
 
 def read(path: str) -> str:
@@ -146,6 +148,31 @@ def emit_literal(text: str, indent: str = "    ") -> str:
     return "\n".join('%s"%s"' % (indent, c) for c in c_chunks(text))
 
 
+def html_escape(text: str) -> str:
+    return (text.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def auth_page(lang: str, d: dict[str, str], shell: str) -> str:
+    """Fill the PIN page for one language.
+
+    This page is served before the share cookie exists, so it carries no script
+    and no runtime dictionary: the build language is substituted here and the
+    #if chain picks the one copy that ships.
+    """
+    def sub(m: "re.Match[str]") -> str:
+        key = m.group(1)
+        if key not in d:
+            raise SystemExit("web/auth.html wants a key no dictionary has: %s" % key)
+        return html_escape(d[key])
+
+    out = T_MARK.sub(sub, shell).replace(HTML_LANG_MARK, HTML_LANG[lang])
+    left = T_MARK.search(out)
+    if left:
+        raise SystemExit("web/auth.html still holds %s" % left.group(0))
+    return out
+
+
 def load_dicts() -> dict[str, dict[str, str]]:
     dicts: dict[str, dict[str, str]] = {}
     for lang in LANGS:
@@ -173,7 +200,11 @@ def build_header() -> str:
     html = read(os.path.join(WEB, "index.html"))
     css = minify_css(read(os.path.join(WEB, "app.css")))
     js = minify_js(read(os.path.join(WEB, "app.js")))
+    auth = minify_html(read(AUTH))
     dicts = load_dicts()
+
+    if HTML_LANG_MARK not in auth:
+        raise SystemExit("web/auth.html lost its %s placeholder" % HTML_LANG_MARK)
 
     for mark in (CSS_MARK, JS_MARK, I18N_MARK, HTML_LANG_MARK):
         if mark not in html:
@@ -204,6 +235,14 @@ def build_header() -> str:
         w(" \\\n".join(frag.splitlines()))
         w("")
 
+    w("/* The PIN page, one copy per language. Only the copy the #if chain below")
+    w(" * selects is referenced, so the other six cost nothing in the .so. */")
+    for lang in LANGS:
+        w("#define ZVP_WEB_AUTH_%s \\" % lang.upper())
+        frag = emit_literal(auth_page(lang, dicts[lang], auth), indent="    ")
+        w(" \\\n".join(frag.splitlines()))
+        w("")
+
     w("#define ZVP_WEB_LANG_NAMES \\")
     names = json.dumps({k: LANG_NAMES[k] for k in LANGS}, ensure_ascii=False, separators=(",", ":"))
     w(" \\\n".join(emit_literal(names, indent="    ").splitlines()))
@@ -219,11 +258,13 @@ def build_header() -> str:
         w('#  define ZVP_WEB_ACTIVE_CODE "%s"' % lang)
         w('#  define ZVP_WEB_ACTIVE_HTML_LANG "%s"' % HTML_LANG[lang])
         w("#  define ZVP_WEB_ACTIVE_DICT ZVP_WEB_DICT_%s" % lang.upper())
+        w("#  define ZVP_WEB_AUTH_ACTIVE ZVP_WEB_AUTH_%s" % lang.upper())
         first = False
     w("#else")
     w('#  define ZVP_WEB_ACTIVE_CODE "zh"')
     w('#  define ZVP_WEB_ACTIVE_HTML_LANG "%s"' % HTML_LANG["zh"])
     w("#  define ZVP_WEB_ACTIVE_DICT ZVP_WEB_DICT_ZH")
+    w("#  define ZVP_WEB_AUTH_ACTIVE ZVP_WEB_AUTH_ZH")
     w("#endif")
     w("")
     w("/* Which dictionaries travel with the build. Default: the UI language plus")
@@ -246,6 +287,8 @@ def build_header() -> str:
     w('    "window.ZVP_LANG_NAMES=" ZVP_WEB_LANG_NAMES ";"')
     w(emit_literal(tail))
     w("    ;")
+    w("")
+    w("static const char g_zvp_share_auth_html[] = ZVP_WEB_AUTH_ACTIVE;")
     w("")
     w("#endif /* ZVP_SHARE_WEB_H */")
     return "\n".join(L) + "\n"

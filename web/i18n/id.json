@@ -117,5 +117,13 @@
   "toast.apPassShort": "Kata sandi hotspot minimal 8 karakter.",
   "toast.cfgSaved": "Tersimpan ke /setting/zvc/share.ini di kamera.",
   "toast.cfgApply": "Tersimpan. Memulai ulang Wi-Fi kamera…",
-  "toast.cfgFail": "Gagal menyimpan."
+  "toast.cfgFail": "Gagal menyimpan.",
+
+  "cfg.pass.keep": "Sudah diatur — kosongkan untuk tetap",
+  "cfg.pass.none": "Belum diatur",
+  "auth.doctitle": "ZV-E10 Berbagi Nirkabel · Verifikasi",
+  "auth.title": "Verifikasi berbagi nirkabel",
+  "auth.hint": "Pindai kode QR pada kamera untuk masuk otomatis, atau masukkan PIN 8 digit yang tampil di layar kamera.",
+  "auth.placeholder": "Masukkan PIN 8 digit",
+  "auth.submit": "Buka kunci"
 }

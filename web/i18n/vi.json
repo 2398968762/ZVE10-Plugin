@@ -117,5 +117,13 @@
   "toast.apPassShort": "Mật khẩu điểm phát phải từ 8 ký tự.",
   "toast.cfgSaved": "Đã lưu vào /setting/zvc/share.ini trên máy ảnh.",
   "toast.cfgApply": "Đã lưu. Đang khởi động lại Wi-Fi máy ảnh…",
-  "toast.cfgFail": "Lưu không thành công."
+  "toast.cfgFail": "Lưu không thành công.",
+
+  "cfg.pass.keep": "Đã đặt — để trống nếu giữ nguyên",
+  "cfg.pass.none": "Chưa đặt",
+  "auth.doctitle": "ZV-E10 Chia sẻ không dây · Xác thực",
+  "auth.title": "Xác thực chia sẻ không dây",
+  "auth.hint": "Quét mã QR trên máy ảnh để vào thẳng, hoặc nhập mã PIN 8 ký tự hiện trên màn hình máy ảnh.",
+  "auth.placeholder": "Nhập mã PIN 8 ký tự",
+  "auth.submit": "Mở khoá"
 }
