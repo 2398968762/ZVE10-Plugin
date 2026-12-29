@@ -4088,7 +4088,7 @@ static void test_zoom_lever_remap(void)
     assert(!zvp_input_is_zoom_keycode(ZVP_KEY_ISO));
 
     /* 验证全部 28 个配置项的标签与目标键码表有效性（虚拟模式拨盘、姿势引导与手动 AWB 锁定不占原厂键槽） */
-    assert(ZVP_ZOOM_FUNC_COUNT == 28);
+    assert(ZVP_ZOOM_FUNC_COUNT == 29);
     for (uint32_t f = 0u; f < ZVP_ZOOM_FUNC_COUNT; f++) {
         const char *zh = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_ZH);
         const char *en = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_EN);
@@ -4100,12 +4100,30 @@ static void test_zoom_lever_remap(void)
             f == ZVP_ZOOM_FUNC_STOCK || f == ZVP_ZOOM_FUNC_DISABLE ||
             f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER ||
             f == ZVP_ZOOM_FUNC_MODE_DIAL || f == ZVP_ZOOM_FUNC_POSE_GUIDE ||
-            f == ZVP_ZOOM_FUNC_AWB_LOCK) {
+            f == ZVP_ZOOM_FUNC_AWB_LOCK || f == ZVP_ZOOM_FUNC_FALSE_COLOR) {
             assert(kc == 0u);
         } else {
             assert((kc & 0xFFFF0000u) == 0x15010000u);
         }
     }
+
+#if ZVP_FEAT_ZOOM_LEVER && ZVP_FEAT_COLOR_CAL
+    /* False Color on T: one count per press, repeats and release swallowed, W untouched, stock zoom in playback */
+    zvp_input_state_t fst;
+    zvp_input_init(&fst, ZVP_KEY_C1_DEFAULT);
+    zvp_input_set_zoom_map(&fst, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_FALSE_COLOR);
+    assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, true, 1000u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, true, 1020u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T_AUX, true, 1021u) == ZVP_ACT_CONSUME_SYS);
+    assert(fst.false_color_toggle_seq == 1u);
+    assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, false, 1050u) == ZVP_ACT_CONSUME_SYS);
+    assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, true, 1200u) == ZVP_ACT_CONSUME_SYS);
+    assert(fst.false_color_toggle_seq == 2u && fst.awb_lock_toggle_seq == 0u);
+    (void)zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, false, 1250u);
+    fst.playback_active = true;
+    assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, true, 1300u) == ZVP_ACT_NONE);
+    assert(fst.false_color_toggle_seq == 2u);
+#endif
 
     /* 虚拟槽分配：只使用活跃 getFuncEvent 表里存活的 3 个槽（C4 / B / C），
      * 绝不再分配失效的 AEL(0x15010120) / C2(0x15010320) / C3(0x15010350) */
