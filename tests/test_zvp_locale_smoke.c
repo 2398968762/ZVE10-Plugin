@@ -192,6 +192,13 @@ int main(void)
     assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_LUT_DRAWER, ZVP_LABEL_TW), "濾鏡抽屜") == 0);
     assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_FOCUS_FAR, ZVP_LABEL_EN), "MF Focus Far") == 0);
     assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_FOCUS_NEAR, ZVP_LABEL_EN), "MF Focus Near") == 0);
+    assert(strcmp(zvp_zoom_func_label(ZVP_ZOOM_FUNC_RACK_AB, ZVP_LABEL_EN), "Rack Focus A<->B") == 0);
+    assert_locale_text(ZVP_TR("A-B 自动拉焦", "A-B Rack Focus", "Chuyển nét A-B",
+                              "A-B ラックフォーカス", "โฟกัส A-B", "Rack Fokus A-B", "A-B 自動拉焦"));
+    assert_locale_text(ZVP_TR("保存 A 点", "Save Point A", "Lưu Điểm A",
+                              "A を保存", "บันทึกจุด A", "Simpan A", "儲存 A 點"));
+    assert_locale_text(ZVP_TR("拉向 B", "Pull to B", "Kéo về B",
+                              "B へ移動", "ดึงไป B", "Tarik ke B", "拉向 B"));
     assert_locale_text(ZVP_TR("手动对焦·远", "MF Focus Far", "Lấy nét xa",
                               "MF 遠距離", "ปรับโฟกัสไกล", "MF Fokus Jauh", "手動對焦·遠"));
     assert_locale_text(ZVP_TR("手动对焦·近", "MF Focus Near", "Lấy nét gần",

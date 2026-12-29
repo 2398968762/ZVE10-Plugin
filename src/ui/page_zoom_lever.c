@@ -602,6 +602,7 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
         ZVP_ZOOM_FUNC_STOCK,
         ZVP_ZOOM_FUNC_FOCUS_FAR,
         ZVP_ZOOM_FUNC_FOCUS_NEAR,
+        ZVP_ZOOM_FUNC_RACK_AB,
         ZVP_ZOOM_FUNC_EXP_FOCUS,
         ZVP_ZOOM_FUNC_WB,
         ZVP_ZOOM_FUNC_AEL,

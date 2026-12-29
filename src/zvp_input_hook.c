@@ -230,6 +230,11 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         "手动对焦·近", "MF Focus Near", "Lấy nét gần",
         "MF 近距離", "ปรับโฟกัสใกล้", "MF Fokus Dekat", "手動對焦·近"
     },
+    [ZVP_ZOOM_FUNC_RACK_AB] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "A-B自动拉焦", "Rack Focus A<->B", "Chuyển nét A<->B",
+        "A-B ラックフォーカス", "โฟกัส A<->B", "Rack Fokus A<->B", "A-B自動拉焦"
+    },
 };
 
 static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
@@ -347,12 +352,15 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
            func == ZVP_ZOOM_FUNC_AWB_LOCK ||
            func == ZVP_ZOOM_FUNC_FALSE_COLOR ||
            func == ZVP_ZOOM_FUNC_FOCUS_FAR ||
-           func == ZVP_ZOOM_FUNC_FOCUS_NEAR;
+           func == ZVP_ZOOM_FUNC_FOCUS_NEAR ||
+           func == ZVP_ZOOM_FUNC_RACK_AB;
 }
 
 bool zvp_zoom_is_focus_func(zvp_zoom_func_t func)
 {
-    return func == ZVP_ZOOM_FUNC_FOCUS_FAR || func == ZVP_ZOOM_FUNC_FOCUS_NEAR;
+    return func == ZVP_ZOOM_FUNC_FOCUS_FAR ||
+           func == ZVP_ZOOM_FUNC_FOCUS_NEAR ||
+           func == ZVP_ZOOM_FUNC_RACK_AB;
 }
 
 uint8_t zvp_input_clamp_zoom_focus_speed(uint8_t speed)
@@ -388,6 +396,71 @@ uint32_t zvp_zoom_focus_step_gap_ms(uint8_t speed)
     case 4u:  return 10u;  /* Fastest */
     default:  return 75u;
     }
+}
+
+uint32_t zvp_rack_step_gap_ms(uint8_t speed)
+{
+    /* Rack Focus 专用节拍：实机日志表明 <=20ms 会冲垮 0x4027 队列，55~280ms 稳定无丢步 */
+    switch (zvp_input_clamp_zoom_focus_speed(speed)) {
+    case 0u:  return 280u; /* Slowest */
+    case 1u:  return 190u; /* Slower */
+    case 2u:  return 130u; /* Normal */
+    case 3u:  return 85u;  /* Faster */
+    case 4u:  return 55u;  /* Fastest */
+    default:  return 130u;
+    }
+}
+
+int zvp_rack_eval_step(int32_t target_fd,
+                       int32_t cur_fd,
+                       int32_t start_fd,
+                       uint8_t base_speed,
+                       uint8_t *out_dir,
+                       int *out_drv_spd)
+{
+    (void)base_speed;
+    if (target_fd <= 0 || cur_fd <= 0) {
+        return -1;
+    }
+    /* 实机验证 drv_spd=3 为各 E 卡口镜头最稳定可动步长（spd=0/2 在多款镜头末段易不动作） */
+    const int drv = 3;
+    const int32_t k_inf = 100000;
+
+    if (target_fd >= k_inf) {
+        if (cur_fd >= k_inf) {
+            return 1;
+        }
+        if (out_dir) *out_dir = 1u; /* NEAR_TO_FAR */
+        if (out_drv_spd) *out_drv_spd = drv;
+        return 0;
+    }
+
+    if (cur_fd >= k_inf) {
+        if (out_dir) *out_dir = 2u; /* FAR_TO_NEAR */
+        if (out_drv_spd) *out_drv_spd = drv;
+        return 0;
+    }
+
+    int32_t tol = target_fd / 100;
+    if (tol < 5) tol = 5;
+    if (tol > 50) tol = 50;
+
+    bool moving_far = (start_fd > 0 && start_fd < k_inf)
+                          ? (target_fd >= start_fd)
+                          : (target_fd >= cur_fd);
+    if (moving_far) {
+        if (cur_fd >= target_fd - tol) {
+            return 1;
+        }
+    } else {
+        if (cur_fd <= target_fd + tol) {
+            return 1;
+        }
+    }
+
+    if (out_dir) *out_dir = (target_fd > cur_fd) ? 1u : 2u;
+    if (out_drv_spd) *out_drv_spd = drv;
+    return 0;
 }
 
 const char *zvp_zoom_focus_speed_label(uint8_t speed, zvp_label_lang_t lang)
@@ -1009,6 +1082,10 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
                 sync_zoom_focus_hold_flags(st);
                 return ZVP_ACT_CONSUME_SYS;
             }
+            if (func == ZVP_ZOOM_FUNC_RACK_AB) {
+                __atomic_add_fetch(&st->zoom_rack_toggle_seq, 1u, __ATOMIC_RELEASE);
+                return ZVP_ACT_CONSUME_SYS;
+            }
             return remap_act | ZVP_ACT_CONSUME_SYS;
         }
         return ZVP_ACT_CONSUME_SYS;
@@ -1022,7 +1099,8 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
             func == ZVP_ZOOM_FUNC_AWB_LOCK ||
             func == ZVP_ZOOM_FUNC_FALSE_COLOR ||
             func == ZVP_ZOOM_FUNC_FOCUS_FAR ||
-            func == ZVP_ZOOM_FUNC_FOCUS_NEAR) {
+            func == ZVP_ZOOM_FUNC_FOCUS_NEAR ||
+            func == ZVP_ZOOM_FUNC_RACK_AB) {
             return ZVP_ACT_CONSUME_SYS;
         }
         return remap_act | ZVP_ACT_CONSUME_SYS;

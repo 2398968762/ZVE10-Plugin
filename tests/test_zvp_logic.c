@@ -4096,8 +4096,8 @@ static void test_zoom_lever_remap(void)
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_T_AUX));
     assert(!zvp_input_is_zoom_keycode(ZVP_KEY_ISO));
 
-    /* 验证全部 31 个配置项的标签与目标键码表有效性（虚拟模式拨盘、姿势引导、手动 AWB 锁定、伪色与 MF 拨杆对焦不占原厂键槽） */
-    assert(ZVP_ZOOM_FUNC_COUNT == 31);
+    /* 验证全部 32 个配置项的标签与目标键码表有效性（虚拟模式拨盘、姿势引导、手动 AWB 锁定、伪色、MF 拨杆对焦与 A-B 拉焦不占原厂键槽） */
+    assert(ZVP_ZOOM_FUNC_COUNT == 32);
     for (uint32_t f = 0u; f < ZVP_ZOOM_FUNC_COUNT; f++) {
         const char *zh = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_ZH);
         const char *en = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_EN);
@@ -4110,7 +4110,8 @@ static void test_zoom_lever_remap(void)
             f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER ||
             f == ZVP_ZOOM_FUNC_MODE_DIAL || f == ZVP_ZOOM_FUNC_POSE_GUIDE ||
             f == ZVP_ZOOM_FUNC_AWB_LOCK || f == ZVP_ZOOM_FUNC_FALSE_COLOR ||
-            f == ZVP_ZOOM_FUNC_FOCUS_FAR || f == ZVP_ZOOM_FUNC_FOCUS_NEAR) {
+            f == ZVP_ZOOM_FUNC_FOCUS_FAR || f == ZVP_ZOOM_FUNC_FOCUS_NEAR ||
+            f == ZVP_ZOOM_FUNC_RACK_AB) {
             assert(kc == 0u);
         } else {
             assert((kc & 0xFFFF0000u) == 0x15010000u);
@@ -12364,6 +12365,41 @@ static void test_rec_lock_state_machine_and_zoom_lever(void)
     uint32_t act_r = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 14050u);
     assert(act_r == ZVP_ACT_CONSUME_SYS);
     assert(ist.awb_lock_toggle_seq == 1u);
+
+    /* 9. A-B Programmable Rack Focus: Zoom Lever toggle + pure closed-loop step logic */
+    assert(zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_RACK_AB));
+    assert(zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_RACK_AB));
+    zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_RACK_AB, ZVP_ZOOM_FUNC_STOCK, &plan);
+    assert(plan.vslot_used == 0u && plan.w_keycode == 0u);
+    zvp_input_set_zoom_map(&ist, ZVP_ZOOM_FUNC_RACK_AB, ZVP_ZOOM_FUNC_STOCK);
+    assert(ist.zoom_rack_toggle_seq == 0u);
+    assert(zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, true, 17000u) == ZVP_ACT_CONSUME_SYS);
+    assert(ist.zoom_rack_toggle_seq == 1u);
+    assert(zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 17100u) == ZVP_ACT_CONSUME_SYS);
+    assert(ist.zoom_rack_toggle_seq == 1u);
+
+    uint8_t rdir = 0u;
+    int rspd = -1;
+    assert(zvp_rack_step_gap_ms(0u) == 280u);
+    assert(zvp_rack_step_gap_ms(1u) == 190u);
+    assert(zvp_rack_step_gap_ms(2u) == 130u);
+    assert(zvp_rack_step_gap_ms(3u) == 85u);
+    assert(zvp_rack_step_gap_ms(4u) == 55u);
+    assert(zvp_rack_eval_step(0, 500, 500, 4u, &rdir, &rspd) == -1);
+    assert(zvp_rack_eval_step(1500, 500, 500, 4u, &rdir, &rspd) == 0);
+    assert(rdir == 1u && rspd == 3);
+    assert(zvp_rack_eval_step(1500, 1460, 500, 4u, &rdir, &rspd) == 0);
+    assert(rdir == 1u && rspd == 3);
+    assert(zvp_rack_eval_step(1500, 1485, 500, 4u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(1500, 1600, 500, 4u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(500, 1500, 1500, 2u, &rdir, &rspd) == 0);
+    assert(rdir == 2u && rspd == 3);
+    assert(zvp_rack_eval_step(500, 505, 1500, 2u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(65536000, 2000, 500, 4u, &rdir, &rspd) == 0);
+    assert(rdir == 1u);
+    assert(zvp_rack_eval_step(65536000, 65536000, 500, 4u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(800, 65536000, 65536000, 2u, &rdir, &rspd) == 0);
+    assert(rdir == 2u);
 #endif
 
     printf("  [OK] test_rec_lock_state_machine_and_zoom_lever\n");

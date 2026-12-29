@@ -790,7 +790,8 @@ void zvp_runtime_save_prefs(void)
     cfg.zoom_bk_v2_magic = ZVP_ZOOM_BK_V2_MAGIC;
     cfg.zoom_bk_written_mask = (uint8_t)(g_rt.zoom_bk.written_mask & ((1u << ZVP_ZOOM_VSLOT_COUNT) - 1u));
     memcpy(cfg.zoom_bk_v2_orig, g_rt.zoom_bk.orig, sizeof(cfg.zoom_bk_v2_orig));
-    memset(cfg.zoom_bk_v2_reserved, 0, sizeof(cfg.zoom_bk_v2_reserved));
+    cfg.zoom_bk_v2_reserved[0] = (uint8_t)((zvp_input_clamp_zoom_focus_speed(g_rt.rack_speed) + 1u) & 7u);
+    cfg.zoom_bk_v2_reserved[1] = 0u;
 #endif
 #if ZVP_FEAT_HIRES
     cfg.hires_mode = (uint8_t)g_rt.hires.mode;
@@ -1543,6 +1544,11 @@ static void load_prefs_and_apply(void)
             if (mf_spd_code >= 1u && mf_spd_code <= 5u) {
                 zvp_input_set_zoom_focus_speed(&g_rt.input, (uint8_t)(mf_spd_code - 1u));
             }
+        }
+        if (cfg.version >= ZVP_ZOOM_BK_PREFS_V2_VERSION &&
+            cfg.zoom_bk_v2_magic == ZVP_ZOOM_BK_V2_MAGIC &&
+            cfg.zoom_bk_v2_reserved[0] >= 1u && cfg.zoom_bk_v2_reserved[0] <= 5u) {
+            g_rt.rack_speed = (uint8_t)(cfg.zoom_bk_v2_reserved[0] - 1u);
         }
         zvp_input_set_zoom_map(&g_rt.input, wf, tf);
     }
@@ -3158,6 +3164,7 @@ void zvp_runtime_ui_frame_tick(void)
                          (__atomic_load_n(&g_rt.input.zoom_focus_far_held, __ATOMIC_ACQUIRE) != 0u) ||
                          (__atomic_load_n(&g_rt.input.zoom_focus_near_held, __ATOMIC_ACQUIRE) != 0u) ||
                          (g_rt.zoom_focus_pending_dir != 0u) ||
+                         g_rt.rack_running ||
 #endif
                          g_rt.input.c1_is_down || g_rt.input.fn_is_down;
         for (unsigned i = 0; i < ZVP_INPUT_MAX_EXTRA_FLOATS && !want_60hz; ++i) {

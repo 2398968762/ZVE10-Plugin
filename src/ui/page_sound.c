@@ -21,13 +21,22 @@ typedef enum {
 
 #define ZVP_TOOL_TOP_COLS   3
 #define ZVP_TOOL_CARD_W     196
+#if ZVP_FEAT_ZOOM_LEVER
+#define ZVP_TOOL_CARD_H     152
+#define ZVP_TOOL_TOP_Y      8
+#define ZVP_TOOL_SND_Y      166
+#define ZVP_TOOL_SND_H      138
+#else
 #define ZVP_TOOL_CARD_H     176
-#define ZVP_TOOL_CARD_GAP   10
 #define ZVP_TOOL_TOP_Y      12
 #define ZVP_TOOL_SND_Y      198
 #define ZVP_TOOL_SND_H      164
+#endif
+#define ZVP_TOOL_CARD_GAP   10
 #define ZVP_TOOL_SND_W_HALF 402
 #define ZVP_TOOL_SHARE_W    196
+#define ZVP_TOOL_RACK_Y     312
+#define ZVP_TOOL_RACK_H     52
 
 typedef struct zvp_tools_ui_ctx {
     zvp_tool_sub_t submode;
@@ -91,6 +100,12 @@ typedef struct zvp_tools_ui_ctx {
     lv_obj_t *lbl_share_desc;
     lv_obj_t *btn_share_open;
     lv_obj_t *lbl_share_open;
+#endif
+#if ZVP_FEAT_ZOOM_LEVER
+    lv_obj_t *card_rack;
+    lv_obj_t *lbl_rack_summary;
+    lv_obj_t *btn_rack_hud;
+    lv_obj_t *lbl_rack_hud;
 #endif
 } zvp_tools_ui_ctx_t;
 
@@ -164,6 +179,8 @@ static lv_obj_t *tools_first_focus(void)
     return s_tools.btn_snd_enable;
 #elif ZVP_FEAT_FILE_SHARE
     return s_tools.btn_share_open;
+#elif ZVP_FEAT_ZOOM_LEVER
+    return s_tools.btn_rack_hud;
 #else
     return NULL;
 #endif
@@ -249,6 +266,32 @@ static void tools_exit_to_bento(zvp_ui_t *ui)
 #else
     (void)prev;
 #endif
+}
+#endif
+
+#if ZVP_FEAT_ZOOM_LEVER
+static void trigger_rack_hud_toggle(zvp_runtime_t *rt, const char *src)
+{
+    if (!rt) return;
+    rt->rack_hud_visible = !rt->rack_hud_visible;
+    zvp_logf("[rack] hud(%s) -> %d", src ? src : "?", rt->rack_hud_visible ? 1 : 0);
+    if (rt->rack_hud_visible) {
+        rt->input.menu_visible = false;
+        zvp_ui_set_visible(&rt->ui, false);
+    } else {
+        zvp_ui_refresh(&rt->ui);
+        zvp_ui_sync_overlay(&rt->ui);
+    }
+}
+
+static void on_rack_hud_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt) {
+        zvp_ui_set_focus_obj(&rt->ui, s_tools.btn_rack_hud);
+        trigger_rack_hud_toggle(rt, "touch_btn");
+    }
 }
 #endif
 
@@ -411,21 +454,21 @@ static void build_top_card(lv_obj_t *parent, int col, int total_cols,
     lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, -8, 10);
 
     lv_obj_t *desc = zvp_ui_make_label(card, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(desc, 12, 42);
+    lv_obj_set_pos(desc, 12, ZVP_FEAT_ZOOM_LEVER ? 38 : 42);
     lv_obj_set_width(desc, card_w - 24);
     lv_label_set_long_mode(desc, LV_LABEL_LONG_CLIP);
 
     lv_obj_t *bp = lv_button_create(card);
-    lv_obj_set_pos(bp, 12, 86);
-    lv_obj_set_size(bp, card_w - 24, 36);
+    lv_obj_set_pos(bp, 12, ZVP_FEAT_ZOOM_LEVER ? 72 : 86);
+    lv_obj_set_size(bp, card_w - 24, ZVP_FEAT_ZOOM_LEVER ? 34 : 36);
     zvp_ui_style_m1_mini_btn(bp, ZVP_UI_TONE_AMBER);
     if (on_primary) lv_obj_add_event_cb(bp, on_primary, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lp = zvp_ui_make_label(bp, primary_txt, &zvp_font_zh20, ZVP_COLOR_FOCUS_AMBER);
     lv_obj_center(lp);
 
     lv_obj_t *bc = lv_button_create(card);
-    lv_obj_set_pos(bc, 12, 128);
-    lv_obj_set_size(bc, card_w - 24, 34);
+    lv_obj_set_pos(bc, 12, ZVP_FEAT_ZOOM_LEVER ? 112 : 128);
+    lv_obj_set_size(bc, card_w - 24, ZVP_FEAT_ZOOM_LEVER ? 32 : 34);
     zvp_ui_style_m1_mini_btn(bc, ZVP_UI_TONE_NEUTRAL);
     if (on_cfg) lv_obj_add_event_cb(bc, on_cfg, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lc = zvp_ui_make_label(bc, ZVP_TR("参数配置 >", "Config >", "Cài đặt >", "設定 >", "ตั้งค่า >", "Atur >", "引數配置 >"),
@@ -539,30 +582,30 @@ static void tools_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_center(s_tools.lbl_mini_enable);
 
     s_tools.btn_snd_prev = lv_button_create(s_tools.card_sound);
-    lv_obj_set_pos(s_tools.btn_snd_prev, ZVP_FEAT_FILE_SHARE ? 12 : 16, 56);
-    lv_obj_set_size(s_tools.btn_snd_prev, ZVP_FEAT_FILE_SHARE ? 50 : 64, 40);
+    lv_obj_set_pos(s_tools.btn_snd_prev, ZVP_FEAT_FILE_SHARE ? 12 : 16, ZVP_FEAT_ZOOM_LEVER ? 48 : 56);
+    lv_obj_set_size(s_tools.btn_snd_prev, ZVP_FEAT_FILE_SHARE ? 50 : 64, ZVP_FEAT_ZOOM_LEVER ? 36 : 40);
     zvp_ui_style_m1_mini_btn(s_tools.btn_snd_prev, ZVP_UI_TONE_NEUTRAL);
     lv_obj_add_event_cb(s_tools.btn_snd_prev, on_snd_prev_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lp = zvp_ui_make_label(s_tools.btn_snd_prev, "<", &zvp_font_zh24, ZVP_COLOR_WHITE);
     lv_obj_center(lp);
 
     s_tools.lbl_snd_name = zvp_ui_make_label(s_tools.card_sound, "Suha", &zvp_font_zh20, ZVP_COLOR_FOCUS_AMBER);
-    lv_obj_set_pos(s_tools.lbl_snd_name, ZVP_FEAT_FILE_SHARE ? 66 : 88, 62);
+    lv_obj_set_pos(s_tools.lbl_snd_name, ZVP_FEAT_FILE_SHARE ? 66 : 88, ZVP_FEAT_ZOOM_LEVER ? 54 : 62);
     lv_obj_set_width(s_tools.lbl_snd_name, ZVP_FEAT_FILE_SHARE ? 194 : 316);
     lv_obj_set_style_text_align(s_tools.lbl_snd_name, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(s_tools.lbl_snd_name, LV_LABEL_LONG_CLIP);
 
     s_tools.btn_snd_next = lv_button_create(s_tools.card_sound);
-    lv_obj_set_pos(s_tools.btn_snd_next, ZVP_FEAT_FILE_SHARE ? 264 : 412, 56);
-    lv_obj_set_size(s_tools.btn_snd_next, ZVP_FEAT_FILE_SHARE ? 50 : 64, 40);
+    lv_obj_set_pos(s_tools.btn_snd_next, ZVP_FEAT_FILE_SHARE ? 264 : 412, ZVP_FEAT_ZOOM_LEVER ? 48 : 56);
+    lv_obj_set_size(s_tools.btn_snd_next, ZVP_FEAT_FILE_SHARE ? 50 : 64, ZVP_FEAT_ZOOM_LEVER ? 36 : 40);
     zvp_ui_style_m1_mini_btn(s_tools.btn_snd_next, ZVP_UI_TONE_NEUTRAL);
     lv_obj_add_event_cb(s_tools.btn_snd_next, on_snd_next_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_t *ln = zvp_ui_make_label(s_tools.btn_snd_next, ">", &zvp_font_zh24, ZVP_COLOR_WHITE);
     lv_obj_center(ln);
 
     s_tools.btn_snd_test = lv_button_create(s_tools.card_sound);
-    lv_obj_set_pos(s_tools.btn_snd_test, ZVP_FEAT_FILE_SHARE ? 320 : 486, 56);
-    lv_obj_set_size(s_tools.btn_snd_test, ZVP_FEAT_FILE_SHARE ? 70 : 106, 40);
+    lv_obj_set_pos(s_tools.btn_snd_test, ZVP_FEAT_FILE_SHARE ? 320 : 486, ZVP_FEAT_ZOOM_LEVER ? 48 : 56);
+    lv_obj_set_size(s_tools.btn_snd_test, ZVP_FEAT_FILE_SHARE ? 70 : 106, ZVP_FEAT_ZOOM_LEVER ? 36 : 40);
     zvp_ui_style_m1_mini_btn(s_tools.btn_snd_test, ZVP_UI_TONE_NEUTRAL);
     lv_obj_add_event_cb(s_tools.btn_snd_test, on_snd_test_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lt = zvp_ui_make_label(s_tools.btn_snd_test, ZVP_TR("试听", "Play", "Nghe", "試聴", "ฟัง", "Putar", "試聽"),
@@ -570,7 +613,7 @@ static void tools_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_obj_center(lt);
 
     s_tools.lbl_snd_status = zvp_ui_make_label(s_tools.card_sound, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_tools.lbl_snd_status, ZVP_FEAT_FILE_SHARE ? 12 : 16, 112);
+    lv_obj_set_pos(s_tools.lbl_snd_status, ZVP_FEAT_FILE_SHARE ? 12 : 16, ZVP_FEAT_ZOOM_LEVER ? 98 : 112);
     lv_obj_set_width(s_tools.lbl_snd_status, ZVP_FEAT_FILE_SHARE ? 378 : 576);
     lv_label_set_long_mode(s_tools.lbl_snd_status, LV_LABEL_LONG_CLIP);
 #endif /* ZVP_FEAT_SOUND */
@@ -601,8 +644,8 @@ static void tools_build(zvp_ui_t *ui, lv_obj_t *page)
     lv_label_set_long_mode(s_tools.lbl_share_desc, LV_LABEL_LONG_CLIP);
 
     s_tools.btn_share_open = lv_button_create(s_tools.card_share);
-    lv_obj_set_pos(s_tools.btn_share_open, 12, 108);
-    lv_obj_set_size(s_tools.btn_share_open, share_w - 24, 42);
+    lv_obj_set_pos(s_tools.btn_share_open, 12, ZVP_FEAT_ZOOM_LEVER ? 86 : 108);
+    lv_obj_set_size(s_tools.btn_share_open, share_w - 24, ZVP_FEAT_ZOOM_LEVER ? 40 : 42);
     zvp_ui_style_m1_mini_btn(s_tools.btn_share_open, ZVP_UI_TONE_AMBER);
     lv_obj_add_event_cb(s_tools.btn_share_open, on_share_clicked, LV_EVENT_CLICKED, NULL);
     s_tools.lbl_share_open = zvp_ui_make_label(s_tools.btn_share_open,
@@ -612,6 +655,38 @@ static void tools_build(zvp_ui_t *ui, lv_obj_t *page)
 
     zvp_ui_share_subpage_build(ui, page, tools_exit_to_bento);
 #endif /* ZVP_FEAT_FILE_SHARE */
+
+#if ZVP_FEAT_ZOOM_LEVER
+    int32_t rack_y = (s_tools.top_col_count > 0 || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE)
+                         ? ((ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE) ? ZVP_TOOL_RACK_Y : ZVP_TOOL_SND_Y)
+                         : ZVP_TOOL_TOP_Y;
+    s_tools.card_rack = zvp_ui_make_panel(s_tools.bento_box, 16, rack_y, 608, ZVP_TOOL_RACK_H, LV_OPA_COVER);
+    lv_obj_set_style_bg_color(s_tools.card_rack, ZVP_COLOR_M1_CARD, 0);
+
+    lv_obj_t *lt_rk = zvp_ui_make_label(s_tools.card_rack,
+                                        ZVP_TR("A-B 自动拉焦", "A-B Rack Focus", "Chuyển nét A-B",
+                                               "A-B ラックフォーカス", "โฟกัส A-B", "Rack Fokus A-B", "A-B 自動拉焦"),
+                                        &zvp_font_zh20, ZVP_COLOR_WHITE);
+    lv_obj_set_pos(lt_rk, 14, 14);
+    lv_obj_set_width(lt_rk, 184);
+    lv_label_set_long_mode(lt_rk, LV_LABEL_LONG_CLIP);
+
+    s_tools.lbl_rack_summary = zvp_ui_make_label(s_tools.card_rack, "A:--  B:--", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+    lv_obj_set_pos(s_tools.lbl_rack_summary, 204, 15);
+    lv_obj_set_width(s_tools.lbl_rack_summary, 224);
+    lv_label_set_long_mode(s_tools.lbl_rack_summary, LV_LABEL_LONG_CLIP);
+
+    s_tools.btn_rack_hud = lv_button_create(s_tools.card_rack);
+    lv_obj_set_pos(s_tools.btn_rack_hud, 434, 8);
+    lv_obj_set_size(s_tools.btn_rack_hud, 162, 36);
+    zvp_ui_style_m1_mini_btn(s_tools.btn_rack_hud, ZVP_UI_TONE_AMBER);
+    lv_obj_add_event_cb(s_tools.btn_rack_hud, on_rack_hud_clicked, LV_EVENT_CLICKED, NULL);
+    s_tools.lbl_rack_hud = zvp_ui_make_label(s_tools.btn_rack_hud,
+                                             ZVP_TR("浮窗: 关", "Live HUD: OFF", "HUD: Tắt",
+                                                    "HUD: 切", "HUD: ปิด", "HUD: OFF", "浮窗: 關"),
+                                             &zvp_font_zh18, ZVP_COLOR_FOCUS_AMBER);
+    lv_obj_center(s_tools.lbl_rack_hud);
+#endif /* ZVP_FEAT_ZOOM_LEVER */
 
 #if ZVP_FEAT_FOCUS_BRACKET
     s_tools.sub_fb = lv_obj_create(page);
@@ -818,6 +893,23 @@ static void tools_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         zvp_ui_share_subpage_refresh(ui, rt);
     }
 #endif /* ZVP_FEAT_FILE_SHARE */
+
+#if ZVP_FEAT_ZOOM_LEVER
+    if (s_tools.card_rack) {
+        char da[16], db[16], rsum[48];
+        zvp_ui_rack_fmt_dist(rt->rack_a_fd, rt->rack_a_valid, da, sizeof(da));
+        zvp_ui_rack_fmt_dist(rt->rack_b_fd, rt->rack_b_valid, db, sizeof(db));
+        snprintf(rsum, sizeof(rsum), "A:%s  B:%s", da, db);
+        zvp_ui_set_label_if_changed(s_tools.lbl_rack_summary, rsum);
+        zvp_ui_set_m1_card_active(s_tools.card_rack, rt->rack_hud_visible || rt->rack_running);
+        zvp_ui_set_mini_btn_tone(s_tools.btn_rack_hud,
+                                 rt->rack_hud_visible ? ZVP_UI_TONE_GREEN : ZVP_UI_TONE_AMBER);
+        zvp_ui_set_label_if_changed(s_tools.lbl_rack_hud,
+                                    rt->rack_hud_visible
+                                        ? ZVP_TR("浮窗: 开", "Live HUD: ON", "HUD: Bật", "HUD: 入", "HUD: เปิด", "HUD: ON", "浮窗: 開")
+                                        : ZVP_TR("开启浮窗 >", "Open HUD >", "Mở HUD >", "HUDを開く >", "เปิด HUD >", "Buka HUD >", "開啟浮窗 >"));
+    }
+#endif
 }
 
 static void tools_sync_overlay(zvp_ui_t *ui, const zvp_runtime_t *rt)
@@ -1055,6 +1147,10 @@ static bool tools_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 #if ZVP_FEAT_FILE_SHARE
                 else if (s_tools.btn_share_open) zvp_ui_set_focus_obj(ui, s_tools.btn_share_open);
 #endif
+            } else if (act_mask & ZVP_ACT_NAV_DOWN) {
+#if ZVP_FEAT_ZOOM_LEVER
+                if (s_tools.btn_rack_hud) zvp_ui_set_focus_obj(ui, s_tools.btn_rack_hud);
+#endif
             } else if (act_mask & ZVP_ACT_NAV_ENTER) {
                 if (i == 0) zvp_ui_sound_trigger_step(-1, "key");
                 else if (i == 1) zvp_ui_sound_trigger_step(1, "key");
@@ -1078,8 +1174,32 @@ static bool tools_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
             if (s_tools.top_col_count > 0) tools_focus_top(ui, s_tools.top_col_count - 1, true);
             else zvp_ui_shell_focus_active_tab(ui);
 #endif
+        } else if (act_mask & (ZVP_ACT_NAV_DOWN | ZVP_ACT_DIAL_NEXT)) {
+#if ZVP_FEAT_ZOOM_LEVER
+            if (s_tools.btn_rack_hud) zvp_ui_set_focus_obj(ui, s_tools.btn_rack_hud);
+#endif
         } else if (act_mask & ZVP_ACT_NAV_ENTER) {
             tools_enter_subpage(ui, ZVP_TOOL_SUB_SHARE);
+        }
+        return true;
+    }
+#endif
+
+#if ZVP_FEAT_ZOOM_LEVER
+    if (cur == s_tools.btn_rack_hud) {
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
+#if ZVP_FEAT_FILE_SHARE
+            if (s_tools.btn_share_open) zvp_ui_set_focus_obj(ui, s_tools.btn_share_open);
+            else
+#endif
+#if ZVP_FEAT_SOUND
+            if (s_tools.btn_snd_test) zvp_ui_set_focus_obj(ui, s_tools.btn_snd_test);
+            else
+#endif
+            if (s_tools.top_col_count > 0) tools_focus_top(ui, s_tools.top_col_count - 1, true);
+            else zvp_ui_shell_focus_active_tab(ui);
+        } else if (act_mask & ZVP_ACT_NAV_ENTER) {
+            trigger_rack_hud_toggle(rt, "key");
         }
         return true;
     }

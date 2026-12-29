@@ -318,7 +318,8 @@ typedef enum zvp_zoom_func {
     ZVP_ZOOM_FUNC_FALSE_COLOR    = 28, /* False Color on/off, monitor only (plugin action, no stock key slot) */
     ZVP_ZOOM_FUNC_FOCUS_FAR      = 29, /* 手动对焦·远（纯插件动作，驱动电子对焦往远） */
     ZVP_ZOOM_FUNC_FOCUS_NEAR     = 30, /* 手动对焦·近（纯插件动作，驱动电子对焦往近） */
-    ZVP_ZOOM_FUNC_COUNT          = 31
+    ZVP_ZOOM_FUNC_RACK_AB        = 31, /* A-B 自动拉焦切换（在 A/B 焦点间平滑驱动对焦） */
+    ZVP_ZOOM_FUNC_COUNT          = 32
 } zvp_zoom_func_t;
 
 /* 存活虚拟槽位数量：槽 0 = C4 (0x150103A0，机身无物理键)，
@@ -473,6 +474,7 @@ typedef struct zvp_input_state {
     volatile uint32_t zoom_focus_near_req_seq;
     volatile uint8_t  zoom_focus_far_held;
     volatile uint8_t  zoom_focus_near_held;
+    volatile uint32_t zoom_rack_toggle_seq; /* 变焦拨杆一键触发 A<->B 拉焦原子计数 */
 
     /* 零浮窗姿势引导 V2：W/T 无冲突临时顺序切姿 + 调参 15% 淡出触发（零占 act_mask / Backup 槽） */
     bool pose_active;
@@ -523,6 +525,14 @@ uint8_t zvp_input_clamp_zoom_focus_speed(uint8_t speed);
 void zvp_input_set_zoom_focus_speed(zvp_input_state_t *st, uint8_t speed);
 int zvp_zoom_focus_drive_speed_for_preset(uint8_t speed);
 uint32_t zvp_zoom_focus_step_gap_ms(uint8_t speed);
+uint32_t zvp_rack_step_gap_ms(uint8_t speed);
+/* A-B Rack Focus 纯逻辑步进评估：返回 1=已到位, 0=需步进(*out_dir=1远/2近), -1=参数无效 */
+int zvp_rack_eval_step(int32_t target_fd,
+                       int32_t cur_fd,
+                       int32_t start_fd,
+                       uint8_t base_speed,
+                       uint8_t *out_dir,
+                       int *out_drv_spd);
 bool zvp_input_is_zoom_keycode(uint32_t keycode);
 uint32_t zvp_zoom_func_target_keycode(const zvp_input_state_t *st, bool is_w);
 typedef enum {
