@@ -1190,6 +1190,7 @@ static int mod_color_cal_init(zvp_runtime_t *rt, uint32_t c1_code)
     zvp_color_cal_platform_ops_t ccops;
     zvp_bridge_init_color_cal_ops(&ccops);
     zvp_color_cal_init(&rt->color_cal, &ccops);
+    rt->handled_false_color_seq = __atomic_load_n(&rt->input.false_color_toggle_seq, __ATOMIC_ACQUIRE);
     return 0;
 }
 
@@ -1245,6 +1246,20 @@ static bool mod_color_cal_tick(zvp_runtime_t *rt, uint64_t now_ms,
                      (unsigned)rt->color_cal.wake_reapply_count);
         }
     }
+    /* zoom lever -> False Color; same guards as the AWB lock: not before the boot guard clears, not while waking (#180) */
+    uint32_t fc_seq = __atomic_load_n(&rt->input.false_color_toggle_seq, __ATOMIC_ACQUIRE);
+    if (fc_seq != rt->handled_false_color_seq &&
+        (rt->wake_quiet_until_ms == 0u || now_ms >= rt->wake_quiet_until_ms + ZVP_WAKE_EXTRA_SETTLE_MS)) {
+        bool odd = ((fc_seq - rt->handled_false_color_seq) & 1u) != 0u;
+        rt->handled_false_color_seq = fc_seq;
+        if (rt->guard_cleared && odd) {
+            bool next = !rt->color_cal.false_color;
+            int fc_rc = zvp_color_cal_set_false_color(&rt->color_cal, next, false, now_ms);
+            rt->color_cal.cfg_dirty = true; /* saved by the debounce, not on every press */
+            rt->color_cal.cfg_dirty_ms = now_ms;
+            zvp_logf("[cal] false_color -> %d (zoom lever) rc=%d", next ? 1 : 0, fc_rc);
+        }
+    }
     uint32_t prev_cal_reapply = rt->color_cal.reapply_count;
     bool prev_hw_br = rt->color_cal.has_hw_bright;
     uint8_t prev_br_lv = rt->color_cal.active_bright;
@@ -1268,7 +1283,11 @@ static bool mod_color_cal_tick(zvp_runtime_t *rt, uint64_t now_ms,
 
 static bool mod_color_cal_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 {
-    (void)now_ms;
+    if (rt->wake_quiet_until_ms == 0u || now_ms >= rt->wake_quiet_until_ms + ZVP_WAKE_EXTRA_SETTLE_MS) {
+        if (__atomic_load_n(&rt->input.false_color_toggle_seq, __ATOMIC_ACQUIRE) != rt->handled_false_color_seq) {
+            return true;
+        }
+    }
     return zvp_color_cal_needs_fast_tick(&rt->color_cal);
 }
 

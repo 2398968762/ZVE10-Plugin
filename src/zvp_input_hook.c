@@ -212,6 +212,12 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         "AWB锁定", "AWB Lock", "Khóa AWB",
         "AWBロック", "ล็อก AWB", "Kunci AWB", "AWB鎖定"
     },
+    /* no stock key slot: monitor-only False Color on/off */
+    [ZVP_ZOOM_FUNC_FALSE_COLOR] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "伪色", "False Color", "Màu giả",
+        "偽色", "สีหลอก", "False Color", "偽色"
+    },
 };
 
 static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
@@ -326,7 +332,8 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
            func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
            func == ZVP_ZOOM_FUNC_MODE_DIAL ||
            func == ZVP_ZOOM_FUNC_POSE_GUIDE ||
-           func == ZVP_ZOOM_FUNC_AWB_LOCK;
+           func == ZVP_ZOOM_FUNC_AWB_LOCK ||
+           func == ZVP_ZOOM_FUNC_FALSE_COLOR;
 }
 
 zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
@@ -837,6 +844,11 @@ static bool zoom_func_is_enabled(zvp_zoom_func_t func)
         return false;
     }
 #endif
+#if !ZVP_FEAT_COLOR_CAL
+    if (func == ZVP_ZOOM_FUNC_FALSE_COLOR) {
+        return false;
+    }
+#endif
     return (uint32_t)func < (uint32_t)ZVP_ZOOM_FUNC_COUNT;
 }
 
@@ -898,6 +910,10 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
                 __atomic_add_fetch(&st->awb_lock_toggle_seq, 1u, __ATOMIC_RELEASE);
                 return ZVP_ACT_CONSUME_SYS;
             }
+            if (func == ZVP_ZOOM_FUNC_FALSE_COLOR) {
+                __atomic_add_fetch(&st->false_color_toggle_seq, 1u, __ATOMIC_RELEASE);
+                return ZVP_ACT_CONSUME_SYS;
+            }
             return remap_act | ZVP_ACT_CONSUME_SYS;
         }
         return ZVP_ACT_CONSUME_SYS;
@@ -907,7 +923,8 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
         if (func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
             func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
             func == ZVP_ZOOM_FUNC_POSE_GUIDE ||
-            func == ZVP_ZOOM_FUNC_AWB_LOCK) {
+            func == ZVP_ZOOM_FUNC_AWB_LOCK ||
+            func == ZVP_ZOOM_FUNC_FALSE_COLOR) {
             return ZVP_ACT_CONSUME_SYS;
         }
         return remap_act | ZVP_ACT_CONSUME_SYS;

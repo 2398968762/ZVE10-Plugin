@@ -536,6 +536,7 @@ typedef struct zvp_runtime {
 #endif
 #if ZVP_FEAT_COLOR_CAL
     zvp_color_cal_ctx_t color_cal;
+    uint32_t           handled_false_color_seq;
     bool                cal_resume_pending;
     char                cal_resume_reason[24];
 #endif
