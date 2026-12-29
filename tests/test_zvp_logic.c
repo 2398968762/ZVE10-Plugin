@@ -1224,6 +1224,15 @@ static void test_aspect_ratio_layout_and_state(void)
     zvp_aspect_cycle_par_mode(&ctx, 1); /* 回到自动 */
     assert(ctx.par_mode == ZVP_ASPECT_PAR_AUTO);
 
+    /* 3b. 验证新增 18 预设中的 4:3 与 2:1 计算准确 */
+    assert(pcnt == 18u);
+    assert(strcmp(presets[12].label, "4:3") == 0);
+    zvp_aspect_compute_layout(&lv_3_2, 1, 1, presets[12].ratio_num, presets[12].ratio_den, false, &ly);
+    assert(ly.frame_rect.w == 570 && ly.frame_rect.h == 428);
+    assert(strcmp(presets[14].label, "2:1") == 0);
+    zvp_aspect_compute_layout(&lv_3_2, 1, 1, presets[14].ratio_num, presets[14].ratio_den, false, &ly);
+    assert(ly.frame_rect.w == 640 && ly.frame_rect.h == 320);
+
     /* 4. 验证样式/辅助线/原厂 MENU/回放上下文隐藏隔离 */
     zvp_aspect_set_enabled(&ctx, true);
     zvp_aspect_update_camera_ui_state(&ctx, false, false);

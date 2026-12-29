@@ -71,6 +71,9 @@ int main(void)
     /* 1. Aspect */
     assert_locale_text(zvp_aspect_style_name(ZVP_ASPECT_STYLE_DIM_45));
     assert_locale_text(zvp_aspect_guide_name(ZVP_ASPECT_GUIDE_THIRDS));
+    assert_locale_text(zvp_aspect_guide_name(ZVP_ASPECT_GUIDE_CROSSHAIR));
+    assert_locale_text(zvp_aspect_guide_name(ZVP_ASPECT_GUIDE_SAFE_90));
+    assert_locale_text(zvp_aspect_guide_name(ZVP_ASPECT_GUIDE_DUAL_9_16));
     assert_locale_text(zvp_aspect_par_mode_name(ZVP_ASPECT_PAR_AUTO));
     size_t acnt = 0u;
     const zvp_aspect_preset_t *ap = zvp_aspect_get_presets(&acnt);
