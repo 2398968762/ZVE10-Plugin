@@ -780,8 +780,10 @@ void zvp_runtime_save_prefs(void)
     cfg.zoom_t_func = (uint8_t)g_rt.input.zoom_t_func;
     /* v8 kept these bytes zero. A tag also rejects stale reserved bytes. */
     cfg.zoom_reserved[0] = 0xd5u;
+    uint8_t mf_spd_code = (uint8_t)((zvp_input_clamp_zoom_focus_speed(g_rt.input.zoom_focus_speed) + 1u) & 7u);
     cfg.zoom_reserved[1] = (g_rt.input.dial_reverse ? 1u : 0u) |
-                           (g_rt.input.dial_center_enabled ? 2u : 0u);
+                           (g_rt.input.dial_center_enabled ? 2u : 0u) |
+                           (uint8_t)(mf_spd_code << 2);
     cfg.zoom_bk_saved = 0u;
     memset(cfg.zoom_bk_orig, 0, sizeof(cfg.zoom_bk_orig));
     cfg.zoom_bk_reserved[0] = 0u;
@@ -1534,9 +1536,13 @@ static void load_prefs_and_apply(void)
                                  ? zvp_zoom_migrate_v5_func(cfg.zoom_t_func)
                                  : (zvp_zoom_func_t)cfg.zoom_t_func;
         if (cfg.version >= ZVP_PREFS_VERSION_V13 && cfg.zoom_reserved[0] == 0xd5u &&
-            cfg.zoom_reserved[1] <= 3u) {
+            cfg.zoom_reserved[1] <= 31u) {
             g_rt.input.dial_reverse = (cfg.zoom_reserved[1] & 1u) != 0;
             g_rt.input.dial_center_enabled = (cfg.zoom_reserved[1] & 2u) != 0;
+            uint8_t mf_spd_code = (uint8_t)((cfg.zoom_reserved[1] >> 2) & 7u);
+            if (mf_spd_code >= 1u && mf_spd_code <= 5u) {
+                zvp_input_set_zoom_focus_speed(&g_rt.input, (uint8_t)(mf_spd_code - 1u));
+            }
         }
         zvp_input_set_zoom_map(&g_rt.input, wf, tf);
     }
@@ -2985,8 +2991,15 @@ static void runtime_on_animate_at(uint64_t now)
 #else
     bool lut_badge_overlay_active = false;
 #endif
+#if ZVP_FEAT_ZOOM_LEVER
+    bool zfocus_overlay_active = !g_rt.input.menu_visible && !g_rt.input.lut_drawer_open &&
+                                 !g_rt.input.playback_active &&
+                                 g_rt.zoom_focus_hud_until_ms != 0u;
+#else
+    bool zfocus_overlay_active = false;
+#endif
     bool status_overlay_active = temp_overlay_active || awbl_overlay_active ||
-                                 lut_badge_overlay_active;
+                                 lut_badge_overlay_active || zfocus_overlay_active;
     bool any_display_active = overlay_active || status_overlay_active || pose_overlay_active;
 #if ZVP_FEAT_ASPECT
     bool aspect_active = zvp_aspect_should_display(&g_rt.aspect, g_rt.input.menu_visible);
@@ -3140,6 +3153,11 @@ void zvp_runtime_ui_frame_tick(void)
 #endif
 #if ZVP_FEAT_FILM_BRACKET
                          zvp_fbrk_is_active(&g_rt.fbrk) ||
+#endif
+#if ZVP_FEAT_ZOOM_LEVER
+                         (__atomic_load_n(&g_rt.input.zoom_focus_far_held, __ATOMIC_ACQUIRE) != 0u) ||
+                         (__atomic_load_n(&g_rt.input.zoom_focus_near_held, __ATOMIC_ACQUIRE) != 0u) ||
+                         (g_rt.zoom_focus_pending_dir != 0u) ||
 #endif
                          g_rt.input.c1_is_down || g_rt.input.fn_is_down;
         for (unsigned i = 0; i < ZVP_INPUT_MAX_EXTRA_FLOATS && !want_60hz; ++i) {
@@ -4425,11 +4443,15 @@ void *_ZN12InputService11createEventEmh(void *self, unsigned long ev_id, unsigne
         }
         /* 防御性拦截：若禁用 W/T 且不在回放模式，阻止旁路变焦事件漏进 createEvent；回放模式恢复变焦杆缩放 */
         uint32_t base_s = ev32_s & 0xFFFFFFF0u;
-        if (base_s == ZVP_KEY_ZOOM_W && g_rt.input.zoom_w_func == ZVP_ZOOM_FUNC_DISABLE &&
+        if (base_s == ZVP_KEY_ZOOM_W &&
+            (g_rt.input.zoom_w_func == ZVP_ZOOM_FUNC_DISABLE ||
+             zvp_zoom_is_focus_func(g_rt.input.zoom_w_func)) &&
             !is_playback_open_fast()) {
             return NULL;
         }
-        if (base_s == ZVP_KEY_ZOOM_T && g_rt.input.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE &&
+        if (base_s == ZVP_KEY_ZOOM_T &&
+            (g_rt.input.zoom_t_func == ZVP_ZOOM_FUNC_DISABLE ||
+             zvp_zoom_is_focus_func(g_rt.input.zoom_t_func)) &&
             !is_playback_open_fast()) {
             return NULL;
         }

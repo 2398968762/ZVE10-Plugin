@@ -4087,8 +4087,8 @@ static void test_zoom_lever_remap(void)
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_T_AUX));
     assert(!zvp_input_is_zoom_keycode(ZVP_KEY_ISO));
 
-    /* 验证全部 28 个配置项的标签与目标键码表有效性（虚拟模式拨盘、姿势引导与手动 AWB 锁定不占原厂键槽） */
-    assert(ZVP_ZOOM_FUNC_COUNT == 29);
+    /* 验证全部 31 个配置项的标签与目标键码表有效性（虚拟模式拨盘、姿势引导、手动 AWB 锁定、伪色与 MF 拨杆对焦不占原厂键槽） */
+    assert(ZVP_ZOOM_FUNC_COUNT == 31);
     for (uint32_t f = 0u; f < ZVP_ZOOM_FUNC_COUNT; f++) {
         const char *zh = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_ZH);
         const char *en = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_EN);
@@ -4100,7 +4100,8 @@ static void test_zoom_lever_remap(void)
             f == ZVP_ZOOM_FUNC_STOCK || f == ZVP_ZOOM_FUNC_DISABLE ||
             f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER ||
             f == ZVP_ZOOM_FUNC_MODE_DIAL || f == ZVP_ZOOM_FUNC_POSE_GUIDE ||
-            f == ZVP_ZOOM_FUNC_AWB_LOCK || f == ZVP_ZOOM_FUNC_FALSE_COLOR) {
+            f == ZVP_ZOOM_FUNC_AWB_LOCK || f == ZVP_ZOOM_FUNC_FALSE_COLOR ||
+            f == ZVP_ZOOM_FUNC_FOCUS_FAR || f == ZVP_ZOOM_FUNC_FOCUS_NEAR) {
             assert(kc == 0u);
         } else {
             assert((kc & 0xFFFF0000u) == 0x15010000u);
@@ -4123,6 +4124,51 @@ static void test_zoom_lever_remap(void)
     fst.playback_active = true;
     assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, true, 1300u) == ZVP_ACT_NONE);
     assert(fst.false_color_toggle_seq == 2u);
+#endif
+
+#if ZVP_FEAT_ZOOM_LEVER
+    /* MF Focus Far / Near on Zoom Lever: zero virtual slot, sequence + hold state, clears on release/menu */
+    assert(zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_FOCUS_FAR));
+    assert(zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_FOCUS_NEAR));
+    assert(zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_FOCUS_FAR));
+    assert(zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_FOCUS_NEAR));
+    assert(!zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_STOCK));
+    zvp_zoom_slot_plan_t fplan;
+    zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_FOCUS_FAR, ZVP_ZOOM_FUNC_FOCUS_NEAR, &fplan);
+    assert(fplan.vslot_used == 0u && fplan.w_keycode == 0u && fplan.t_keycode == 0u);
+
+    zvp_input_state_t fist;
+    zvp_input_init(&fist, ZVP_KEY_C1_DEFAULT);
+    assert(fist.zoom_focus_speed == 1u);
+    assert(zvp_zoom_focus_drive_speed_for_preset(0u) == 0);
+    assert(zvp_zoom_focus_drive_speed_for_preset(1u) == 2);
+    assert(zvp_zoom_focus_drive_speed_for_preset(2u) == 3);
+    assert(zvp_zoom_focus_drive_speed_for_preset(3u) == 3);
+    assert(zvp_zoom_focus_drive_speed_for_preset(4u) == 3);
+    assert(zvp_zoom_focus_step_gap_ms(0u) == 100u);
+    assert(zvp_zoom_focus_step_gap_ms(1u) == 75u);
+    assert(zvp_zoom_focus_step_gap_ms(2u) == 50u);
+    assert(zvp_zoom_focus_step_gap_ms(3u) == 25u);
+    assert(zvp_zoom_focus_step_gap_ms(4u) == 10u);
+    zvp_input_set_zoom_focus_speed(&fist, 99u);
+    assert(fist.zoom_focus_speed == 1u);
+    zvp_input_set_zoom_focus_speed(&fist, 4u);
+    assert(fist.zoom_focus_speed == 4u);
+
+    zvp_input_set_zoom_map(&fist, ZVP_ZOOM_FUNC_FOCUS_FAR, ZVP_ZOOM_FUNC_FOCUS_NEAR);
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_W, true, 15000u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_far_req_seq == 1u && fist.zoom_focus_far_held == 1u && fist.zoom_focus_near_held == 0u);
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_W_AUX, true, 15003u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_far_req_seq == 1u);
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_W, false, 15300u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_far_held == 0u);
+
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_T, true, 16000u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_near_req_seq == 1u && fist.zoom_focus_near_held == 1u);
+    fist.menu_visible = true;
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_T, false, 16100u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_near_held == 0u);
+    fist.menu_visible = false;
 #endif
 
     /* 虚拟槽分配：只使用活跃 getFuncEvent 表里存活的 3 个槽（C4 / B / C），

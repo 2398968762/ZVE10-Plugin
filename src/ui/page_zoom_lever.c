@@ -57,6 +57,8 @@ typedef struct zvp_ctrl_ui_ctx {
     lv_obj_t *btn_pk_back;
     lv_obj_t *lbl_pk_title;
     lv_obj_t *lbl_pk_info;
+    lv_obj_t *btn_pk_focus_speed;
+    lv_obj_t *lbl_pk_focus_speed;
     lv_obj_t *pk_btns[ZVP_ZOOM_FUNC_COUNT];
     uint8_t   pk_order[ZVP_ZOOM_FUNC_COUNT];
     uint8_t   pk_order_cnt;
@@ -101,6 +103,11 @@ static bool zoom_func_visible(zvp_zoom_func_t func)
 static const char *zoom_func_ui_label(zvp_zoom_func_t func)
 {
     return zvp_zoom_func_label(func, ZVP_TR(ZVP_LABEL_ZH, ZVP_LABEL_EN, ZVP_LABEL_VI, ZVP_LABEL_JA, ZVP_LABEL_TH, ZVP_LABEL_ID, ZVP_LABEL_TW));
+}
+
+static const char *zoom_focus_speed_ui_label(uint8_t speed)
+{
+    return zvp_zoom_focus_speed_label(speed, ZVP_TR(ZVP_LABEL_ZH, ZVP_LABEL_EN, ZVP_LABEL_VI, ZVP_LABEL_JA, ZVP_LABEL_TH, ZVP_LABEL_ID, ZVP_LABEL_TW));
 }
 
 static void toggle_dial_option(zvp_runtime_t *rt, int which);
@@ -371,6 +378,23 @@ static void on_pk_item_clicked(lv_event_t *e)
     zvp_runtime_t *rt = zvp_runtime_get();
     if (rt) select_pk_item(&rt->ui, rt, fidx);
 }
+
+static void cycle_zoom_focus_speed(zvp_ui_t *ui, zvp_runtime_t *rt)
+{
+    if (!rt) return;
+    uint8_t nxt = (uint8_t)((zvp_input_clamp_zoom_focus_speed(rt->input.zoom_focus_speed) + 1u) % 5u);
+    zvp_input_set_zoom_focus_speed(&rt->input, nxt);
+    zvp_runtime_save_prefs();
+    zvp_logf("ui zoom_focus_speed -> %u", (unsigned)rt->input.zoom_focus_speed);
+    if (ui) zvp_ui_refresh(ui);
+}
+
+static void on_pk_focus_speed_clicked(lv_event_t *e)
+{
+    (void)e;
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (rt) cycle_zoom_focus_speed(&rt->ui, rt);
+}
 #endif /* ZVP_FEAT_ZOOM_LEVER */
 
 static void add_ctrl_row(zvp_ctrl_row_kind_t kind, const char *title,
@@ -563,8 +587,8 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
     s_ctrl.lbl_pk_title = lv_obj_get_child(hdr, 2);
 
     lv_obj_t *grid = lv_obj_create(s_ctrl.sub_picker);
-    lv_obj_set_pos(grid, 16, 66);
-    lv_obj_set_size(grid, 608, 352);
+    lv_obj_set_pos(grid, 16, 62);
+    lv_obj_set_size(grid, 608, 250);
     lv_obj_set_style_bg_opa(grid, 0, 0);
     lv_obj_set_style_border_width(grid, 0, 0);
     lv_obj_set_style_pad_all(grid, 0, 0);
@@ -576,6 +600,8 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
 
     static const zvp_zoom_func_t k_pk_display_order[] = {
         ZVP_ZOOM_FUNC_STOCK,
+        ZVP_ZOOM_FUNC_FOCUS_FAR,
+        ZVP_ZOOM_FUNC_FOCUS_NEAR,
         ZVP_ZOOM_FUNC_EXP_FOCUS,
         ZVP_ZOOM_FUNC_WB,
         ZVP_ZOOM_FUNC_AEL,
@@ -622,6 +648,21 @@ static void control_build(zvp_ui_t *ui, lv_obj_t *page)
             s_ctrl.pk_order[s_ctrl.pk_order_cnt++] = (uint8_t)fn;
         }
     }
+
+    s_ctrl.btn_pk_focus_speed = lv_button_create(s_ctrl.sub_picker);
+    lv_obj_set_pos(s_ctrl.btn_pk_focus_speed, 16, 318);
+    lv_obj_set_size(s_ctrl.btn_pk_focus_speed, 608, 44);
+    zvp_ui_style_m1_row(s_ctrl.btn_pk_focus_speed);
+    lv_obj_add_event_cb(s_ctrl.btn_pk_focus_speed, on_pk_focus_speed_clicked, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *lt_spd = zvp_ui_make_label(s_ctrl.btn_pk_focus_speed,
+                                         ZVP_TR("MF 拨杆对焦速度", "MF Zoom Focus Speed", "Tốc độ MF cần zoom",
+                                                "MF ズームフォーカス速度", "ความเร็วโฟกัส MF", "Kecepatan MF Zoom", "MF 撥桿對焦速度"),
+                                         &zvp_font_zh20, ZVP_COLOR_WHITE);
+    lv_obj_align(lt_spd, LV_ALIGN_LEFT_MID, 14, 0);
+
+    s_ctrl.lbl_pk_focus_speed = zvp_ui_make_label(s_ctrl.btn_pk_focus_speed, "", &zvp_font_zh20, ZVP_COLOR_FOCUS_AMBER);
+    lv_obj_align(s_ctrl.lbl_pk_focus_speed, LV_ALIGN_RIGHT_MID, -14, 0);
 #endif /* ZVP_FEAT_ZOOM_LEVER */
 }
 
@@ -644,15 +685,25 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         switch (s_ctrl.row_kinds[i]) {
 #if ZVP_FEAT_ZOOM_LEVER
         case ZVP_CTRL_ROW_ZOOM_W: {
-            char wbuf[64];
-            snprintf(wbuf, sizeof(wbuf), "%s >", zoom_func_ui_label(wf));
+            char wbuf[80];
+            if (zvp_zoom_is_focus_func(wf)) {
+                snprintf(wbuf, sizeof(wbuf), "%s (%s) >",
+                         zoom_func_ui_label(wf), zoom_focus_speed_ui_label(rt->input.zoom_focus_speed));
+            } else {
+                snprintf(wbuf, sizeof(wbuf), "%s >", zoom_func_ui_label(wf));
+            }
             zvp_ui_set_label_if_changed(lv, wbuf);
             lv_obj_set_style_text_color(lv, (wf != ZVP_ZOOM_FUNC_STOCK) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB, 0);
             break;
         }
         case ZVP_CTRL_ROW_ZOOM_T: {
-            char tbuf[64];
-            snprintf(tbuf, sizeof(tbuf), "%s >", zoom_func_ui_label(tf));
+            char tbuf[80];
+            if (zvp_zoom_is_focus_func(tf)) {
+                snprintf(tbuf, sizeof(tbuf), "%s (%s) >",
+                         zoom_func_ui_label(tf), zoom_focus_speed_ui_label(rt->input.zoom_focus_speed));
+            } else {
+                snprintf(tbuf, sizeof(tbuf), "%s >", zoom_func_ui_label(tf));
+            }
             zvp_ui_set_label_if_changed(lv, tbuf);
             lv_obj_set_style_text_color(lv, (tf != ZVP_ZOOM_FUNC_STOCK) ? ZVP_COLOR_FOCUS_AMBER : ZVP_COLOR_TEXT_SUB, 0);
             break;
@@ -759,6 +810,10 @@ static void control_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         if (s_ctrl.lbl_pk_info) {
             zvp_ui_set_label_if_changed(s_ctrl.lbl_pk_info, zoom_func_ui_label(cur_f));
         }
+        if (s_ctrl.lbl_pk_focus_speed) {
+            zvp_ui_set_label_if_changed(s_ctrl.lbl_pk_focus_speed,
+                                        zoom_focus_speed_ui_label(rt->input.zoom_focus_speed));
+        }
         for (uint32_t i = 0u; i < ZVP_ZOOM_FUNC_COUNT; ++i) {
             lv_obj_t *zb = s_ctrl.pk_btns[i];
             if (!zb) continue;
@@ -801,6 +856,23 @@ static bool control_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t a
         return true;
     }
 
+    if (cur == s_ctrl.btn_pk_focus_speed) {
+        if (act_mask & (ZVP_ACT_NAV_ENTER | ZVP_ACT_NAV_RIGHT | ZVP_ACT_NAV_LEFT)) {
+            cycle_zoom_focus_speed(ui, rt);
+            return true;
+        }
+        if (act_mask & (ZVP_ACT_NAV_UP | ZVP_ACT_DIAL_PREV)) {
+            if (s_ctrl.pk_order_cnt > 0u) {
+                uint8_t last_fi = s_ctrl.pk_order[s_ctrl.pk_order_cnt - 1u];
+                if (last_fi < ZVP_ZOOM_FUNC_COUNT && s_ctrl.pk_btns[last_fi]) {
+                    zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[last_fi]);
+                }
+            }
+            return true;
+        }
+        return true;
+    }
+
     int vis_idx[ZVP_ZOOM_FUNC_COUNT];
     int vis_cnt = 0;
     int cur_vis = -1;
@@ -824,6 +896,7 @@ static bool control_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t a
     }
     if (act_mask & ZVP_ACT_DIAL_NEXT) {
         if (cur_vis + 1 < vis_cnt) zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis + 1]]);
+        else if (s_ctrl.btn_pk_focus_speed) zvp_ui_set_focus_obj(ui, s_ctrl.btn_pk_focus_speed);
         return true;
     }
     if (act_mask & ZVP_ACT_NAV_LEFT) {
@@ -847,6 +920,7 @@ static bool control_handle_modal_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t a
     }
     if (act_mask & ZVP_ACT_NAV_DOWN) {
         if (cur_vis + 2 < vis_cnt) zvp_ui_set_focus_obj(ui, s_ctrl.pk_btns[vis_idx[cur_vis + 2]]);
+        else if (s_ctrl.btn_pk_focus_speed) zvp_ui_set_focus_obj(ui, s_ctrl.btn_pk_focus_speed);
         return true;
     }
     return false;

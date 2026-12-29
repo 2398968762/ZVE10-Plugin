@@ -32,6 +32,7 @@ void zvp_input_init(zvp_input_state_t *st, uint32_t c1_keycode)
     st->c1_keycode = (c1_keycode != 0) ? c1_keycode : ZVP_KEY_C1_DEFAULT;
     st->zoom_w_func = ZVP_ZOOM_FUNC_STOCK;
     st->zoom_t_func = ZVP_ZOOM_FUNC_STOCK;
+    st->zoom_focus_speed = 1u;
     st->playback_active = false;
     st->zoom_w_is_down = false;
     st->zoom_t_is_down = false;
@@ -218,6 +219,17 @@ static const zvp_zoom_func_meta_t k_zoom_func_table[ZVP_ZOOM_FUNC_COUNT] = {
         "伪色", "False Color", "Màu giả",
         "偽色", "สีหลอก", "False Color", "偽色"
     },
+    /* 不占用任何原厂自定义键槽：纯插件电子手动对焦往远 / 往近 */
+    [ZVP_ZOOM_FUNC_FOCUS_FAR] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "手动对焦·远", "MF Focus Far", "Lấy nét xa",
+        "MF 遠距離", "ปรับโฟกัสไกล", "MF Fokus Jauh", "手動對焦·遠"
+    },
+    [ZVP_ZOOM_FUNC_FOCUS_NEAR] = {
+        0u, ZVP_ZOOM_SLOT_NONE, 0u, 0u,
+        "手动对焦·近", "MF Focus Near", "Lấy nét gần",
+        "MF 近距離", "ปรับโฟกัสใกล้", "MF Fokus Dekat", "手動對焦·近"
+    },
 };
 
 static bool zoom_func_needs_virtual_slot(zvp_zoom_func_t func)
@@ -333,7 +345,63 @@ bool zvp_zoom_func_selectable(zvp_zoom_func_t func)
            func == ZVP_ZOOM_FUNC_MODE_DIAL ||
            func == ZVP_ZOOM_FUNC_POSE_GUIDE ||
            func == ZVP_ZOOM_FUNC_AWB_LOCK ||
-           func == ZVP_ZOOM_FUNC_FALSE_COLOR;
+           func == ZVP_ZOOM_FUNC_FALSE_COLOR ||
+           func == ZVP_ZOOM_FUNC_FOCUS_FAR ||
+           func == ZVP_ZOOM_FUNC_FOCUS_NEAR;
+}
+
+bool zvp_zoom_is_focus_func(zvp_zoom_func_t func)
+{
+    return func == ZVP_ZOOM_FUNC_FOCUS_FAR || func == ZVP_ZOOM_FUNC_FOCUS_NEAR;
+}
+
+uint8_t zvp_input_clamp_zoom_focus_speed(uint8_t speed)
+{
+    return (speed <= 4u) ? speed : 1u;
+}
+
+void zvp_input_set_zoom_focus_speed(zvp_input_state_t *st, uint8_t speed)
+{
+    if (st) {
+        st->zoom_focus_speed = zvp_input_clamp_zoom_focus_speed(speed);
+    }
+}
+
+int zvp_zoom_focus_drive_speed_for_preset(uint8_t speed)
+{
+    switch (zvp_input_clamp_zoom_focus_speed(speed)) {
+    case 0u:  return 0; /* 最慢 micro-step (~0.025 m^-1) */
+    case 2u:
+    case 3u:
+    case 4u:  return 3; /* 标准/更快/极速 (全步进 ~0.200 m^-1，通过缩短间隔提速) */
+    default:  return 2; /* 较慢 (~0.080 m^-1) */
+    }
+}
+
+uint32_t zvp_zoom_focus_step_gap_ms(uint8_t speed)
+{
+    switch (zvp_input_clamp_zoom_focus_speed(speed)) {
+    case 0u:  return 100u; /* Slowest */
+    case 1u:  return 75u;  /* Slower */
+    case 2u:  return 50u;  /* Normal */
+    case 3u:  return 25u;  /* Faster */
+    case 4u:  return 10u;  /* Fastest */
+    default:  return 75u;
+    }
+}
+
+const char *zvp_zoom_focus_speed_label(uint8_t speed, zvp_label_lang_t lang)
+{
+    static const char *const k_spd[5][7] = {
+        { "Slowest", "最慢", "Chậm nhất",  "最低速",   "ช้าที่สุด",  "Paling Lambat", "最慢" },
+        { "Slower",  "较慢", "Chậm hơn",   "より遅く", "ช้าลง",     "Lebih Lambat",  "較慢" },
+        { "Normal",  "标准", "Thường",     "標準",     "ปกติ",      "Normal",        "標準" },
+        { "Faster",  "更快", "Nhanh hơn",  "より速く", "เร็วขึ้น",  "Lebih Cepat",   "更快" },
+        { "Fastest", "极速", "Nhanh nhất", "最高速",   "เร็วที่สุด", "Tercepat",      "極速" },
+    };
+    uint8_t s = zvp_input_clamp_zoom_focus_speed(speed);
+    uint32_t li = ((uint32_t)lang <= (uint32_t)ZVP_LABEL_TW) ? (uint32_t)lang : 0u;
+    return k_spd[s][li];
 }
 
 zvp_zoom_func_t zvp_zoom_migrate_v5_func(uint8_t old_v5)
@@ -364,6 +432,8 @@ void zvp_input_set_zoom_map(zvp_input_state_t *st, zvp_zoom_func_t w_func, zvp_z
     st->zoom_t_func = zvp_zoom_migrate_removed_func(t_func);
     st->zoom_w_is_down = false;
     st->zoom_t_is_down = false;
+    __atomic_store_n(&st->zoom_focus_far_held, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&st->zoom_focus_near_held, 0u, __ATOMIC_RELEASE);
 }
 
 void zvp_input_select_zoom_func(zvp_input_state_t *st, bool is_w, zvp_zoom_func_t func)
@@ -852,6 +922,16 @@ static bool zoom_func_is_enabled(zvp_zoom_func_t func)
     return (uint32_t)func < (uint32_t)ZVP_ZOOM_FUNC_COUNT;
 }
 
+static void sync_zoom_focus_hold_flags(zvp_input_state_t *st)
+{
+    bool far_down = (st->zoom_w_is_down && st->zoom_w_func == ZVP_ZOOM_FUNC_FOCUS_FAR) ||
+                    (st->zoom_t_is_down && st->zoom_t_func == ZVP_ZOOM_FUNC_FOCUS_FAR);
+    bool near_down = (st->zoom_w_is_down && st->zoom_w_func == ZVP_ZOOM_FUNC_FOCUS_NEAR) ||
+                     (st->zoom_t_is_down && st->zoom_t_func == ZVP_ZOOM_FUNC_FOCUS_NEAR);
+    __atomic_store_n(&st->zoom_focus_far_held, far_down ? 1u : 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&st->zoom_focus_near_held, near_down ? 1u : 0u, __ATOMIC_RELEASE);
+}
+
 /* 统一处理变焦拨杆 W / T 端的主包与 +4 伴生辅包，并过滤连发抖动 */
 static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
                                        zvp_zoom_func_t func,
@@ -862,24 +942,29 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
 {
     if (st->menu_visible) {
         *io_is_down = false;
+        sync_zoom_focus_hold_flags(st);
         return ZVP_ACT_CONSUME_SYS;
     }
     if (st->lut_drawer_open && func != ZVP_ZOOM_FUNC_LUT_DRAWER) {
         *io_is_down = false;
+        sync_zoom_focus_hold_flags(st);
         return ZVP_ACT_CONSUME_SYS;
     }
     if (!zoom_func_is_enabled(func) || func == ZVP_ZOOM_FUNC_STOCK ||
         func == ZVP_ZOOM_FUNC_MODE_DIAL) {
         *io_is_down = false;
+        sync_zoom_focus_hold_flags(st);
         return ZVP_ACT_NONE;
     }
     /* 回放界面中全部自定义模式（含禁用）均恢复原厂照片放大与缩略图索引功能 */
     if (st->playback_active) {
         *io_is_down = false;
+        sync_zoom_focus_hold_flags(st);
         return ZVP_ACT_NONE;
     }
     if (func == ZVP_ZOOM_FUNC_DISABLE) {
         *io_is_down = false;
+        sync_zoom_focus_hold_flags(st);
         return ZVP_ACT_CONSUME_SYS;
     }
     if (is_aux) {
@@ -914,17 +999,30 @@ static uint32_t process_zoom_lever_key(zvp_input_state_t *st,
                 __atomic_add_fetch(&st->false_color_toggle_seq, 1u, __ATOMIC_RELEASE);
                 return ZVP_ACT_CONSUME_SYS;
             }
+            if (func == ZVP_ZOOM_FUNC_FOCUS_FAR) {
+                __atomic_add_fetch(&st->zoom_focus_far_req_seq, 1u, __ATOMIC_RELEASE);
+                sync_zoom_focus_hold_flags(st);
+                return ZVP_ACT_CONSUME_SYS;
+            }
+            if (func == ZVP_ZOOM_FUNC_FOCUS_NEAR) {
+                __atomic_add_fetch(&st->zoom_focus_near_req_seq, 1u, __ATOMIC_RELEASE);
+                sync_zoom_focus_hold_flags(st);
+                return ZVP_ACT_CONSUME_SYS;
+            }
             return remap_act | ZVP_ACT_CONSUME_SYS;
         }
         return ZVP_ACT_CONSUME_SYS;
     }
     if (*io_is_down) {
         *io_is_down = false;
+        sync_zoom_focus_hold_flags(st);
         if (func == ZVP_ZOOM_FUNC_SAFETY_SHUTTER ||
             func == ZVP_ZOOM_FUNC_LUT_DRAWER ||
             func == ZVP_ZOOM_FUNC_POSE_GUIDE ||
             func == ZVP_ZOOM_FUNC_AWB_LOCK ||
-            func == ZVP_ZOOM_FUNC_FALSE_COLOR) {
+            func == ZVP_ZOOM_FUNC_FALSE_COLOR ||
+            func == ZVP_ZOOM_FUNC_FOCUS_FAR ||
+            func == ZVP_ZOOM_FUNC_FOCUS_NEAR) {
             return ZVP_ACT_CONSUME_SYS;
         }
         return remap_act | ZVP_ACT_CONSUME_SYS;

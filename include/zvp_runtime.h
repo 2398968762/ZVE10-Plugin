@@ -131,6 +131,17 @@ int zvp_bridge_init_safety_ops(zvp_safety_platform_ops_t *out_ops);
 #if ZVP_FEAT_FOCUS_BRACKET
 int zvp_bridge_init_fb_ops(zvp_fb_platform_ops_t *out_ops);
 #endif
+#if ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_ZOOM_LEVER
+bool zvp_bridge_read_lens_focus_state(uint32_t *out_focal_x10,
+                                      bool *out_has_electronic_lens,
+                                      bool *out_focus_mode_valid,
+                                      int32_t *out_focus_mode,
+                                      bool *out_focus_dist_valid,
+                                      int32_t *out_focus_dist,
+                                      bool *out_mf_bar_valid,
+                                      int32_t *out_mf_bar_val);
+int zvp_bridge_focus_drive_step(bool near_to_far, int drive_speed, int *out_native_rc);
+#endif
 #if ZVP_FEAT_FILM_BRACKET
 int zvp_bridge_init_fbracket_ops(zvp_fbrk_platform_ops_t *out_ops);
 #endif
@@ -614,6 +625,21 @@ typedef struct zvp_runtime {
     int32_t  mode_dial_leave_from; /* 离开 iAuto 提交时 getter 的读数（iAuto 下为 6） */
     uint8_t  mode_dial_leave_tries;/* 离开 iAuto 后已调用 setter 的次数 */
     uint8_t  mode_dial_leave_category; /* 原厂提交所属的拍摄类别 */
+    /* 变焦拨杆手动对焦驱动状态（仅 worker/UI 主线程读写） */
+    uint32_t handled_zoom_focus_far_seq;
+    uint32_t handled_zoom_focus_near_seq;
+    uint64_t zoom_focus_last_drive_ms;
+    uint8_t  zoom_focus_pending_dir; /* 0=无, 1=向远, 2=向近 */
+    bool     zoom_focus_warned_hold;
+    uint64_t zoom_focus_hud_until_ms;
+    int32_t  zoom_focus_hud_dist;
+    bool     zoom_focus_hud_dist_valid;
+    uint8_t  zoom_focus_hud_state; /* 0=off, 1=far, 2=near, 3=warn_af, 4=warn_nolens, 5=err */
+    int      zoom_focus_hud_err;
+    bool     zoom_focus_post_pending;
+    uint32_t zoom_focus_hold_steps;
+    int32_t  zoom_focus_hold_start_fd;
+    uint64_t zoom_focus_last_hud_sync_ms;
 #endif
     zvp_zoom_bk_state_t zoom_bk;
     zvp_native_bridge_t bridge;

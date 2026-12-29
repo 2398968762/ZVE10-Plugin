@@ -399,9 +399,15 @@ void zvp_ui_refresh(zvp_ui_t *ui)
             zvp_ui_overlay_lut_badge_refresh(ui, rt);
         }
 #endif
+#if ZVP_FEAT_ZOOM_LEVER
+        if (rt->temp_display_enabled || rt->zoom_focus_hud_until_ms != 0u) {
+            zvp_ui_overlay_status_refresh(ui, rt);
+        }
+#else
         if (rt->temp_display_enabled) {
             zvp_ui_overlay_status_refresh(ui, rt);
         }
+#endif
 #if ZVP_FEAT_FOCUS_BRACKET
         if (zvp_fb_is_running(&rt->fb) && k_page_ops[ZVP_PAGE_TOOLS] &&
             k_page_ops[ZVP_PAGE_TOOLS]->refresh) {
@@ -579,7 +585,13 @@ void zvp_ui_sync_overlay(zvp_ui_t *ui)
 #else
     bool show_awbl = false;
 #endif
-    bool show_status = show_temp || show_awbl;
+#if ZVP_FEAT_ZOOM_LEVER
+    bool show_zfocus = (!show_menu && !show_drawer && !pb_open &&
+                        rt->zoom_focus_hud_until_ms != 0u);
+#else
+    bool show_zfocus = false;
+#endif
+    bool show_status = show_temp || show_awbl || show_zfocus;
 
 #if ZVP_FEAT_ASPECT
     bool show_aspect = zvp_aspect_should_display(&rt->aspect,
