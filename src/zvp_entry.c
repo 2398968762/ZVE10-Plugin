@@ -823,11 +823,14 @@ void zvp_runtime_save_prefs(void)
     cfg.fbrk_slot_c = g_rt.fbrk.cfg.slot_c;
 #endif
 #if ZVP_FEAT_DOUBLE_EXP
-    /* 仅持久化混合/透明度/画质配置；武装开关绝不跨开机持久化 */
+    /* 仅持久化混合/透明度/画质配置；武装开关绝不跨开机持久化。
+     * dexp_reserved[0]: bit7=1 时低 7 位为自定义透明度百分比 (0..100)。 */
     cfg.dexp_blend_mode = g_rt.dexp.cfg.blend_mode;
     cfg.dexp_ghost_alpha = g_rt.dexp.cfg.ghost_alpha;
     cfg.dexp_quality = g_rt.dexp.cfg.quality;
-    cfg.dexp_reserved[0] = 0u;
+    cfg.dexp_reserved[0] = (uint8_t)(0x80u | (g_rt.dexp.cfg.ghost_alpha_pct <= 100u
+                                                  ? g_rt.dexp.cfg.ghost_alpha_pct
+                                                  : 40u));
 #endif
 #if ZVP_FEAT_POSE_GUIDE
     /* 仅持久化外观与操作选项；开启开关绝不跨开机持久化。
@@ -1670,6 +1673,12 @@ static void load_prefs_and_apply(void)
         dcfg.blend_mode = cfg.dexp_blend_mode;
         dcfg.ghost_alpha = cfg.dexp_ghost_alpha;
         dcfg.quality = cfg.dexp_quality;
+        if ((cfg.dexp_reserved[0] & 0x80u) != 0u) {
+            uint8_t pct = (uint8_t)(cfg.dexp_reserved[0] & 0x7Fu);
+            dcfg.ghost_alpha_pct = (pct <= 100u) ? pct : 40u;
+        } else {
+            dcfg.ghost_alpha_pct = zvp_dexp_alpha_enum_to_pct((zvp_dexp_alpha_t)cfg.dexp_ghost_alpha);
+        }
         zvp_dexp_set_config(&g_rt.dexp, &dcfg);
     }
 #endif

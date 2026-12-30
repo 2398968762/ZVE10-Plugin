@@ -14,6 +14,9 @@
 #if ZVP_FEAT_REC_LOCK
 #include "zvp_rec_lock.h"
 #endif
+#if ZVP_FEAT_DOUBLE_EXP
+#include "zvp_double_exp.h"
+#endif
 #if ZVP_FEAT_BEAUTY_PROBE
 #include "zvp_beauty_probe.h"
 #if ZVP_FEAT_DOUBLE_EXP
@@ -1397,7 +1400,6 @@ static const zvp_module_t k_mod_awb_patch = {
 };
 #endif /* ZVP_ENABLE_AWB_PATCH */
 
-#if ZVP_FEAT_BEAUTY_PROBE
 #if ZVP_FEAT_DOUBLE_EXP && !defined(ZVP_HOST_TEST)
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -1410,57 +1412,10 @@ typedef uint32_t (*pb_fsys_mounts_t)(void);
 typedef int      (*pb_fsys_first_t)(const char *pat, uint32_t attr, void *info);
 typedef int      (*pb_fsys_next_t)(void *info);
 
-static bool pb_plat_find_latest_jpg(char *out_path, size_t cap)
-{
-    if (!out_path || cap < 32u) return false;
-    pb_fsys_mounts_t fn_m = (pb_fsys_mounts_t)dlsym(RTLD_DEFAULT, "Fsys_GetMountDrives");
-    pb_fsys_first_t  fn_f = (pb_fsys_first_t)dlsym(RTLD_DEFAULT, "Fsys_FindFirst");
-    pb_fsys_next_t   fn_n = (pb_fsys_next_t)dlsym(RTLD_DEFAULT, "Fsys_FindNext");
-    if (!fn_f || !fn_n) return false;
-    uint32_t mounts = fn_m ? fn_m() : 1u;
-    static const char k_drv[2] = { 'A', 'B' };
-    uint8_t *fi = (uint8_t *)calloc(1u, 2088u);
-    if (!fi) return false;
-    uint32_t best_key = 0u;
-    char best_path[ZVP_PB_PATH_MAX] = { 0 };
-    char best_name[64] = { 0 };
-    zvp_hal_fsys_io_lock();
-    for (int di = 0; di < 2; ++di) {
-        if (fn_m && (mounts & (1u << di)) == 0u) continue;
-        char pat[64];
-        snprintf(pat, sizeof(pat), "%c:/DCIM/100MSDCF/*.JPG", k_drv[di]);
-        memset(fi, 0, 2088u);
-        if (fn_f(pat, 0x80u, fi) != 0) continue;
-        do {
-            const char *fname = NULL;
-            memcpy(&fname, fi, sizeof(fname));
-            uint8_t attr = fi[38u];
-            uint64_t fsz = 0u;
-            memcpy(&fsz, fi + 8u, 8u);
-            if (!fname || !fname[0] || (attr & 0x18u) != 0u || fsz == 0u) continue;
-            uint16_t mdate = 0u, mtime = 0u;
-            memcpy(&mdate, fi + 20u, 2u);
-            memcpy(&mtime, fi + 22u, 2u);
-            uint32_t key = ((uint32_t)mdate << 16) | (uint32_t)mtime;
-            if (best_path[0] == '\0' || key > best_key ||
-                (key == best_key && strcmp(fname, best_name) > 0)) {
-                best_key = key;
-                snprintf(best_name, sizeof(best_name), "%s", fname);
-                snprintf(best_path, sizeof(best_path), "%c:/DCIM/100MSDCF/%s", k_drv[di], fname);
-            }
-        } while (fn_n(fi) == 0);
-    }
-    zvp_hal_fsys_io_unlock();
-    free(fi);
-    if (best_path[0] == '\0') return false;
-    snprintf(out_path, cap, "%s", best_path);
-    return true;
-}
-
 typedef struct pb_jpg_entry {
     uint32_t key;
     char     name[64];
-    char     path[ZVP_PB_PATH_MAX];
+    char     path[ZVP_DEXP_PATH_MAX];
 } pb_jpg_entry_t;
 
 static int pb_jpg_entry_cmp_desc(const void *a, const void *b)
@@ -1473,10 +1428,10 @@ static int pb_jpg_entry_cmp_desc(const void *a, const void *b)
     return strcmp(eb->name, ea->name);
 }
 
-/* 扫描 A:/B: DCIM/100MSDCF 下的 .JPG（只读目录项不解码，按时间/文件名降序返回最新 max_cnt 张） */
-static int pb_plat_list_jpgs(char (*out_paths)[ZVP_PB_PATH_MAX], int max_cnt)
+/* 扫描 A:/B: 指定相对目录下的 .JPG（只读目录项不解码，按时间/文件名降序返回最新 max_cnt 张） */
+static int hw_list_dir_jpgs(const char *rel_dir, char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
 {
-    if (!out_paths || max_cnt <= 0) return 0;
+    if (!rel_dir || !rel_dir[0] || !out_paths || max_cnt <= 0) return 0;
     pb_fsys_mounts_t fn_m = (pb_fsys_mounts_t)dlsym(RTLD_DEFAULT, "Fsys_GetMountDrives");
     pb_fsys_first_t  fn_f = (pb_fsys_first_t)dlsym(RTLD_DEFAULT, "Fsys_FindFirst");
     pb_fsys_next_t   fn_n = (pb_fsys_next_t)dlsym(RTLD_DEFAULT, "Fsys_FindNext");
@@ -1497,8 +1452,8 @@ static int pb_plat_list_jpgs(char (*out_paths)[ZVP_PB_PATH_MAX], int max_cnt)
     zvp_hal_fsys_io_lock();
     for (int di = 0; di < 2; ++di) {
         if (fn_m && (mounts & (1u << di)) == 0u) continue;
-        char pat[64];
-        snprintf(pat, sizeof(pat), "%c:/DCIM/100MSDCF/*.JPG", k_drv[di]);
+        char pat[96];
+        snprintf(pat, sizeof(pat), "%c:/%s/*.JPG", k_drv[di], rel_dir);
         memset(fi, 0, 2088u);
         if (fn_f(pat, 0x80u, fi) != 0) continue;
         do {
@@ -1523,7 +1478,7 @@ static int pb_plat_list_jpgs(char (*out_paths)[ZVP_PB_PATH_MAX], int max_cnt)
             }
             arr[cnt].key = key;
             snprintf(arr[cnt].name, sizeof(arr[cnt].name), "%s", fname);
-            snprintf(arr[cnt].path, sizeof(arr[cnt].path), "%c:/DCIM/100MSDCF/%s", k_drv[di], fname);
+            snprintf(arr[cnt].path, sizeof(arr[cnt].path), "%c:/%s/%s", k_drv[di], rel_dir, fname);
             cnt++;
         } while (fn_n(fi) == 0);
     }
@@ -1535,10 +1490,36 @@ static int pb_plat_list_jpgs(char (*out_paths)[ZVP_PB_PATH_MAX], int max_cnt)
     }
     int out_n = (cnt < max_cnt) ? cnt : max_cnt;
     for (int i = 0; i < out_n; ++i) {
-        snprintf(out_paths[i], ZVP_PB_PATH_MAX, "%s", arr[i].path);
+        snprintf(out_paths[i], ZVP_DEXP_PATH_MAX, "%s", arr[i].path);
     }
     free(arr);
     return out_n;
+}
+
+int zvp_hw_list_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
+{
+    return hw_list_dir_jpgs("DCIM/100MSDCF", out_paths, max_cnt);
+}
+
+int zvp_hw_list_dexp_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
+{
+    return hw_list_dir_jpgs("ZVP/DOUBLE", out_paths, max_cnt);
+}
+
+static int pb_plat_list_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
+{
+    return zvp_hw_list_jpgs(out_paths, max_cnt);
+}
+
+static bool pb_plat_find_latest_jpg(char *out_path, size_t cap)
+{
+    if (!out_path || cap < 32u) return false;
+    char tmp[1][ZVP_DEXP_PATH_MAX];
+    if (zvp_hw_list_jpgs(tmp, 1) > 0 && tmp[0][0]) {
+        snprintf(out_path, cap, "%s", tmp[0]);
+        return true;
+    }
+    return false;
 }
 
 static bool pb_plat_is_dexp_active(void)
@@ -1807,12 +1788,17 @@ static int pb_plat_hw_decode_jpg_rgb(const uint8_t *jpg, size_t jpg_len,
     if (out_max_w == 480 && out_max_h == 270) {
         rgb = (uint8_t *)malloc(480u * 270u * 3u);
         if (!rgb) { rc = -10; goto cleanup; }
-        zvp_pb_uyvy_1080_to_480x270(src_uyvy, rgb);
+        zvp_dexp_uyvy_1080_to_480x270(src_uyvy, rgb);
         *out_rgb = rgb; *out_w = 480; *out_h = 270;
+    } else if (out_max_w == 640 && out_max_h == 360) {
+        rgb = (uint8_t *)malloc(640u * 360u * 3u);
+        if (!rgb) { rc = -10; goto cleanup; }
+        zvp_dexp_uyvy_1080_to_640x360(src_uyvy, rgb);
+        *out_rgb = rgb; *out_w = 640; *out_h = 360;
     } else {
         rgb = (uint8_t *)malloc(1920u * 1080u * 3u);
         if (!rgb) { rc = -10; goto cleanup; }
-        zvp_pb_uyvy_to_rgb_full(src_uyvy, 1920, 1080, rgb);
+        zvp_dexp_uyvy_to_rgb_full(src_uyvy, 1920, 1080, rgb);
         *out_rgb = rgb; *out_w = 1920; *out_h = 1080;
     }
     uint64_t t_cv = pb_hw_mono_us();
@@ -1934,9 +1920,9 @@ static int pb_plat_hw_encode_jpg_rgb(const uint8_t *rgb, int w, int h, int quali
     uint64_t t_al = pb_hw_mono_us();
     cached_uyvy = (uint8_t *)malloc(uyvy_bytes);
     if (cached_uyvy) {
-        zvp_pb_rgb_to_uyvy_1080(rgb, 1920, 1080, cached_uyvy);
+        zvp_dexp_rgb_to_uyvy_1080(rgb, 1920, 1080, cached_uyvy);
     } else {
-        zvp_pb_rgb_to_uyvy_1080(rgb, 1920, 1080, va_uyvy);
+        zvp_dexp_rgb_to_uyvy_1080(rgb, 1920, 1080, va_uyvy);
     }
     uint64_t t_cv = pb_hw_mono_us();
     if (cached_uyvy) {
@@ -2415,8 +2401,364 @@ cleanup:
     pthread_mutex_unlock(&s_pb_hw_dec_mu);
     return rc;
 }
+
+/* 供双重曝光等模块共用的导出入口（与人像美颜共用 s_pb_hw_dec_mu 与熔断标志） */
+int zvp_hw_jpg_decode_rgb(const uint8_t *jpg, size_t jpg_len,
+                          int out_max_w, int out_max_h,
+                          uint8_t **out_rgb, int *out_w, int *out_h)
+{
+    return pb_plat_hw_decode_jpg_rgb(jpg, jpg_len, out_max_w, out_max_h,
+                                     out_rgb, out_w, out_h);
+}
+
+int zvp_hw_jpg_encode_rgb(const uint8_t *rgb, int w, int h, int quality,
+                          const uint8_t *app1, size_t app1_len,
+                          uint8_t **out_jpg, size_t *out_len)
+{
+    return pb_plat_hw_encode_jpg_rgb(rgb, w, h, quality, app1, app1_len, out_jpg, out_len);
+}
+
+/* ============================================================================
+ * 全链路 BIONZ X 硬件双图混合直通（硬解1 -> 硬解2 -> 4核 UYVY 混合 -> 硬编）
+ *   - 单次加锁 + 单次 DMM 分配复用（in / uyvy / ssyc / jout）
+ *   - 零全幅 RGB 缓冲分配与转换，较纯软路径快 ~5~8 倍
+ *   - 任一步失败返回非 0，由上层无缝回退软路径
+ * ========================================================================== */
+int zvp_hw_jpg_blend_uyvy(const uint8_t *jpg1, size_t len1,
+                          const uint8_t *jpg2, size_t len2,
+                          int quality,
+                          const uint8_t *app1, size_t app1_len,
+                          int (*blend_fn)(uint8_t *dst_uyvy, const uint8_t *src_uyvy,
+                                          int w, int h, void *ctx),
+                          void *ctx,
+                          uint8_t **out_jpg, size_t *out_len)
+{
+    (void)quality;
+    if (__atomic_load_n(&s_pb_hw_dec_tripped, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&s_pb_hw_enc_tripped, __ATOMIC_ACQUIRE)) {
+        return -1;
+    }
+    if (!jpg1 || !jpg2 || len1 <= 4096u || len2 <= 4096u ||
+        len1 > 0x0fff00u || len2 > 0x0fff00u || !blend_fn || !out_jpg || !out_len) {
+        return -1;
+    }
+    if (zvp_hal_is_movie_recording()) {
+        return -2;
+    }
+
+    zvp_dexp_jpeg_meta_t m1, m2;
+    memset(&m1, 0, sizeof(m1));
+    memset(&m2, 0, sizeof(m2));
+    if (zvp_dexp_parse_jpeg_meta(jpg1, len1, &m1) != 0 || m1.width != 1920u || m1.height != 1080u ||
+        zvp_dexp_parse_jpeg_meta(jpg2, len2, &m2) != 0 || m2.width != 1920u || m2.height != 1080u) {
+        return -3;
+    }
+
+    uintptr_t mpr_base = zvp_hal_find_module_base("libmpr.so");
+    if (!mpr_base) {
+        return -4;
+    }
+
+    static const uint8_t k_pro_dec[8]  = { 0x2d, 0xe9, 0xf0, 0x4f, 0x91, 0xb0, 0x3c, 0x4b };
+    static const uint8_t k_pro_bind[8] = { 0x2d, 0xe9, 0xf0, 0x4f, 0x91, 0xb0, 0x3d, 0x4b };
+    static const uint8_t k_pro_sub[8]  = { 0x2d, 0xe9, 0xf0, 0x43, 0x91, 0xb0, 0x37, 0x4b };
+    static const uint8_t k_set_cb[4]   = { 0x02, 0x4b, 0x80, 0xb5 };
+    static const uint8_t k_clr_cb[4]   = { 0x02, 0x4b, 0x00, 0x22 };
+    uint8_t cd[8], cb_b[8], cs_b[8], s_cb[4], c_cb[4];
+    if (zvp_hal_read_mem(mpr_base + PB_HW_DEC_OFF, cd, 8u) != 0 || memcmp(cd, k_pro_dec, 8u) != 0 ||
+        zvp_hal_read_mem(mpr_base + PB_HW_ENC_BIND_OFF, cb_b, 8u) != 0 || memcmp(cb_b, k_pro_bind, 8u) != 0 ||
+        zvp_hal_read_mem(mpr_base + PB_HW_ENC_SUB_OFF, cs_b, 8u) != 0 || memcmp(cs_b, k_pro_sub, 8u) != 0 ||
+        zvp_hal_read_mem(mpr_base + PB_HW_SET_CB_OFF, s_cb, 4u) != 0 || memcmp(s_cb, k_set_cb, 4u) != 0 ||
+        zvp_hal_read_mem(mpr_base + PB_HW_CLR_CB_OFF, c_cb, 4u) != 0 || memcmp(c_cb, k_clr_cb, 4u) != 0) {
+        return -5;
+    }
+
+    pb_hw_dec_fn_t      fn_dec    = (pb_hw_dec_fn_t)(uintptr_t)((mpr_base + PB_HW_DEC_OFF) | 1u);
+    pb_hw_enc_bind_fn_t fn_bind   = (pb_hw_enc_bind_fn_t)(uintptr_t)((mpr_base + PB_HW_ENC_BIND_OFF) | 1u);
+    pb_hw_enc_sub_fn_t  fn_sub    = (pb_hw_enc_sub_fn_t)(uintptr_t)((mpr_base + PB_HW_ENC_SUB_OFF) | 1u);
+    pb_hw_set_cb_t      fn_set_cb = (pb_hw_set_cb_t)(uintptr_t)((mpr_base + PB_HW_SET_CB_OFF) | 1u);
+    pb_hw_clr_cb_t      fn_clr_cb = (pb_hw_clr_cb_t)(uintptr_t)((mpr_base + PB_HW_CLR_CB_OFF) | 1u);
+
+    pthread_mutex_lock(&s_pb_hw_dec_mu);
+    uint32_t cur_cb = 0u;
+    if (zvp_hal_read_mem(mpr_base + PB_HW_CB_SLOT_OFF, &cur_cb, 4u) != 0 || cur_cb != 0u) {
+        pthread_mutex_unlock(&s_pb_hw_dec_mu);
+        return -6;
+    }
+
+    uint64_t t_a0 = pb_hw_mono_us();
+    size_t max_in = (len1 > len2) ? len1 : len2;
+    uint32_t in_pool = (max_in <= 0x7ff00u) ? PB_HW_DMM_IN_512K : PB_HW_DMM_IN_1M;
+    uint16_t uh_in = 0u, uh_uyvy = 0u, uh_ssyc = 0u, uh_jout = 0u;
+    uint32_t pa_in = 0u, sz_in = 0u, pa_uyvy = 0u, sz_uyvy = 0u;
+    uint32_t pa_ssyc = 0u, sz_ssyc = 0u, pa_jout = 0u, sz_jout = 0u;
+    uint8_t *va_in = NULL, *va_uyvy = NULL, *va_ssyc = NULL, *va_jout = NULL;
+    uint8_t *cached_a = NULL, *cached_b = NULL, *jpg_buf = NULL;
+    bool skip_free = false, cb_installed = false;
+    int rc = -7;
+
+    if (zvp_hal_dmm_alloc(in_pool, &uh_in, &pa_in, &sz_in) != 0 || sz_in < (uint32_t)max_in) {
+        if (uh_in) { (void)zvp_hal_dmm_free(uh_in); uh_in = 0u; }
+        if (in_pool == PB_HW_DMM_IN_512K) {
+            in_pool = PB_HW_DMM_IN_1M;
+            if (zvp_hal_dmm_alloc(in_pool, &uh_in, &pa_in, &sz_in) != 0 || sz_in < (uint32_t)max_in) {
+                goto cleanup;
+            }
+        } else {
+            goto cleanup;
+        }
+    }
+    if (zvp_hal_dmm_alloc(PB_HW_DMM_OUT_UYVY, &uh_uyvy, &pa_uyvy, &sz_uyvy) != 0 || sz_uyvy < 0x3fc000u) goto cleanup;
+    if (zvp_hal_dmm_alloc(PB_HW_DMM_WRK_SSYC, &uh_ssyc, &pa_ssyc, &sz_ssyc) != 0 || sz_ssyc < 0x1000u) goto cleanup;
+    if (zvp_hal_dmm_alloc(PB_HW_DMM_IN_1M, &uh_jout, &pa_jout, &sz_jout) != 0 || sz_jout < 0x80000u) goto cleanup;
+
+    va_in   = pb_hw_mmap_pa(pa_in, sz_in);
+    va_uyvy = pb_hw_mmap_pa(pa_uyvy, sz_uyvy);
+    va_ssyc = pb_hw_mmap_pa(pa_ssyc, sz_ssyc);
+    va_jout = pb_hw_mmap_pa(pa_jout, sz_jout);
+    if (!va_in || !va_uyvy || !va_ssyc || !va_jout) {
+        rc = -8;
+        goto cleanup;
+    }
+
+    const size_t uyvy_bytes = 1920u * 1080u * 2u;
+    cached_a = (uint8_t *)malloc(uyvy_bytes);
+    cached_b = (uint8_t *)malloc(uyvy_bytes);
+    if (!cached_a || !cached_b) {
+        rc = -9;
+        goto cleanup;
+    }
+    if (memcmp(va_ssyc, "SSYC", 4u) != 0) {
+        memset(va_ssyc, 0, 0x1000u);
+    }
+    uint64_t t_al = pb_hw_mono_us();
+
+    /* 解码 2 张图：复用同一批 in/uyvy/ssyc DMM 缓冲 */
+    uint8_t dpkt[0x7c];
+    uint32_t v;
+    const uint8_t *jps[2] = { jpg1, jpg2 };
+    const size_t jls[2] = { len1, len2 };
+    uint8_t *dsts[2] = { cached_a, cached_b };
+    uint64_t t_d[2] = { t_al, t_al };
+    for (int k = 0; k < 2; ++k) {
+        memcpy(va_in, jps[k], jls[k]);
+        __sync_synchronize();
+        memset(dpkt, 0, sizeof(dpkt));
+        v = in_pool;             memcpy(dpkt + 0x00u, &v, 4u);
+        v = (uint32_t)uh_in;     memcpy(dpkt + 0x04u, &v, 4u);
+        v = pa_in;               memcpy(dpkt + 0x08u, &v, 4u);
+        v = 0u;                  memcpy(dpkt + 0x0cu, &v, 4u);
+        v = sz_in;               memcpy(dpkt + 0x10u, &v, 4u);
+        v = (uint32_t)jls[k];    memcpy(dpkt + 0x14u, &v, 4u);
+        v = 0x04380780u;         memcpy(dpkt + 0x1cu, &v, 4u);
+        v = 0x04380780u;         memcpy(dpkt + 0x24u, &v, 4u);
+        v = PB_HW_DMM_OUT_UYVY;  memcpy(dpkt + 0x28u, &v, 4u);
+        v = (uint32_t)uh_uyvy;   memcpy(dpkt + 0x2cu, &v, 4u);
+        v = pa_uyvy;             memcpy(dpkt + 0x30u, &v, 4u);
+        v = 0u;                  memcpy(dpkt + 0x34u, &v, 4u);
+        v = sz_uyvy;             memcpy(dpkt + 0x38u, &v, 4u);
+        v = 0x04380780u;         memcpy(dpkt + 0x3cu, &v, 4u);
+        v = 0x04380780u;         memcpy(dpkt + 0x44u, &v, 4u);
+        v = 0x04380780u;         memcpy(dpkt + 0x54u, &v, 4u);
+        v = 0x01808000u;         memcpy(dpkt + 0x58u, &v, 4u);
+        v = PB_HW_DMM_WRK_SSYC;  memcpy(dpkt + 0x60u, &v, 4u);
+        v = (uint32_t)uh_ssyc;   memcpy(dpkt + 0x64u, &v, 4u);
+        v = pa_ssyc;             memcpy(dpkt + 0x68u, &v, 4u);
+        v = 0u;                  memcpy(dpkt + 0x6cu, &v, 4u);
+        v = 0x00001000u;         memcpy(dpkt + 0x70u, &v, 4u);
+        v = ++s_pb_hw_dec_seq;   memcpy(dpkt + 0x74u, &v, 4u);
+
+        __atomic_store_n(&s_pb_hw_cb_done, 0, __ATOMIC_RELEASE);
+        s_pb_hw_cb_evt = 0u;
+        s_pb_hw_cb_err = 0u;
+        fn_set_cb(pb_hw_dec_cb);
+        cb_installed = true;
+
+        if (fn_dec(dpkt, 1u) != 0) {
+            rc = -10;
+            goto cleanup;
+        }
+        bool ddone = false;
+        for (int it = 0; it < 320; ++it) {
+            if (__atomic_load_n(&s_pb_hw_cb_done, __ATOMIC_ACQUIRE) != 0) {
+                ddone = true;
+                break;
+            }
+            usleep((it < 80) ? 500u : 1000u);
+        }
+        if (!ddone) {
+            __atomic_store_n(&s_pb_hw_dec_tripped, true, __ATOMIC_RELEASE);
+            skip_free = true;
+            zvp_logf("[dexp] hw_blend dec%d timeout -> tripped", k + 1);
+            rc = -11;
+            goto cleanup;
+        }
+        fn_clr_cb();
+        cb_installed = false;
+        usleep(1000u);
+        if (s_pb_hw_cb_evt != PB_HW_EVT_DONE ||
+            s_pb_hw_cb_err == PB_HW_ERR_1 || s_pb_hw_cb_err == PB_HW_ERR_2) {
+            zvp_logf("[dexp] hw_blend dec%d evt=0x%x err=0x%x",
+                     k + 1, (unsigned)s_pb_hw_cb_evt, (unsigned)s_pb_hw_cb_err);
+            rc = -12;
+            goto cleanup;
+        }
+        memcpy(dsts[k], va_uyvy, uyvy_bytes);
+        t_d[k] = pb_hw_mono_us();
+    }
+
+    if (blend_fn(cached_a, cached_b, 1920, 1080, ctx) != 0) {
+        rc = -13;
+        goto cleanup;
+    }
+    free(cached_b);
+    cached_b = NULL;
+    uint64_t t_bl = pb_hw_mono_us();
+
+    memcpy(va_uyvy, cached_a, uyvy_bytes);
+    const uint8_t *last_row = cached_a + 1079u * 1920u * 2u;
+    for (int y = 1080; y < 1088; ++y) {
+        memcpy(va_uyvy + (size_t)y * 1920u * 2u, last_row, 1920u * 2u);
+    }
+    free(cached_a);
+    cached_a = NULL;
+    __sync_synchronize();
+    uint64_t t_ci = pb_hw_mono_us();
+
+    uint8_t wk[0x78] __attribute__((aligned(16)));
+    uint8_t pkt20[0x20] __attribute__((aligned(16)));
+    uint8_t pkt48[0x48] __attribute__((aligned(16)));
+    memset(wk, 0, sizeof(wk));
+    memset(pkt20, 0, sizeof(pkt20));
+    memset(pkt48, 0, sizeof(pkt48));
+
+    v = (uint32_t)(uintptr_t)wk; memcpy(pkt20 + 0x00u, &v, 4u);
+    v = 0x78u;                   memcpy(pkt20 + 0x04u, &v, 4u);
+    v = (uint32_t)uh_jout;       memcpy(wk + 0x54u, &v, 4u);
+    v = 0u;                      memcpy(wk + 0x58u, &v, 4u);
+    v = sz_jout;                 memcpy(wk + 0x5cu, &v, 4u);
+
+    v = 1u;                  memcpy(pkt48 + 0x00u, &v, 4u);
+    v = PB_HW_DMM_WRK_SSYC;  memcpy(pkt48 + 0x04u, &v, 4u);
+    v = (uint32_t)uh_ssyc;   memcpy(pkt48 + 0x08u, &v, 4u);
+    v = pa_ssyc;             memcpy(pkt48 + 0x0cu, &v, 4u);
+    v = 0u;                  memcpy(pkt48 + 0x10u, &v, 4u);
+    v = sz_ssyc;             memcpy(pkt48 + 0x14u, &v, 4u);
+    v = PB_HW_DMM_OUT_UYVY;  memcpy(pkt48 + 0x18u, &v, 4u);
+    v = (uint32_t)uh_uyvy;   memcpy(pkt48 + 0x1cu, &v, 4u);
+    v = pa_uyvy;             memcpy(pkt48 + 0x20u, &v, 4u);
+    v = 0u;                  memcpy(pkt48 + 0x24u, &v, 4u);
+    v = sz_uyvy;             memcpy(pkt48 + 0x28u, &v, 4u);
+    v = 0x04400780u;         memcpy(pkt48 + 0x2cu, &v, 4u);
+    v = 0u;                  memcpy(pkt48 + 0x30u, &v, 4u);
+    v = 0x04380780u;         memcpy(pkt48 + 0x34u, &v, 4u);
+    pkt48[0x38u] = 1u;       /* Full-Range BT.601 */
+    pkt48[0x39u] = 0u;
+    v = 0x04380780u;         memcpy(pkt48 + 0x3cu, &v, 4u);
+    v = 0u;                  memcpy(pkt48 + 0x40u, &v, 4u);
+    pkt48[0x44u] = 2u;       /* Fine 高画质 */
+    pkt48[0x45u] = 0u;
+    pkt48[0x46u] = 0u;
+    pkt48[0x47u] = 0u;
+
+    __atomic_store_n(&s_pb_hw_cb_done, 0, __ATOMIC_RELEASE);
+    s_pb_hw_cb_evt = 0u;
+    s_pb_hw_cb_err = 0u;
+    fn_set_cb(pb_hw_dec_cb);
+    cb_installed = true;
+
+    if (fn_bind(pkt20, 0u, 0u) != 0 || fn_sub(pkt48) != 0) {
+        rc = -14;
+        goto cleanup;
+    }
+    bool edone = false;
+    for (int it = 0; it < 320; ++it) {
+        if (__atomic_load_n(&s_pb_hw_cb_done, __ATOMIC_ACQUIRE) != 0) {
+            edone = true;
+            break;
+        }
+        usleep((it < 80) ? 500u : 1000u);
+    }
+    if (!edone) {
+        __atomic_store_n(&s_pb_hw_enc_tripped, true, __ATOMIC_RELEASE);
+        skip_free = true;
+        zvp_logf("[dexp] hw_blend enc timeout -> tripped");
+        rc = -15;
+        goto cleanup;
+    }
+    fn_clr_cb();
+    cb_installed = false;
+    usleep(1000u);
+    uint64_t t_enc = pb_hw_mono_us();
+
+    uint32_t body_len = 0u;
+    memcpy(&body_len, wk + 0x5cu, 4u);
+    if (s_pb_hw_cb_evt != PB_HW_ENC_EVT_DONE || s_pb_hw_cb_err != 0u ||
+        body_len < 1024u || body_len > sz_jout) {
+        zvp_logf("[dexp] hw_blend enc bad evt=0x%x err=0x%x len=%u",
+                 (unsigned)s_pb_hw_cb_evt, (unsigned)s_pb_hw_cb_err, (unsigned)body_len);
+        rc = -16;
+        goto cleanup;
+    }
+
+    size_t skip_soi = (va_jout[0] == 0xFFu && va_jout[1] == 0xD8u) ? 2u : 0u;
+    size_t eff_body = (size_t)body_len - skip_soi;
+    bool use_app1 = (app1 && app1_len >= 4u && app1_len <= 65535u &&
+                     app1[0] == 0xFFu && app1[1] == 0xE1u);
+    size_t total_len = 2u + (use_app1 ? app1_len : 0u) + eff_body;
+    jpg_buf = (uint8_t *)malloc(total_len);
+    if (!jpg_buf) {
+        rc = -17;
+        goto cleanup;
+    }
+    jpg_buf[0] = 0xFFu;
+    jpg_buf[1] = 0xD8u;
+    size_t pos = 2u;
+    if (use_app1) {
+        memcpy(jpg_buf + pos, app1, app1_len);
+        pos += app1_len;
+    }
+    memcpy(jpg_buf + pos, va_jout + skip_soi, eff_body);
+    uint64_t t_jo = pb_hw_mono_us();
+
+    *out_jpg = jpg_buf;
+    *out_len = total_len;
+    jpg_buf = NULL;
+    rc = 0;
+
+    zvp_logf("[dexp] hw_xc 1920x1080 alloc=%lluus d1=%lluus d2=%lluus bld=%lluus cpin=%lluus enc=%lluus jout=%lluus out=%uB",
+             (unsigned long long)(t_al - t_a0),
+             (unsigned long long)(t_d[0] - t_al),
+             (unsigned long long)(t_d[1] - t_d[0]),
+             (unsigned long long)(t_bl - t_d[1]),
+             (unsigned long long)(t_ci - t_bl),
+             (unsigned long long)(t_enc - t_ci),
+             (unsigned long long)(t_jo - t_enc),
+             (unsigned)total_len);
+
+cleanup:
+    if (cb_installed) {
+        fn_clr_cb();
+    }
+    free(cached_a);
+    free(cached_b);
+    free(jpg_buf);
+    if (!skip_free) {
+        pb_hw_munmap_pa(va_in, pa_in, sz_in);
+        pb_hw_munmap_pa(va_uyvy, pa_uyvy, sz_uyvy);
+        pb_hw_munmap_pa(va_ssyc, pa_ssyc, sz_ssyc);
+        pb_hw_munmap_pa(va_jout, pa_jout, sz_jout);
+        if (uh_in)   (void)zvp_hal_dmm_free(uh_in);
+        if (uh_uyvy) (void)zvp_hal_dmm_free(uh_uyvy);
+        if (uh_ssyc) (void)zvp_hal_dmm_free(uh_ssyc);
+        if (uh_jout) (void)zvp_hal_dmm_free(uh_jout);
+    }
+    pthread_mutex_unlock(&s_pb_hw_dec_mu);
+    return rc;
+}
 #endif
 
+#if ZVP_FEAT_BEAUTY_PROBE
 static int mod_beauty_probe_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)rt;

@@ -10335,6 +10335,203 @@ static void test_dexp_state_machine_and_fallback(void)
     assert(!ctx.initialized);
     dx_mock_reset();
 }
+
+static void test_dexp_uyvy_blend_and_preview(void)
+{
+    /* 1) 4 核同尺寸 RGB 混合与单通道逐字节一致（>= 262144 px 触发 4 核路径） */
+    const int w = 640, h = 480;
+    const size_t n = (size_t)w * (size_t)h * 3u;
+    uint8_t *a = (uint8_t *)malloc(n);
+    uint8_t *b = (uint8_t *)malloc(n);
+    assert(a && b);
+    for (size_t i = 0u; i < n; ++i) {
+        a[i] = (uint8_t)((i * 37u + 13u) & 0xFFu);
+        b[i] = (uint8_t)((i * 73u + 91u) & 0xFFu);
+    }
+    zvp_dexp_blend_inplace(a, w, h, b, w, h, ZVP_DEXP_BLEND_SCREEN);
+    for (size_t i = 0u; i < n; i += 251u) {
+        uint8_t oa = (uint8_t)((i * 37u + 13u) & 0xFFu);
+        uint8_t ob = (uint8_t)((i * 73u + 91u) & 0xFFu);
+        assert(a[i] == zvp_dexp_blend_channel(oa, ob, ZVP_DEXP_BLEND_SCREEN));
+    }
+    free(a);
+    free(b);
+
+    /* 2) UYVY 域双图混合（5 种模式精度校验） */
+    const int uw = 320, uh = 160;
+    const size_t un = (size_t)uw * (size_t)uh * 2u;
+    uint8_t *ua = (uint8_t *)malloc(un);
+    uint8_t *ub = (uint8_t *)malloc(un);
+    uint8_t *ra = (uint8_t *)malloc((size_t)uw * (size_t)uh * 3u);
+    uint8_t *rb = (uint8_t *)malloc((size_t)uw * (size_t)uh * 3u);
+    uint8_t *ro = (uint8_t *)malloc((size_t)uw * (size_t)uh * 3u);
+    assert(ua && ub && ra && rb && ro);
+    for (size_t i = 0u; i < un; i += 4u) {
+        ua[i + 0] = 128u; ua[i + 1] = 80u;  ua[i + 2] = 128u; ua[i + 3] = 120u;
+        ub[i + 0] = 128u; ub[i + 1] = 160u; ub[i + 2] = 128u; ub[i + 3] = 200u;
+    }
+    zvp_dexp_uyvy_to_rgb_full(ua, uw, uh, ra);
+    zvp_dexp_uyvy_to_rgb_full(ub, uw, uh, rb);
+    for (int m = 0; m < (int)ZVP_DEXP_BLEND_COUNT; ++m) {
+        uint8_t *tmp = (uint8_t *)malloc(un);
+        assert(tmp);
+        memcpy(tmp, ua, un);
+        zvp_dexp_blend_uyvy_inplace(tmp, ub, uw, uh, (zvp_dexp_blend_t)m);
+        zvp_dexp_uyvy_to_rgb_full(tmp, uw, uh, ro);
+        uint8_t er = zvp_dexp_blend_channel(ra[0], rb[0], (zvp_dexp_blend_t)m);
+        int diff = (int)ro[0] - (int)er;
+        if (diff < 0) diff = -diff;
+        assert(diff <= 2);
+        free(tmp);
+    }
+    free(ua); free(ub); free(ra); free(rb); free(ro);
+
+    /* 3) 机内预览台 RGB565 4 种视图模式（含分屏中线 0xFFFF） */
+    uint8_t pa[8 * 4 * 3], pb[8 * 4 * 3];
+    uint16_t p565[8 * 4];
+    for (int i = 0; i < 8 * 4; ++i) {
+        pa[i * 3 + 0] = 248u; pa[i * 3 + 1] = 0u;   pa[i * 3 + 2] = 0u;   /* 纯红 */
+        pb[i * 3 + 0] = 0u;   pb[i * 3 + 1] = 0u;   pb[i * 3 + 2] = 248u; /* 纯蓝 */
+    }
+    zvp_dexp_preview_render_rgb565(pa, 8, 4, pb, 8, 4, ZVP_DEXP_BLEND_LIGHTEN, 1, p565);
+    assert(p565[0] == 0xF800u); /* 图 A = 红 */
+    zvp_dexp_preview_render_rgb565(pa, 8, 4, pb, 8, 4, ZVP_DEXP_BLEND_LIGHTEN, 2, p565);
+    assert(p565[0] == 0x001Fu); /* 图 B = 蓝 */
+    zvp_dexp_preview_render_rgb565(pa, 8, 4, pb, 8, 4, ZVP_DEXP_BLEND_LIGHTEN, 0, p565);
+    assert(p565[0] == (0xF800u | 0x001Fu)); /* 红+蓝 Lighten = 品红 */
+    zvp_dexp_preview_render_rgb565(pa, 8, 4, pb, 8, 4, ZVP_DEXP_BLEND_LIGHTEN, 3, p565);
+    assert(p565[0] == 0xF800u && p565[4] == 0xFFFFu && p565[5] == (0xF800u | 0x001Fu));
+
+    /* 4) IDLE 态手动预览合成（不改动武装状态） */
+    dx_mock_reset();
+    const char *p1 = "A:/DCIM/100MSDCF/DSC00901.JPG";
+    const char *p2 = "A:/DCIM/100MSDCF/DSC00902.JPG";
+    dx_make_src_jpeg(p1, 200u, 80u, 40u);
+    dx_make_src_jpeg(p2, 40u, 120u, 220u);
+
+    zvp_dexp_platform_ops_t ops = dx_mock_ops();
+
+    zvp_dexp_ctx_t ctx;
+    assert(zvp_dexp_init(&ctx, &ops) == 0);
+    assert(ctx.state == ZVP_DEXP_IDLE);
+    assert(zvp_dexp_start_preview_blend(&ctx, p1, p2, 1000u) == 0);
+    assert(ctx.manual_blending && ctx.state == ZVP_DEXP_IDLE);
+    uint64_t now = 1000u;
+    for (int i = 0; i < 400 && ctx.manual_blending; ++i) {
+        now += 10u;
+        (void)zvp_dexp_tick(&ctx, now);
+        usleep(5000);
+    }
+    assert(!ctx.manual_blending && ctx.manual_done_flag);
+    assert(ctx.state == ZVP_DEXP_IDLE);
+    assert(ctx.last_err == ZVP_DEXP_ERR_NONE);
+    assert(strcmp(ctx.last_output_name, "DE_0901_0902.JPG") == 0);
+
+    zvp_dexp_shutdown(&ctx);
+    dx_mock_reset();
+
+    /* 5) Issue #197 回归：竖拍第 1 张 (EXIF Orientation=8) 鬼影必须保持传感器方向与 Live View 对齐 */
+    {
+        const int sw = 64, sh = 48;
+        uint8_t *rgb = (uint8_t *)malloc((size_t)sw * (size_t)sh * 3u);
+        assert(rgb != NULL);
+        memset(rgb, 128, (size_t)sw * (size_t)sh * 3u);
+        uint8_t *exif = NULL;
+        size_t exif_len = 0u;
+        assert(zvp_dexp_exif_build_app1(NULL, 0u, (uint32_t)sw, (uint32_t)sh,
+                                        "SRC", &exif, &exif_len) == 0);
+        dexp_test_patch_exif_orientation(exif, exif_len, 8u);
+        uint8_t *jpg = NULL;
+        size_t jpg_len = 0u;
+        assert(zvp_dexp_encode_jpeg(rgb, sw, sh, 90, 420, exif, exif_len, &jpg, &jpg_len) == 0);
+        const char *vp1 = "A:/DCIM/100MSDCF/DSC00910.JPG";
+        assert(dx_mock_put(vp1, jpg, jpg_len) == 0);
+        free(jpg); free(exif); free(rgb);
+
+        zvp_dexp_platform_ops_t vops = dx_mock_ops();
+        zvp_dexp_ctx_t vctx;
+        assert(zvp_dexp_init(&vctx, &vops) == 0);
+        g_dx_detach_ctx = &vctx;
+        g_dx_seq = 0u;
+        assert(zvp_dexp_arm(&vctx, 2000u) == 0);
+        g_dx_seq = 1u;
+        zvp_dexp_note_jpg_write(vp1, 6);
+        uint64_t tnow = 2000u;
+        (void)zvp_dexp_tick(&vctx, tnow);
+        tnow += ZVP_DEXP_QUIET_MS;
+        assert(zvp_dexp_tick(&vctx, tnow));
+        assert(dx_wait_state(&vctx, ZVP_DEXP_ARMED_2, &tnow));
+        assert(vctx.ghost_orientation == 8u);
+        assert(vctx.ghost_w == ZVP_DEXP_GHOST_W && vctx.ghost_h == ZVP_DEXP_GHOST_H);
+        assert(vctx.ghost_x == 0 && vctx.ghost_y == 0);
+        zvp_dexp_shutdown(&vctx);
+        dx_mock_reset();
+    }
+
+    /* 6) 回归：LVGL tjpgd scale=1/2 横纹花屏修复（精确 Box 降采样，零锯齿错位） */
+    {
+        const int sw = 64, sh = 48;
+        uint8_t *rgb = (uint8_t *)malloc((size_t)sw * (size_t)sh * 3u);
+        assert(rgb != NULL);
+        for (int y = 0; y < sh; ++y) {
+            for (int x = 0; x < sw; ++x) {
+                uint8_t *p = rgb + ((size_t)y * (size_t)sw + (size_t)x) * 3u;
+                p[0] = (x < sw / 2) ? 240u : 20u;
+                p[1] = (y < sh / 2) ? 200u : 30u;
+                p[2] = (uint8_t)((x + y) * 2);
+            }
+        }
+        uint8_t *jpg = NULL;
+        size_t jpg_len = 0u;
+        assert(zvp_dexp_encode_jpeg(rgb, sw, sh, 92, 420, NULL, 0u, &jpg, &jpg_len) == 0);
+        for (int sc = 1; sc <= 2; ++sc) {
+            uint8_t *dec = NULL;
+            int dw = 0, dh = 0;
+            assert(zvp_dexp_decode_jpeg_rgb(jpg, jpg_len, sc, &dec, &dw, &dh) == 0);
+            assert(dw == (sw >> sc) && dh == (sh >> sc));
+            /* 左上象限必须为亮黄 (R>200, G>160)，右下象限必须为暗 (R<60, G<70) */
+            const uint8_t *tl = dec + (1 * dw + 1) * 3;
+            const uint8_t *br = dec + ((dh - 2) * dw + (dw - 2)) * 3;
+            assert(tl[0] > 200u && tl[1] > 160u);
+            assert(br[0] < 60u && br[1] < 70u);
+            free(dec);
+        }
+        free(jpg);
+        free(rgb);
+    }
+
+    /* 7) UYVY 1920x1080 -> 640x360 3x3 Box 精确降采样校验 */
+    {
+        uint8_t *uyvy = (uint8_t *)malloc(1920u * 1080u * 2u);
+        uint8_t *rgb640 = (uint8_t *)malloc(640u * 360u * 3u);
+        assert(uyvy && rgb640);
+        for (size_t i = 0u; i < 1920u * 1080u * 2u; i += 4u) {
+            uyvy[i + 0] = 128u; uyvy[i + 1] = 180u; uyvy[i + 2] = 128u; uyvy[i + 3] = 180u;
+        }
+        zvp_dexp_uyvy_1080_to_640x360(uyvy, rgb640);
+        assert(rgb640[0] == 180u && rgb640[1] == 180u && rgb640[2] == 180u);
+        size_t last = (640u * 360u - 1u) * 3u;
+        assert(rgb640[last] == 180u && rgb640[last + 1] == 180u && rgb640[last + 2] == 180u);
+        free(uyvy);
+        free(rgb640);
+    }
+
+    /* 8) 自定义鬼影透明度百分比映射与边界夹紧 */
+    {
+        zvp_dexp_config_t c;
+        zvp_dexp_default_config(&c);
+        assert(c.ghost_alpha_pct == 40u && c.ghost_alpha == ZVP_DEXP_ALPHA_40);
+        assert(zvp_dexp_alpha_pct_byte(0u) == 0u);
+        assert(zvp_dexp_alpha_pct_byte(40u) == ZVP_DEXP_ALPHA_40_BYTE);
+        assert(zvp_dexp_alpha_pct_byte(100u) == 255u);
+        c.ghost_alpha_pct = 73u;
+        zvp_dexp_sanitize_config(&c);
+        assert(c.ghost_alpha_pct == 73u && c.ghost_alpha == ZVP_DEXP_ALPHA_60);
+        c.ghost_alpha_pct = 150u;
+        zvp_dexp_sanitize_config(&c);
+        assert(c.ghost_alpha_pct == 60u); /* 回退枚举 ZVP_DEXP_ALPHA_60 -> 60% */
+    }
+}
 #endif /* ZVP_FEAT_DOUBLE_EXP */
 
 #if ZVP_FEAT_POSE_GUIDE
@@ -12440,6 +12637,7 @@ int main(void)
     test_dexp_ghost_orientation_and_alpha();
     test_dexp_jpeg_roundtrip_and_exif();
     test_dexp_state_machine_and_fallback();
+    test_dexp_uyvy_blend_and_preview();
 #endif
 #if ZVP_FEAT_PB_FOCUS
     test_pb_focus_makernote();
