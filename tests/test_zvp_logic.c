@@ -1224,6 +1224,15 @@ static void test_aspect_ratio_layout_and_state(void)
     zvp_aspect_cycle_par_mode(&ctx, 1); /* 回到自动 */
     assert(ctx.par_mode == ZVP_ASPECT_PAR_AUTO);
 
+    /* 3b. 验证新增 18 预设中的 4:3 与 2:1 计算准确 */
+    assert(pcnt == 18u);
+    assert(strcmp(presets[12].label, "4:3") == 0);
+    zvp_aspect_compute_layout(&lv_3_2, 1, 1, presets[12].ratio_num, presets[12].ratio_den, false, &ly);
+    assert(ly.frame_rect.w == 570 && ly.frame_rect.h == 428);
+    assert(strcmp(presets[14].label, "2:1") == 0);
+    zvp_aspect_compute_layout(&lv_3_2, 1, 1, presets[14].ratio_num, presets[14].ratio_den, false, &ly);
+    assert(ly.frame_rect.w == 640 && ly.frame_rect.h == 320);
+
     /* 4. 验证样式/辅助线/原厂 MENU/回放上下文隐藏隔离 */
     zvp_aspect_set_enabled(&ctx, true);
     zvp_aspect_update_camera_ui_state(&ctx, false, false);
@@ -4087,8 +4096,8 @@ static void test_zoom_lever_remap(void)
     assert(zvp_input_is_zoom_keycode(ZVP_KEY_ZOOM_T_AUX));
     assert(!zvp_input_is_zoom_keycode(ZVP_KEY_ISO));
 
-    /* 验证全部 28 个配置项的标签与目标键码表有效性（虚拟模式拨盘、姿势引导与手动 AWB 锁定不占原厂键槽） */
-    assert(ZVP_ZOOM_FUNC_COUNT == 29);
+    /* 验证全部 32 个配置项的标签与目标键码表有效性（虚拟模式拨盘、姿势引导、手动 AWB 锁定、伪色、MF 拨杆对焦与 A-B 拉焦不占原厂键槽） */
+    assert(ZVP_ZOOM_FUNC_COUNT == 32);
     for (uint32_t f = 0u; f < ZVP_ZOOM_FUNC_COUNT; f++) {
         const char *zh = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_ZH);
         const char *en = zvp_zoom_func_label((zvp_zoom_func_t)f, ZVP_LABEL_EN);
@@ -4100,7 +4109,9 @@ static void test_zoom_lever_remap(void)
             f == ZVP_ZOOM_FUNC_STOCK || f == ZVP_ZOOM_FUNC_DISABLE ||
             f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER || f == ZVP_ZOOM_FUNC_LUT_DRAWER ||
             f == ZVP_ZOOM_FUNC_MODE_DIAL || f == ZVP_ZOOM_FUNC_POSE_GUIDE ||
-            f == ZVP_ZOOM_FUNC_AWB_LOCK || f == ZVP_ZOOM_FUNC_FALSE_COLOR) {
+            f == ZVP_ZOOM_FUNC_AWB_LOCK || f == ZVP_ZOOM_FUNC_FALSE_COLOR ||
+            f == ZVP_ZOOM_FUNC_FOCUS_FAR || f == ZVP_ZOOM_FUNC_FOCUS_NEAR ||
+            f == ZVP_ZOOM_FUNC_RACK_AB) {
             assert(kc == 0u);
         } else {
             assert((kc & 0xFFFF0000u) == 0x15010000u);
@@ -4123,6 +4134,51 @@ static void test_zoom_lever_remap(void)
     fst.playback_active = true;
     assert(zvp_input_process_key(&fst, ZVP_KEY_ZOOM_T, true, 1300u) == ZVP_ACT_NONE);
     assert(fst.false_color_toggle_seq == 2u);
+#endif
+
+#if ZVP_FEAT_ZOOM_LEVER
+    /* MF Focus Far / Near on Zoom Lever: zero virtual slot, sequence + hold state, clears on release/menu */
+    assert(zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_FOCUS_FAR));
+    assert(zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_FOCUS_NEAR));
+    assert(zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_FOCUS_FAR));
+    assert(zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_FOCUS_NEAR));
+    assert(!zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_STOCK));
+    zvp_zoom_slot_plan_t fplan;
+    zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_FOCUS_FAR, ZVP_ZOOM_FUNC_FOCUS_NEAR, &fplan);
+    assert(fplan.vslot_used == 0u && fplan.w_keycode == 0u && fplan.t_keycode == 0u);
+
+    zvp_input_state_t fist;
+    zvp_input_init(&fist, ZVP_KEY_C1_DEFAULT);
+    assert(fist.zoom_focus_speed == 1u);
+    assert(zvp_zoom_focus_drive_speed_for_preset(0u) == 0);
+    assert(zvp_zoom_focus_drive_speed_for_preset(1u) == 2);
+    assert(zvp_zoom_focus_drive_speed_for_preset(2u) == 3);
+    assert(zvp_zoom_focus_drive_speed_for_preset(3u) == 3);
+    assert(zvp_zoom_focus_drive_speed_for_preset(4u) == 3);
+    assert(zvp_zoom_focus_step_gap_ms(0u) == 100u);
+    assert(zvp_zoom_focus_step_gap_ms(1u) == 75u);
+    assert(zvp_zoom_focus_step_gap_ms(2u) == 50u);
+    assert(zvp_zoom_focus_step_gap_ms(3u) == 25u);
+    assert(zvp_zoom_focus_step_gap_ms(4u) == 10u);
+    zvp_input_set_zoom_focus_speed(&fist, 99u);
+    assert(fist.zoom_focus_speed == 1u);
+    zvp_input_set_zoom_focus_speed(&fist, 4u);
+    assert(fist.zoom_focus_speed == 4u);
+
+    zvp_input_set_zoom_map(&fist, ZVP_ZOOM_FUNC_FOCUS_FAR, ZVP_ZOOM_FUNC_FOCUS_NEAR);
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_W, true, 15000u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_far_req_seq == 1u && fist.zoom_focus_far_held == 1u && fist.zoom_focus_near_held == 0u);
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_W_AUX, true, 15003u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_far_req_seq == 1u);
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_W, false, 15300u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_far_held == 0u);
+
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_T, true, 16000u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_near_req_seq == 1u && fist.zoom_focus_near_held == 1u);
+    fist.menu_visible = true;
+    assert(zvp_input_process_key(&fist, ZVP_KEY_ZOOM_T, false, 16100u) == ZVP_ACT_CONSUME_SYS);
+    assert(fist.zoom_focus_near_held == 0u);
+    fist.menu_visible = false;
 #endif
 
     /* 虚拟槽分配：只使用活跃 getFuncEvent 表里存活的 3 个槽（C4 / B / C），
@@ -4672,6 +4728,26 @@ static void test_hires_49k_oversample_and_guards(void)
         assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
     }
 
+    /* 4.7b 验证 4.9K -> 4K 8-bit 4:2:0 200M 启用、切回 150M 与 shutdown 完整还原 */
+    assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_4K_200M) == 0);
+    assert(zvp_hires_is_enabled(&ctx));
+    assert(ctx.mode == ZVP_HIRES_MODE_49K_4K_200M);
+    assert(ctx.last_written == 5u);
+    for (uint32_t i = 0u; i < cnt; i++) {
+        if (i == 7u) assert(memcmp(g_mock_hires.site_buf[i], r200_7, 4u) == 0);
+        else if (i == 8u) assert(memcmp(g_mock_hires.site_buf[i], r200_8, 4u) == 0);
+        else if (i == 9u) assert(memcmp(g_mock_hires.site_buf[i], r200_9, 4u) == 0);
+        else if (i == 27u || i == 30u) assert(memcmp(g_mock_hires.site_buf[i], r200_w20, 20u) == 0);
+        else assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
+    }
+    assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_4K_150M) == 0);
+    assert(ctx.last_written == 5u);
+    assert(zvp_hires_shutdown(&ctx) == 0);
+    assert(ctx.last_written == 5u);
+    for (uint32_t i = 0u; i < cnt; i++) {
+        assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
+    }
+
     /* 4.8 全幅合并采样 HD 8-bit 4:2:0 提码率 (100M/150M/200M)：仅改 HD rows 12/13/14 (6 处)，不碰 4K/SSYC/IMOLA */
     static const uint8_t hd_l51_420[6] = { 0x64u, 0x33u, 0x01u, 0x00u, 0x05u, 0x07u };
     static const uint8_t hd_w150[20] = {
@@ -4729,6 +4805,7 @@ static void test_hires_49k_oversample_and_guards(void)
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_OFF, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_STOCK);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_49K_150M, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_4K_30P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_49K_4K_150M, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_4K_30P);
+    assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_49K_4K_200M, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_4K_30P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_HD_10B_422_150M, ZVP_OPENGATE_MODE_BINNING_24P) == ZVP_MOVIE_SPEC_HD_24P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_HD_8B_420_100M, ZVP_OPENGATE_MODE_BINNING_30P) == ZVP_MOVIE_SPEC_HD_30P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_OFF, ZVP_OPENGATE_MODE_BINNING_24P) == ZVP_MOVIE_SPEC_HD_24P);
@@ -4848,6 +4925,7 @@ static void test_hires_writer_container_hook(void)
     assert(zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_8B_150M));
     assert(zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_8B_200M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_4K_150M));
+    assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_4K_200M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_HD_8B_420_100M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_HD_8B_420_150M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_HD_8B_420_200M));
@@ -12309,6 +12387,41 @@ static void test_rec_lock_state_machine_and_zoom_lever(void)
     uint32_t act_r = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 14050u);
     assert(act_r == ZVP_ACT_CONSUME_SYS);
     assert(ist.awb_lock_toggle_seq == 1u);
+
+    /* 9. A-B Programmable Rack Focus: Zoom Lever toggle + pure closed-loop step logic */
+    assert(zvp_zoom_func_selectable(ZVP_ZOOM_FUNC_RACK_AB));
+    assert(zvp_zoom_is_focus_func(ZVP_ZOOM_FUNC_RACK_AB));
+    zvp_zoom_build_slot_plan(ZVP_ZOOM_FUNC_RACK_AB, ZVP_ZOOM_FUNC_STOCK, &plan);
+    assert(plan.vslot_used == 0u && plan.w_keycode == 0u);
+    zvp_input_set_zoom_map(&ist, ZVP_ZOOM_FUNC_RACK_AB, ZVP_ZOOM_FUNC_STOCK);
+    assert(ist.zoom_rack_toggle_seq == 0u);
+    assert(zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, true, 17000u) == ZVP_ACT_CONSUME_SYS);
+    assert(ist.zoom_rack_toggle_seq == 1u);
+    assert(zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 17100u) == ZVP_ACT_CONSUME_SYS);
+    assert(ist.zoom_rack_toggle_seq == 1u);
+
+    uint8_t rdir = 0u;
+    int rspd = -1;
+    assert(zvp_rack_step_gap_ms(0u) == 280u);
+    assert(zvp_rack_step_gap_ms(1u) == 190u);
+    assert(zvp_rack_step_gap_ms(2u) == 130u);
+    assert(zvp_rack_step_gap_ms(3u) == 85u);
+    assert(zvp_rack_step_gap_ms(4u) == 55u);
+    assert(zvp_rack_eval_step(0, 500, 500, 4u, &rdir, &rspd) == -1);
+    assert(zvp_rack_eval_step(1500, 500, 500, 4u, &rdir, &rspd) == 0);
+    assert(rdir == 1u && rspd == 3);
+    assert(zvp_rack_eval_step(1500, 1460, 500, 4u, &rdir, &rspd) == 0);
+    assert(rdir == 1u && rspd == 3);
+    assert(zvp_rack_eval_step(1500, 1485, 500, 4u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(1500, 1600, 500, 4u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(500, 1500, 1500, 2u, &rdir, &rspd) == 0);
+    assert(rdir == 2u && rspd == 3);
+    assert(zvp_rack_eval_step(500, 505, 1500, 2u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(65536000, 2000, 500, 4u, &rdir, &rspd) == 0);
+    assert(rdir == 1u);
+    assert(zvp_rack_eval_step(65536000, 65536000, 500, 4u, &rdir, &rspd) == 1);
+    assert(zvp_rack_eval_step(800, 65536000, 65536000, 2u, &rdir, &rspd) == 0);
+    assert(rdir == 2u);
 #endif
 
     printf("  [OK] test_rec_lock_state_machine_and_zoom_lever\n");
