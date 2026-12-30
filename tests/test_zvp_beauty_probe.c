@@ -32,6 +32,10 @@ static int      g_mock_bk_rc = 0;
 static uint32_t g_mock_avcam_ss = 2u;
 static bool     g_mock_phys_ok = true;
 static uint8_t  g_mock_smooth[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+#define MOCK_KKNR_PTR 0x644a6000u
+#define MOCK_KKNR_PA  (MOCK_KKNR_PTR - 0x60000000u)
+static uint8_t  g_mock_kknr[ZVP_BEAUTY_KKNR_SNAP_LEN];
+static int      g_mock_kknr_writes = 0;
 
 static int      g_log_count = 0;
 static char     g_last_log[512];
@@ -81,6 +85,26 @@ static int mock_phys_read(uint32_t pa, void *out_buf, size_t len)
     }
     if (pa == (ZVP_BEAUTY_PA_SMOOTH_BASE + 0x56u) && len == 8u) {
         memcpy(out_buf, g_mock_smooth, 8u);
+        return 0;
+    }
+    if (pa == ZVP_BEAUTY_PA_KKNR_GOT && len == 4u) {
+        uint32_t ptr = MOCK_KKNR_PTR;
+        memcpy(out_buf, &ptr, 4u);
+        return 0;
+    }
+    if (pa >= MOCK_KKNR_PA && (pa - MOCK_KKNR_PA) + len <= sizeof(g_mock_kknr)) {
+        memcpy(out_buf, g_mock_kknr + (pa - MOCK_KKNR_PA), len);
+        return 0;
+    }
+    return -2;
+}
+
+static int mock_phys_write(uint32_t pa, const void *buf, size_t len)
+{
+    if (!g_mock_phys_ok) return -1;
+    if (pa >= MOCK_KKNR_PA && (pa - MOCK_KKNR_PA) + len <= sizeof(g_mock_kknr)) {
+        memcpy(g_mock_kknr + (pa - MOCK_KKNR_PA), buf, len);
+        g_mock_kknr_writes++;
         return 0;
     }
     return -2;
@@ -202,6 +226,24 @@ static void reset_mock_env(void)
     g_mock_bk_rc = 0;
     g_mock_avcam_ss = 2u;
     g_mock_phys_ok = true;
+    g_mock_kknr_writes = 0;
+    memset(g_mock_kknr, 0, sizeof(g_mock_kknr));
+    /* 构造通过双重指纹校验的 mock 原厂 KKNR 复合表 */
+    for (unsigned i = 0u; i < 8u; ++i) {
+        uint16_t w = (uint16_t)(4096u - i * 320u);
+        g_mock_kknr[0x5au + i * 2u] = (uint8_t)(w & 0xFFu);
+        g_mock_kknr[0x5bu + i * 2u] = (uint8_t)(w >> 8);
+    }
+    g_mock_kknr[0x4c8u] = 0x00u; g_mock_kknr[0x4c9u] = 0x01u; /* T0 high = 256 */
+    g_mock_kknr[0x33cu] = 64u;   g_mock_kknr[0x33du] = 0u;    /* T1 high = 64 */
+    g_mock_kknr[0x35cu] = 75u;   g_mock_kknr[0x35du] = 0u;    /* T2 high = 75 */
+    g_mock_kknr[0x37cu] = 200u;  g_mock_kknr[0x37du] = 0u;    /* T3 high = 200 */
+    g_mock_kknr[0x12u]  = 128u;
+    g_mock_kknr[0x3cu]  = 75u;
+    g_mock_kknr[0x48u]  = 200u;
+    g_mock_kknr[0x6au]  = 80u;
+    g_mock_kknr[0x92u]  = 44u;   g_mock_kknr[0x93u] = 1u;     /* lpf_mp = 300 */
+    g_mock_kknr[0x7au]  = 48u;
     g_log_count = 0;
     g_last_log[0] = '\0';
 
@@ -228,6 +270,7 @@ static void reset_mock_env(void)
         .read_mem = mock_read_mem,
         .write_mem = mock_write_mem,
         .phys_read = mock_phys_read,
+        .phys_write = mock_phys_write,
         .backup_read = mock_backup_read,
         .log = mock_log,
     };
@@ -450,6 +493,83 @@ static void test_auto_install_retry(void)
     assert(zvp_beauty_probe_is_hooked());
 }
 
+static void test_kknr_levels_and_presets(void)
+{
+    reset_mock_env();
+
+    /* 1. 低/中/高三档数值递增 */
+    zvp_beauty_kknr_params_t lo, md, hi;
+    zvp_beauty_kknr_default_params(&lo);
+    md = lo; hi = lo;
+    zvp_beauty_kknr_fill_level_params(&lo, 0);
+    zvp_beauty_kknr_fill_level_params(&md, 1);
+    zvp_beauty_kknr_fill_level_params(&hi, 2);
+    assert(lo.ss_hi < md.ss_hi && md.ss_hi < hi.ss_hi);
+    assert(lo.flat_mylev < md.flat_mylev && md.flat_mylev < hi.flat_mylev);
+    assert(lo.lpf_yy < md.lpf_yy && md.lpf_yy < hi.lpf_yy);
+
+    /* 2. sanitize 边界钳位 */
+    zvp_beauty_kknr_params_t bad;
+    zvp_beauty_kknr_default_params(&bad);
+    bad.ss_hi = 9999u; bad.ss_lo = 5000u;
+    bad.ss_sz_min = 0u; bad.ss_sz_max = 1u;
+    bad.flat_mylev = 9999u; bad.edge_mylev = 9999u;
+    bad.lpf_yy = 9999u; bad.lpf_mp = 9999u;
+    zvp_beauty_kknr_sanitize_params(&bad);
+    assert(bad.ss_hi == 2047u && bad.ss_lo == 2047u);
+    assert(bad.ss_sz_min == 1u && bad.ss_sz_max == 2u);
+    assert(bad.flat_mylev == 4095u && bad.edge_mylev == 4095u);
+    assert(bad.lpf_yy == 2047u && bad.lpf_mp == 2047u);
+
+    /* 3. F1..F4 持久化文件往返 */
+    zvp_beauty_kknr_preset_store_t st, rd;
+    zvp_beauty_kknr_preset_store_init(&st);
+    st.active_slot = 2u;
+    st.used[0] = true; st.slots[0] = lo;
+    st.used[2] = true; st.slots[2] = hi;
+    st.slots[2].ss_hi = 1333u;
+    const char *tmp_path = "/tmp/test_beauty_fc_presets.cfg";
+    assert(zvp_beauty_kknr_preset_store_save_file(&st, tmp_path) == 0);
+    assert(zvp_beauty_kknr_preset_store_load_file(&rd, tmp_path) == 0);
+    assert(rd.active_slot == 2u);
+    assert(rd.used[0] && !rd.used[1] && rd.used[2] && !rd.used[3]);
+    assert(rd.slots[0].ss_hi == lo.ss_hi);
+    assert(rd.slots[2].ss_hi == 1333u);
+    assert(zvp_beauty_kknr_preset_store_load_file(&rd, "/tmp/no_such_fc_presets.cfg") != 0);
+    remove(tmp_path);
+
+    /* 4. 探针快照 + 保存 F2 + restore 保留预设 + enable_active 恢复 F2（不再硬编码重置） */
+    assert(zvp_beauty_kknr_probe_and_snapshot() == 0);
+    assert(zvp_beauty_kknr_apply_level(1) == 0);
+    zvp_beauty_kknr_params_t custom;
+    zvp_beauty_kknr_get_params(&custom);
+    custom.ss_hi = 910u; custom.ss_lo = 222u; custom.flat_mylev = 333u;
+    assert(zvp_beauty_kknr_apply(&custom) == 0);
+    assert(zvp_beauty_kknr_save_user_preset(1) == 0); /* 保存到 F2 */
+
+    /* 关掉 FC 开关 -> 硬件还原原厂，但预设 F2 仍在 */
+    assert(zvp_beauty_kknr_restore("test_off") == 0);
+    zvp_beauty_kknr_params_t cur;
+    zvp_beauty_kknr_get_params(&cur);
+    assert(!cur.enabled);
+    assert(g_mock_kknr[0x4c8u] == 0x00u && g_mock_kknr[0x4c9u] == 0x01u); /* 硬件已还原 256 */
+
+    /* 关闭态切到 F1（空槽）不误开 FC 开关 */
+    assert(zvp_beauty_kknr_select_user_preset(0) == 0);
+    zvp_beauty_kknr_get_params(&cur);
+    assert(!cur.enabled);
+
+    /* 切回 F2（已存）依然不误开 FC 开关，但预载入数值 */
+    assert(zvp_beauty_kknr_select_user_preset(1) == 0);
+    zvp_beauty_kknr_get_params(&cur);
+    assert(!cur.enabled && cur.ss_hi == 910u && cur.flat_mylev == 333u);
+
+    /* 重新开启 FC -> 精准恢复 F2（910/222/333），而非硬编码中/强档 */
+    assert(zvp_beauty_kknr_enable_active() == 0);
+    zvp_beauty_kknr_get_params(&cur);
+    assert(cur.enabled && cur.ss_hi == 910u && cur.ss_lo == 222u && cur.flat_mylev == 333u);
+}
+
 int main(void)
 {
     test_pure_helpers();
@@ -457,6 +577,7 @@ int main(void)
     test_install_and_uninstall();
     test_hooks_observation_and_overrides();
     test_auto_install_retry();
+    test_kknr_levels_and_presets();
     zvp_beauty_probe_test_reset();
     printf("[通过] zvp_beauty_probe 全部单元测试通过！\n");
     return 0;

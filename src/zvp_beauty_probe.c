@@ -121,6 +121,8 @@ void zvp_beauty_probe_set_test_ops(const zvp_beauty_test_ops_t *ops)
     if (ops) s_test_ops = *ops;
 }
 
+static void bk_kknr_test_reset(void);
+
 void zvp_beauty_probe_test_reset(void)
 {
     memset(&s_snap, 0, sizeof(s_snap));
@@ -134,6 +136,7 @@ void zvp_beauty_probe_test_reset(void)
     s_last_retry_ms = 0u;
     memset(&s_stock, 0, sizeof(s_stock));
     memset(&s_test_ops, 0, sizeof(s_test_ops));
+    bk_kknr_test_reset();
     s_stub_begin = NULL;
     s_stub_pack76 = NULL;
     s_stub_pin_param = NULL;
@@ -173,8 +176,7 @@ static int plat_phys_read(uint32_t pa, void *out_buf, size_t len)
 }
 static int plat_phys_write(uint32_t pa, const void *buf, size_t len)
 {
-    (void)pa; (void)buf; (void)len;
-    return -1;
+    return s_test_ops.phys_write ? s_test_ops.phys_write(pa, buf, len) : -1;
 }
 static int plat_backup_read(uint32_t bkid, void *buf)
 {
@@ -1396,26 +1398,25 @@ void zvp_beauty_probe_get_stock_result(zvp_beauty_stock_exec_result_t *out)
  *   - 上半表 +0x000..+0x0a1: STL_KKNR (0x6399d79c) 双边/LPF/倍率参数
  *   - 下半表 +0x21c..+0x527: AV_SS 档位函数 (0x639732b0) T0/T1/T2/T3 四档主矩阵
  * ========================================================================== */
-static zvp_beauty_kknr_params_t s_kknr = {
-    .enabled        = false,
-    .orig_valid     = false,
-    .fingerprint_ok = false,
-    .table_pa       = 0u,
-    .ss_hi          = 256u,
-    .ss_lo          = 64u,
-    .ss_sz_min      = 75u,
-    .ss_sz_max      = 200u,
-    .gain           = 128u,
-    .flat_mylev     = 75u,
-    .flat_diff      = 192u,
-    .edge_mylev     = 200u,
-    .edge_diff      = 46u,
-    .lpf_yy         = 80u,
-    .lpf_mp         = 300u,
-    .eps_th         = 48u,
-    .last_rc        = 0,
-};
-static uint8_t s_kknr_orig[ZVP_BEAUTY_KKNR_SNAP_LEN];
+static zvp_beauty_kknr_params_t       s_kknr;
+static zvp_beauty_kknr_params_t       s_kknr_last_custom;
+static bool                           s_kknr_has_custom = false;
+static zvp_beauty_kknr_preset_store_t s_kknr_presets;
+static bool                           s_kknr_presets_loaded = false;
+static uint8_t                        s_kknr_orig[ZVP_BEAUTY_KKNR_SNAP_LEN];
+
+#if defined(ZVP_HOST_TEST)
+static void bk_kknr_test_reset(void)
+{
+    memset(&s_kknr, 0, sizeof(s_kknr));
+    zvp_beauty_kknr_default_params(&s_kknr);
+    memset(&s_kknr_last_custom, 0, sizeof(s_kknr_last_custom));
+    s_kknr_has_custom = false;
+    zvp_beauty_kknr_preset_store_init(&s_kknr_presets);
+    s_kknr_presets_loaded = false;
+    memset(s_kknr_orig, 0, sizeof(s_kknr_orig));
+}
+#endif
 
 static void bk_wr16_le(uint8_t *p, uint16_t v)
 {
@@ -1479,16 +1480,313 @@ static bool bk_kknr_check_fingerprint(const uint8_t buf[ZVP_BEAUTY_KKNR_SNAP_LEN
     return true;
 }
 
+void zvp_beauty_kknr_default_params(zvp_beauty_kknr_params_t *p)
+{
+    if (!p) return;
+    memset(p, 0, sizeof(*p));
+    p->ss_hi      = 256u;
+    p->ss_lo      = 64u;
+    p->ss_sz_min  = 75u;
+    p->ss_sz_max  = 200u;
+    p->gain       = 128u;
+    p->flat_mylev = 75u;
+    p->flat_diff  = 128u;
+    p->edge_mylev = 200u;
+    p->edge_diff  = 40u;
+    p->lpf_yy     = 80u;
+    p->lpf_mp     = 300u;
+    p->eps_th     = 48u;
+}
+
+void zvp_beauty_kknr_sanitize_params(zvp_beauty_kknr_params_t *p)
+{
+    if (!p) return;
+    if (p->ss_hi > 2047u) p->ss_hi = 2047u;
+    if (p->ss_lo > p->ss_hi) p->ss_lo = p->ss_hi;
+    if (p->ss_sz_min < 1u) p->ss_sz_min = 1u;
+    if (p->ss_sz_min > 1000u) p->ss_sz_min = 1000u;
+    if (p->ss_sz_max <= p->ss_sz_min) p->ss_sz_max = (uint16_t)(p->ss_sz_min + 1u);
+    if (p->ss_sz_max > 2000u) p->ss_sz_max = 2000u;
+    if (p->flat_mylev > 4095u) p->flat_mylev = 4095u;
+    if (p->edge_mylev > 4095u) p->edge_mylev = 4095u;
+    if (p->lpf_yy > 2047u) p->lpf_yy = 2047u;
+    if (p->lpf_mp > 2047u) p->lpf_mp = 2047u;
+}
+
+void zvp_beauty_kknr_fill_level_params(zvp_beauty_kknr_params_t *p, int level)
+{
+    if (!p) return;
+    if (level <= 0) {
+        /* 低档（对齐原型 low） */
+        p->ss_hi = 180u; p->ss_lo = 45u; p->ss_sz_min = 75u; p->ss_sz_max = 200u;
+        p->flat_mylev = 60u; p->flat_diff = 120u;
+        p->edge_mylev = 140u; p->edge_diff = 36u;
+        p->lpf_yy = 60u; p->lpf_mp = 240u; p->eps_th = 56u; p->gain = 128u;
+    } else if (level == 1) {
+        /* 中档（对齐原型 mid） */
+        p->ss_hi = 512u; p->ss_lo = 128u; p->ss_sz_min = 65u; p->ss_sz_max = 190u;
+        p->flat_mylev = 240u; p->flat_diff = 145u;
+        p->edge_mylev = 380u; p->edge_diff = 44u;
+        p->lpf_yy = 200u; p->lpf_mp = 480u; p->eps_th = 44u; p->gain = 136u;
+    } else {
+        /* 高档（对齐原型 high） */
+        p->ss_hi = 1200u; p->ss_lo = 320u; p->ss_sz_min = 50u; p->ss_sz_max = 160u;
+        p->flat_mylev = 800u; p->flat_diff = 190u;
+        p->edge_mylev = 1000u; p->edge_diff = 56u;
+        p->lpf_yy = 600u; p->lpf_mp = 900u; p->eps_th = 34u; p->gain = 160u;
+    }
+    zvp_beauty_kknr_sanitize_params(p);
+}
+
+static bool bk_kknr_parse_uint(const char **pp, unsigned *out)
+{
+    const char *p = *pp;
+    if (!p || *p < '0' || *p > '9') return false;
+    unsigned v = 0u;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10u + (unsigned)(*p - '0');
+        ++p;
+    }
+    *pp = p;
+    *out = v;
+    return true;
+}
+
+void zvp_beauty_kknr_preset_store_init(zvp_beauty_kknr_preset_store_t *s)
+{
+    if (!s) return;
+    memset(s, 0, sizeof(*s));
+    s->active_slot = 0u;
+    for (unsigned i = 0u; i < ZVP_BEAUTY_KKNR_PRESET_SLOTS; ++i) {
+        zvp_beauty_kknr_default_params(&s->slots[i]);
+        s->used[i] = false;
+    }
+}
+
+int zvp_beauty_kknr_preset_store_save_file(const zvp_beauty_kknr_preset_store_t *s, const char *path)
+{
+    if (!s || !path || !path[0]) return -1;
+    char tmp[264];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *fp = fopen(tmp, "wb");
+    if (!fp) return -2;
+    fprintf(fp, "active=%u\n", (unsigned)(s->active_slot % ZVP_BEAUTY_KKNR_PRESET_SLOTS));
+    for (unsigned i = 0u; i < ZVP_BEAUTY_KKNR_PRESET_SLOTS; ++i) {
+        const zvp_beauty_kknr_params_t *p = &s->slots[i];
+        fprintf(fp, "f%u=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
+                i + 1u,
+                s->used[i] ? 1u : 0u,
+                (unsigned)p->ss_hi,
+                (unsigned)p->ss_lo,
+                (unsigned)p->ss_sz_min,
+                (unsigned)p->ss_sz_max,
+                (unsigned)p->flat_mylev,
+                (unsigned)p->flat_diff,
+                (unsigned)p->edge_mylev,
+                (unsigned)p->edge_diff,
+                (unsigned)p->lpf_yy,
+                (unsigned)p->lpf_mp,
+                (unsigned)p->eps_th,
+                (unsigned)p->gain);
+    }
+    if (fflush(fp) != 0 || fclose(fp) != 0) {
+        remove(tmp);
+        return -3;
+    }
+    if (rename(tmp, path) != 0) {
+        remove(tmp);
+        return -4;
+    }
+    return 0;
+}
+
+int zvp_beauty_kknr_preset_store_load_file(zvp_beauty_kknr_preset_store_t *s, const char *path)
+{
+    if (!s || !path || !path[0]) return -1;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -2;
+    zvp_beauty_kknr_preset_store_t tmp;
+    zvp_beauty_kknr_preset_store_init(&tmp);
+    char line[192];
+    while (fgets(line, sizeof(line), fp)) {
+        const char *p = line;
+        if (strncmp(p, "active=", 7) == 0) {
+            unsigned act = 0u;
+            p += 7;
+            if (bk_kknr_parse_uint(&p, &act)) {
+                tmp.active_slot = (uint8_t)(act % ZVP_BEAUTY_KKNR_PRESET_SLOTS);
+            }
+            continue;
+        }
+        if (p[0] == 'f' && p[1] >= '1' && p[1] <= '9' && p[2] == '=') {
+            unsigned idx = (unsigned)(p[1] - '0');
+            if (idx < 1u || idx > ZVP_BEAUTY_KKNR_PRESET_SLOTS) continue;
+            p += 3;
+            unsigned used = 0u, v[12];
+            bool ok = bk_kknr_parse_uint(&p, &used);
+            for (unsigned k = 0u; ok && k < 12u; ++k) {
+                ok = (*p++ == ',') && bk_kknr_parse_uint(&p, &v[k]);
+            }
+            if (ok) {
+                unsigned si = idx - 1u;
+                zvp_beauty_kknr_params_t *dp = &tmp.slots[si];
+                tmp.used[si]   = (used != 0u);
+                dp->ss_hi      = (uint16_t)v[0];
+                dp->ss_lo      = (uint16_t)v[1];
+                dp->ss_sz_min  = (uint16_t)v[2];
+                dp->ss_sz_max  = (uint16_t)v[3];
+                dp->flat_mylev = (uint16_t)v[4];
+                dp->flat_diff  = (uint8_t)v[5];
+                dp->edge_mylev = (uint16_t)v[6];
+                dp->edge_diff  = (uint8_t)v[7];
+                dp->lpf_yy     = (uint16_t)v[8];
+                dp->lpf_mp     = (uint16_t)v[9];
+                dp->eps_th     = (uint8_t)v[10];
+                dp->gain       = (uint8_t)v[11];
+                zvp_beauty_kknr_sanitize_params(dp);
+            }
+        }
+    }
+    fclose(fp);
+    *s = tmp;
+    return 0;
+}
+
+static void bk_kknr_ensure_init(void)
+{
+    if (s_kknr_presets_loaded) return;
+    s_kknr_presets_loaded = true;
+    if (s_kknr.ss_sz_min == 0u) {
+        zvp_beauty_kknr_default_params(&s_kknr);
+    }
+    zvp_beauty_kknr_preset_store_init(&s_kknr_presets);
+#if !defined(ZVP_HOST_TEST)
+    if (zvp_beauty_kknr_preset_store_load_file(&s_kknr_presets, ZVP_BEAUTY_KKNR_PRESET_FILE) == 0) {
+        uint8_t a = (uint8_t)(s_kknr_presets.active_slot % ZVP_BEAUTY_KKNR_PRESET_SLOTS);
+        if (s_kknr_presets.used[a]) {
+            s_kknr_last_custom = s_kknr_presets.slots[a];
+            s_kknr_has_custom = true;
+            if (!s_kknr.enabled) {
+                s_kknr.ss_hi      = s_kknr_last_custom.ss_hi;
+                s_kknr.ss_lo      = s_kknr_last_custom.ss_lo;
+                s_kknr.ss_sz_min  = s_kknr_last_custom.ss_sz_min;
+                s_kknr.ss_sz_max  = s_kknr_last_custom.ss_sz_max;
+                s_kknr.flat_mylev = s_kknr_last_custom.flat_mylev;
+                s_kknr.flat_diff  = s_kknr_last_custom.flat_diff;
+                s_kknr.edge_mylev = s_kknr_last_custom.edge_mylev;
+                s_kknr.edge_diff  = s_kknr_last_custom.edge_diff;
+                s_kknr.lpf_yy     = s_kknr_last_custom.lpf_yy;
+                s_kknr.lpf_mp     = s_kknr_last_custom.lpf_mp;
+                s_kknr.eps_th     = s_kknr_last_custom.eps_th;
+                s_kknr.gain       = s_kknr_last_custom.gain;
+            }
+        }
+    }
+#endif
+}
+
+void zvp_beauty_kknr_get_preset_store(zvp_beauty_kknr_preset_store_t *out)
+{
+    if (!out) return;
+    bk_kknr_ensure_init();
+    memcpy(out, &s_kknr_presets, sizeof(*out));
+}
+
+int zvp_beauty_kknr_save_user_preset(int slot_idx)
+{
+    if (slot_idx < 0 || slot_idx >= (int)ZVP_BEAUTY_KKNR_PRESET_SLOTS) return -1;
+    bk_kknr_ensure_init();
+    zvp_beauty_kknr_params_t p = s_kknr;
+    zvp_beauty_kknr_sanitize_params(&p);
+    p.enabled = false;
+    p.orig_valid = false;
+    p.fingerprint_ok = false;
+    p.table_pa = 0u;
+    p.last_rc = 0;
+
+    s_kknr_presets.active_slot = (uint8_t)slot_idx;
+    s_kknr_presets.used[slot_idx] = true;
+    s_kknr_presets.slots[slot_idx] = p;
+    s_kknr_last_custom = p;
+    s_kknr_has_custom = true;
+
+    int rc = 0;
+#if !defined(ZVP_HOST_TEST)
+    rc = zvp_beauty_kknr_preset_store_save_file(&s_kknr_presets, ZVP_BEAUTY_KKNR_PRESET_FILE);
+    char lm[160];
+    snprintf(lm, sizeof(lm),
+             "[beauty] save FC preset F%d rc=%d T=%u/%u flat=%u edge=%u lpf=%u/%u g=%u",
+             slot_idx + 1, rc,
+             (unsigned)p.ss_hi, (unsigned)p.ss_lo,
+             (unsigned)p.flat_mylev, (unsigned)p.edge_mylev,
+             (unsigned)p.lpf_yy, (unsigned)p.lpf_mp, (unsigned)p.gain);
+    plat_log(lm);
+#endif
+    return rc;
+}
+
+int zvp_beauty_kknr_select_user_preset(int slot_idx)
+{
+    if (slot_idx < 0 || slot_idx >= (int)ZVP_BEAUTY_KKNR_PRESET_SLOTS) return -1;
+    bk_kknr_ensure_init();
+    s_kknr_presets.active_slot = (uint8_t)slot_idx;
+    int rc = 0;
+    if (s_kknr_presets.used[slot_idx]) {
+        zvp_beauty_kknr_params_t p = s_kknr_presets.slots[slot_idx];
+        s_kknr_last_custom = p;
+        s_kknr_has_custom = true;
+        if (s_kknr.enabled) {
+            rc = zvp_beauty_kknr_apply(&p);
+        } else {
+            /* 关着时切槽位不强制打开 FC 开关，只预载入 12 项滑块数值 */
+            s_kknr.ss_hi      = p.ss_hi;
+            s_kknr.ss_lo      = p.ss_lo;
+            s_kknr.ss_sz_min  = p.ss_sz_min;
+            s_kknr.ss_sz_max  = p.ss_sz_max;
+            s_kknr.flat_mylev = p.flat_mylev;
+            s_kknr.flat_diff  = p.flat_diff;
+            s_kknr.edge_mylev = p.edge_mylev;
+            s_kknr.edge_diff  = p.edge_diff;
+            s_kknr.lpf_yy     = p.lpf_yy;
+            s_kknr.lpf_mp     = p.lpf_mp;
+            s_kknr.eps_th     = p.eps_th;
+            s_kknr.gain       = p.gain;
+        }
+    }
+#if !defined(ZVP_HOST_TEST)
+    (void)zvp_beauty_kknr_preset_store_save_file(&s_kknr_presets, ZVP_BEAUTY_KKNR_PRESET_FILE);
+#endif
+    return rc;
+}
+
+int zvp_beauty_kknr_enable_active(void)
+{
+    bk_kknr_ensure_init();
+    uint8_t a = (uint8_t)(s_kknr_presets.active_slot % ZVP_BEAUTY_KKNR_PRESET_SLOTS);
+    zvp_beauty_kknr_params_t p;
+    if (s_kknr_presets.used[a]) {
+        p = s_kknr_presets.slots[a];
+    } else if (s_kknr_has_custom) {
+        p = s_kknr_last_custom;
+    } else {
+        zvp_beauty_kknr_default_params(&p);
+        zvp_beauty_kknr_fill_level_params(&p, 1); /* 首次无预设时默认「中」档 */
+    }
+    return zvp_beauty_kknr_apply(&p);
+}
+
 void zvp_beauty_kknr_get_params(zvp_beauty_kknr_params_t *out)
 {
     if (!out) {
         return;
     }
+    bk_kknr_ensure_init();
     memcpy(out, &s_kknr, sizeof(*out));
 }
 
 int zvp_beauty_kknr_probe_and_snapshot(void)
 {
+    bk_kknr_ensure_init();
     if (s_kknr.orig_valid && s_kknr.fingerprint_ok && s_kknr.table_pa != 0u) {
         return 0;
     }
@@ -1525,7 +1823,7 @@ int zvp_beauty_kknr_probe_and_snapshot(void)
     s_kknr.fingerprint_ok = true;
     s_kknr.last_rc        = 0;
 
-    if (!s_kknr.enabled) {
+    if (!s_kknr.enabled && !s_kknr_has_custom) {
         bk_kknr_load_from_buf(&s_kknr, buf);
     }
 
@@ -1629,6 +1927,8 @@ int zvp_beauty_kknr_apply(const zvp_beauty_kknr_params_t *req)
     s_kknr.lpf_yy     = lpf_yy;
     s_kknr.lpf_mp     = lpf_mp;
     s_kknr.eps_th     = eps_th;
+    s_kknr_last_custom = s_kknr;
+    s_kknr_has_custom  = true;
 
     char msg[224];
     snprintf(msg, sizeof(msg),
@@ -1644,29 +1944,17 @@ int zvp_beauty_kknr_apply(const zvp_beauty_kknr_params_t *req)
     return 0;
 }
 
+int zvp_beauty_kknr_apply_level(int level)
+{
+    bk_kknr_ensure_init();
+    zvp_beauty_kknr_params_t p = s_kknr;
+    zvp_beauty_kknr_fill_level_params(&p, level);
+    return zvp_beauty_kknr_apply(&p);
+}
+
 int zvp_beauty_kknr_apply_preset(int preset_id)
 {
-    zvp_beauty_kknr_params_t p = s_kknr;
-    if (preset_id == 0) {
-        /* 自然轻柔 */
-        p.ss_hi = 180u; p.ss_lo = 45u; p.ss_sz_min = 75u; p.ss_sz_max = 200u;
-        p.gain = 128u; p.flat_mylev = 60u; p.flat_diff = 110u;
-        p.edge_mylev = 140u; p.edge_diff = 24u;
-        p.lpf_yy = 60u; p.lpf_mp = 220u; p.eps_th = 36u;
-    } else if (preset_id == 1) {
-        /* 强力磨皮 */
-        p.ss_hi = 800u; p.ss_lo = 200u; p.ss_sz_min = 50u; p.ss_sz_max = 200u;
-        p.gain = 160u; p.flat_mylev = 400u; p.flat_diff = 200u;
-        p.edge_mylev = 300u; p.edge_diff = 60u;
-        p.lpf_yy = 320u; p.lpf_mp = 600u; p.eps_th = 96u;
-    } else {
-        /* 极致测试（突破原厂 256/64 上限，一眼辨真伪） */
-        p.ss_hi = 2047u; p.ss_lo = 512u; p.ss_sz_min = 40u; p.ss_sz_max = 120u;
-        p.gain = 200u; p.flat_mylev = 1200u; p.flat_diff = 255u;
-        p.edge_mylev = 900u; p.edge_diff = 140u;
-        p.lpf_yy = 1000u; p.lpf_mp = 1400u; p.eps_th = 180u;
-    }
-    return zvp_beauty_kknr_apply(&p);
+    return zvp_beauty_kknr_apply_level(preset_id);
 }
 
 int zvp_beauty_kknr_restore(const char *reason)

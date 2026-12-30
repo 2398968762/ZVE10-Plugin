@@ -174,6 +174,8 @@ void zvp_beauty_probe_get_stock_result(zvp_beauty_stock_exec_result_t *out);
  * 关菜单去拍照时不自动还原，以便实拍/录像生效。 */
 #define ZVP_BEAUTY_PA_KKNR_GOT         0x04642bb8u
 #define ZVP_BEAUTY_KKNR_SNAP_LEN       0x0558u
+#define ZVP_BEAUTY_KKNR_PRESET_SLOTS   4u
+#define ZVP_BEAUTY_KKNR_PRESET_FILE    "/setting/zvc/beauty_fc_presets.cfg"
 
 typedef struct zvp_beauty_kknr_params {
     bool     enabled;          /* 是否已写入自定义值到运行期 RAM */
@@ -197,11 +199,30 @@ typedef struct zvp_beauty_kknr_params {
     int      last_rc;          /* 最近一次读取/写入返回码 */
 } zvp_beauty_kknr_params_t;
 
+typedef struct zvp_beauty_kknr_preset_store {
+    uint8_t                  active_slot;                        /* 0..3 当前选中的 FC 预设槽 */
+    bool                     used[ZVP_BEAUTY_KKNR_PRESET_SLOTS]; /* 该槽位是否已由用户保存 */
+    zvp_beauty_kknr_params_t slots[ZVP_BEAUTY_KKNR_PRESET_SLOTS];
+} zvp_beauty_kknr_preset_store_t;
+
 void zvp_beauty_kknr_get_params(zvp_beauty_kknr_params_t *out);
+void zvp_beauty_kknr_default_params(zvp_beauty_kknr_params_t *p);
+void zvp_beauty_kknr_sanitize_params(zvp_beauty_kknr_params_t *p);
+void zvp_beauty_kknr_fill_level_params(zvp_beauty_kknr_params_t *p, int level); /* 0=低, 1=中, 2=高 */
 int  zvp_beauty_kknr_probe_and_snapshot(void);
 int  zvp_beauty_kknr_apply(const zvp_beauty_kknr_params_t *req);
-int  zvp_beauty_kknr_apply_preset(int preset_id); /* 0=自然轻柔, 1=强力磨皮, 2=极致测试 */
+int  zvp_beauty_kknr_apply_level(int level);   /* 0=低, 1=中, 2=高 */
+int  zvp_beauty_kknr_apply_preset(int preset_id); /* 兼容旧接口，内部转调 apply_level */
+int  zvp_beauty_kknr_enable_active(void);      /* 开启 FC：优先恢复当前 F 槽已保存预设，否则用当前参数 */
 int  zvp_beauty_kknr_restore(const char *reason);
+
+/* FC 独立用户预设槽（F1..F4，重启持久化至 /setting/zvc/beauty_fc_presets.cfg） */
+void zvp_beauty_kknr_preset_store_init(zvp_beauty_kknr_preset_store_t *s);
+int  zvp_beauty_kknr_preset_store_save_file(const zvp_beauty_kknr_preset_store_t *s, const char *path);
+int  zvp_beauty_kknr_preset_store_load_file(zvp_beauty_kknr_preset_store_t *s, const char *path);
+void zvp_beauty_kknr_get_preset_store(zvp_beauty_kknr_preset_store_t *out);
+int  zvp_beauty_kknr_save_user_preset(int slot_idx);
+int  zvp_beauty_kknr_select_user_preset(int slot_idx);
 
 /* 纯逻辑辅助函数（主机单测直接覆盖） */
 uint8_t zvp_beauty_softskin_tbb_level(uint32_t value_id, bool *ok);
@@ -215,6 +236,7 @@ typedef struct zvp_beauty_test_ops {
     int (*read_mem)(uintptr_t addr, void *out_buf, size_t len);
     int (*write_mem)(uintptr_t addr, const void *buf, size_t len);
     int (*phys_read)(uint32_t pa, void *out_buf, size_t len);
+    int (*phys_write)(uint32_t pa, const void *buf, size_t len);
     int (*backup_read)(uint32_t bkid, void *buf);
     void (*log)(const char *msg);
 } zvp_beauty_test_ops_t;

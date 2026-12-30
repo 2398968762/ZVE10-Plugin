@@ -7,26 +7,35 @@
 
 /* 「人像美颜」子页（归属工具磁贴，一屏并排双页签零滚动）：
  *
- * 第 1 排（拍摄时双独立开关 + 工作台）：
- *   [ FC美肤: 开/关 ]   [ 拍后自动: 开/关 ]   [ 修图工作台 > ]
+ * 第 1 排（拍前/拍后双独立开关 + 工作台）：
+ *   [ 拍前·FC美肤: 开/关 ]   [ 拍后·自动修图: 开/关 ]   [ 修图工作台 > ]
  *
- * 第 2 排（参数页签 + 快捷操作）：
- *   [ FC参数 ] [ 预设参数 ]  |  (FC页) [原厂][轻柔][强力][极致][还原]
- *                            |  (预设页) [P1][P2][P3][P4][存预设][重置]
+ * 第 2 排（清晰分段页签 + 独立预设栏）：
+ *   [ FC调参 ] [ 修图调参 ] | (FC页)   [F1][F2][F3][F4][存预设][原厂]
+ *                           | (修图页) [P1][P2][P3][P4][存预设][重置]
  *
- * 主体并排网格（y=144..402，零滚动一屏尽览）：
- *   - FC参数页签：  2 列 × 6 行 = 12 个 FC 实时美肤参数卡片（左名右 - 值 +）
- *   - 预设参数页签：2 列 × 3 行 =  6 个拍后预设修图拖动条卡片 + 底部状态条
+ * 主体并排网格（y=128..410，零滚动一屏尽览）：
+ *   - FC调参页签：  [档位: 低 中 高] + 通俗说明 + 2 列 × 6 行 = 12 个琥珀滑块卡片
+ *   - 修图调参页签：自定义说明（无模板） + 2 列 × 3 行 = 6 个天蓝滑块卡片 + 底部状态条
  */
 #define ZVP_FC_PARAM_COUNT    12u
 #define ZVP_PR_PARAM_COUNT    6u
+#define ZVP_COLOR_SKY_ACCENT  lv_color_hex(0x38BDF8)
+#define ZVP_COLOR_AMBER_BAR   lv_color_hex(0xF59E0B)
 
 typedef struct beauty_fc_cell {
     lv_obj_t *card;
-    lv_obj_t *btn_m;
-    lv_obj_t *btn_p;
+    lv_obj_t *slider;
     lv_obj_t *lbl_val;
 } beauty_fc_cell_t;
+
+typedef struct beauty_fc_meta {
+    const char *name;
+    const char *tip;
+    int         min_v;
+    int         max_v;
+    int         step;
+} beauty_fc_meta_t;
 
 typedef struct zvp_beauty_ui_ctx {
     lv_obj_t        *root;
@@ -41,12 +50,14 @@ typedef struct zvp_beauty_ui_ctx {
     lv_obj_t        *btn_studio;
     lv_obj_t        *lbl_studio;
 
-    /* 第 2 排：页签 + 动态快捷按钮 */
+    /* 第 2 排：页签 + 动态预设条 */
     lv_obj_t        *btn_tab_fc;
     lv_obj_t        *btn_tab_pr;
     lv_obj_t        *bar_fc;
-    lv_obj_t        *btn_fc_modes[4]; /* 原厂/轻柔/强力/极致 */
-    lv_obj_t        *btn_fc_restore;
+    lv_obj_t        *btn_fc_slots[4]; /* F1..F4 */
+    lv_obj_t        *lbl_fc_slots[4];
+    lv_obj_t        *btn_fc_save;
+    lv_obj_t        *btn_fc_stock;
     lv_obj_t        *bar_pr;
     lv_obj_t        *btn_pr_slots[4]; /* P1..P4 */
     lv_obj_t        *lbl_pr_slots[4];
@@ -55,6 +66,8 @@ typedef struct zvp_beauty_ui_ctx {
 
     /* 主体双页签并排网格 */
     lv_obj_t        *grid_fc;
+    lv_obj_t        *btn_fc_levels[3]; /* 低 / 中 / 高 */
+    lv_obj_t        *lbl_fc_tip;
     beauty_fc_cell_t fc_cells[ZVP_FC_PARAM_COUNT];
 
     lv_obj_t        *grid_pr;
@@ -62,12 +75,28 @@ typedef struct zvp_beauty_ui_ctx {
     lv_obj_t        *pr_vals[ZVP_PR_PARAM_COUNT];
     lv_obj_t        *lbl_pr_status;
 
-    int              active_tab;   /* 0=FC参数, 1=预设参数 */
-    int              editing_idx;  /* -1=无, 0..11=FC编辑中 */
+    int              active_tab;     /* 0=FC调参, 1=修图调参 */
+    int              editing_idx;    /* -1=无, 0..11=FC选中/轮盘微调中 */
+    int              fc_active_tip;  /* 当前顶部显示的说明索引 */
     void           (*on_exit)(zvp_ui_t *ui);
 } zvp_beauty_ui_ctx_t;
 
 static zvp_beauty_ui_ctx_t s_b;
+
+static const beauty_fc_meta_t k_fc_meta[ZVP_FC_PARAM_COUNT] = {
+    { "柔肤上限", "高档最大柔肤力度（原厂 256）",           0, 2047, 64 },
+    { "整体倍率", "整表统一倍率（128=1.0x）",               0,  255,  8 },
+    { "基础柔肤", "人脸较小时基础力度（原厂 64）",          0, 2047, 32 },
+    { "细节保护", "越高越保留五官发丝（原厂 48）",          0,  255,  8 },
+    { "小脸起点", "低于此尺寸用基础强度（原厂 75）",        1, 1000, 10 },
+    { "亮度柔化", "肤色明暗过渡平滑（原厂 80）",            0, 2047, 40 },
+    { "大脸上限", "达到此尺寸用满上限（原厂 200）",         2, 2000, 20 },
+    { "皮肤融合", "磨皮与原图混合权重（原厂 300）",         0, 2047, 60 },
+    { "平坦磨皮", "脸颊额头平坦区磨皮（原厂 75）",          0, 4095, 50 },
+    { "平坦容差", "平坦区允许平滑色差上限",                 0,  255, 10 },
+    { "边缘磨皮", "轮廓阴影交界柔化（原厂 200）",           0, 4095, 50 },
+    { "边缘保边", "防止五官边界被抹糊阈值",                 0,  255,  5 },
+};
 
 static int clamp_int(int v, int lo, int hi)
 {
@@ -76,43 +105,70 @@ static int clamp_int(int v, int lo, int hi)
     return v;
 }
 
-/* 识别当前 KKNR 实时柔肤档位：0=原厂, 1=轻柔, 2=强力, 3=极致, 4=自定义 */
-static int beauty_detect_kknr_mode(const zvp_beauty_kknr_params_t *kp)
+static uint32_t beauty_fc_get_field(const zvp_beauty_kknr_params_t *kp, uint32_t idx)
 {
-    if (!kp || !kp->enabled) return 0;
+    if (!kp) return 0u;
+    switch (idx) {
+    case 0:  return kp->ss_hi;
+    case 1:  return kp->gain;
+    case 2:  return kp->ss_lo;
+    case 3:  return kp->eps_th;
+    case 4:  return kp->ss_sz_min;
+    case 5:  return kp->lpf_yy;
+    case 6:  return kp->ss_sz_max;
+    case 7:  return kp->lpf_mp;
+    case 8:  return kp->flat_mylev;
+    case 9:  return kp->flat_diff;
+    case 10: return kp->edge_mylev;
+    case 11: return kp->edge_diff;
+    default: return 0u;
+    }
+}
+
+static void beauty_fc_set_field(zvp_beauty_kknr_params_t *kp, uint32_t idx, int val)
+{
+    if (!kp || idx >= ZVP_FC_PARAM_COUNT) return;
+    int v = clamp_int(val, k_fc_meta[idx].min_v, k_fc_meta[idx].max_v);
+    switch (idx) {
+    case 0:  kp->ss_hi      = (uint16_t)v; break;
+    case 1:  kp->gain       = (uint8_t)v;  break;
+    case 2:  kp->ss_lo      = (uint16_t)v; break;
+    case 3:  kp->eps_th     = (uint8_t)v;  break;
+    case 4:  kp->ss_sz_min  = (uint16_t)v; break;
+    case 5:  kp->lpf_yy     = (uint16_t)v; break;
+    case 6:  kp->ss_sz_max  = (uint16_t)v; break;
+    case 7:  kp->lpf_mp     = (uint16_t)v; break;
+    case 8:  kp->flat_mylev = (uint16_t)v; break;
+    case 9:  kp->flat_diff  = (uint8_t)v;  break;
+    case 10: kp->edge_mylev = (uint16_t)v; break;
+    case 11: kp->edge_diff  = (uint8_t)v;  break;
+    default: break;
+    }
+}
+
+static void beauty_fc_fmt_val(uint32_t idx, uint32_t v, char *buf, size_t cap)
+{
+    if (idx == 1u) {
+        snprintf(buf, cap, "%.1fx", (double)v / 128.0);
+    } else {
+        snprintf(buf, cap, "%u", (unsigned)v);
+    }
+}
+
+/* 识别当前 KKNR 档位：-1=原厂关闭, 0=低, 1=中, 2=高, 3=自定义 */
+static int beauty_detect_kknr_level(const zvp_beauty_kknr_params_t *kp)
+{
+    if (!kp || !kp->enabled) return -1;
     if (kp->ss_hi == 180u && kp->ss_lo == 45u && kp->flat_mylev == 60u && kp->lpf_yy == 60u) {
+        return 0;
+    }
+    if (kp->ss_hi == 512u && kp->ss_lo == 128u && kp->flat_mylev == 240u && kp->lpf_yy == 200u) {
         return 1;
     }
-    if (kp->ss_hi == 800u && kp->ss_lo == 200u && kp->flat_mylev == 400u && kp->lpf_yy == 320u) {
+    if (kp->ss_hi == 1200u && kp->ss_lo == 320u && kp->flat_mylev == 800u && kp->lpf_yy == 600u) {
         return 2;
     }
-    if (kp->ss_hi == 2047u && kp->ss_lo == 512u && kp->flat_mylev == 1200u && kp->lpf_yy == 1000u) {
-        return 3;
-    }
-    return 4;
-}
-
-static const char *beauty_kknr_mode_name(int mode)
-{
-    switch (mode) {
-    case 0: return ZVP_TR("原厂", "Stock", "Stock", "純正", "เดิม", "Asli", "原廠");
-    case 1: return ZVP_TR("轻柔", "Soft", "Soft", "弱", "นุ่ม", "Lembut", "輕柔");
-    case 2: return ZVP_TR("强力", "Strong", "Strong", "強", "แรง", "Kuat", "強力");
-    case 3: return ZVP_TR("极致", "Max", "Max", "最大", "สุด", "Maks", "極致");
-    default: return ZVP_TR("自定义", "Custom", "Custom", "手動", "เอง", "Kustom", "自訂");
-    }
-}
-
-/* 切换实时柔肤档位：0=原厂, 1=轻柔, 2=强力, 3=极致 */
-static void beauty_set_kknr_mode(int mode)
-{
-    int m = mode % 4;
-    if (m < 0) m += 4;
-    if (m == 0) {
-        (void)zvp_beauty_kknr_restore("ui_mode_stock");
-    } else {
-        (void)zvp_beauty_kknr_apply_preset(m - 1);
-    }
+    return 3;
 }
 
 #if ZVP_FEAT_DOUBLE_EXP
@@ -601,27 +657,22 @@ static void beauty_apply_tab(void)
     }
 }
 
+static void beauty_fc_set_tip(uint32_t idx)
+{
+    if (idx >= ZVP_FC_PARAM_COUNT || !s_b.lbl_fc_tip) return;
+    s_b.fc_active_tip = (int)idx;
+    zvp_ui_set_label_if_changed(s_b.lbl_fc_tip, k_fc_meta[idx].tip);
+}
+
 static void beauty_step_fc_param(zvp_runtime_t *rt, uint32_t idx, int delta, const char *src)
 {
     if (!rt || idx >= ZVP_FC_PARAM_COUNT) return;
     zvp_beauty_kknr_params_t kp;
     zvp_beauty_kknr_get_params(&kp);
-    switch (idx) {
-    case 0:  kp.ss_hi      = (uint16_t)clamp_int((int)kp.ss_hi + delta * 64, 0, 2047); break;
-    case 1:  kp.ss_lo      = (uint16_t)clamp_int((int)kp.ss_lo + delta * 32, 0, 2047); break;
-    case 2:  kp.ss_sz_min  = (uint16_t)clamp_int((int)kp.ss_sz_min + delta * 10, 1, 1000); break;
-    case 3:  kp.ss_sz_max  = (uint16_t)clamp_int((int)kp.ss_sz_max + delta * 20, 2, 2000); break;
-    case 4:  kp.flat_mylev = (uint16_t)clamp_int((int)kp.flat_mylev + delta * 50, 0, 4095); break;
-    case 5:  kp.flat_diff  = (uint8_t)clamp_int((int)kp.flat_diff + delta * 10, 0, 255); break;
-    case 6:  kp.edge_mylev = (uint16_t)clamp_int((int)kp.edge_mylev + delta * 50, 0, 4095); break;
-    case 7:  kp.edge_diff  = (uint8_t)clamp_int((int)kp.edge_diff + delta * 5, 0, 255); break;
-    case 8:  kp.lpf_yy     = (uint16_t)clamp_int((int)kp.lpf_yy + delta * 40, 0, 2047); break;
-    case 9:  kp.lpf_mp     = (uint16_t)clamp_int((int)kp.lpf_mp + delta * 60, 0, 2047); break;
-    case 10: kp.eps_th     = (uint8_t)clamp_int((int)kp.eps_th + delta * 8, 0, 255); break;
-    case 11: kp.gain       = (uint8_t)clamp_int((int)kp.gain + delta * 8, 0, 255); break;
-    default: break;
-    }
+    int cur = (int)beauty_fc_get_field(&kp, idx);
+    beauty_fc_set_field(&kp, idx, cur + delta * k_fc_meta[idx].step);
     (void)zvp_beauty_kknr_apply(&kp);
+    beauty_fc_set_tip(idx);
     zvp_logf("[beauty] ui %s fc=%u delta=%d", src ? src : "?", (unsigned)idx, delta);
     zvp_beauty_probe_refresh_physical();
     zvp_ui_refresh(&rt->ui);
@@ -653,7 +704,8 @@ static void on_beauty_topbtn_clicked(lv_event_t *e)
         if (kp.enabled) {
             (void)zvp_beauty_kknr_restore("fc_sw_off");
         } else {
-            (void)zvp_beauty_kknr_apply_preset(1); /* 一键开启推荐「强力」FC 美肤 */
+            /* 恢复当前选中的 FC 预设 F1-F4（不再硬编码覆盖成强力） */
+            (void)zvp_beauty_kknr_enable_active();
         }
     } else if (code == 1u) {
         zvp_ui_set_focus_obj(&rt->ui, s_b.btn_auto_sw);
@@ -681,16 +733,30 @@ static void on_beauty_tab_clicked(lv_event_t *e)
     zvp_ui_refresh(&rt->ui);
 }
 
-static void on_beauty_fc_mode_clicked(lv_event_t *e)
+static void on_beauty_fc_bar_clicked(lv_event_t *e)
 {
-    int mode = (int)(intptr_t)lv_event_get_user_data(e);
+    uint32_t code = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt) return;
-    if (mode == 99) {
-        (void)zvp_beauty_kknr_restore("ui_restore_btn");
-    } else {
-        beauty_set_kknr_mode(mode);
+    if (code < 4u) {
+        (void)zvp_beauty_kknr_select_user_preset((int)code);
+    } else if (code == 4u) {
+        zvp_beauty_kknr_preset_store_t st;
+        zvp_beauty_kknr_get_preset_store(&st);
+        (void)zvp_beauty_kknr_save_user_preset((int)(st.active_slot % ZVP_BEAUTY_KKNR_PRESET_SLOTS));
+    } else if (code == 5u) {
+        (void)zvp_beauty_kknr_restore("ui_stock_btn");
     }
+    zvp_beauty_probe_refresh_physical();
+    zvp_ui_refresh(&rt->ui);
+}
+
+static void on_beauty_fc_level_clicked(lv_event_t *e)
+{
+    int lvl = (int)(intptr_t)lv_event_get_user_data(e);
+    zvp_runtime_t *rt = zvp_runtime_get();
+    if (!rt) return;
+    (void)zvp_beauty_kknr_apply_level(lvl);
     zvp_beauty_probe_refresh_physical();
     zvp_ui_refresh(&rt->ui);
 }
@@ -708,33 +774,19 @@ static void on_beauty_pr_bar_clicked(lv_event_t *e)
         zvp_pb_get_preset_store(&st);
         (void)zvp_pb_save_user_preset((int)st.active_slot);
     } else if (code == 5u) {
+        /* 重置为 6 项归零，不影响拍后自动开关 */
         zvp_pb_params_t pp;
         zvp_pb_get_params(&pp);
-        bool keep_auto = pp.auto_after;
-        zvp_pb_default_params(&pp);
-        pp.auto_after = keep_auto;
+        pp.smooth = 0u;
+        pp.whiten = 0u;
+        pp.tone = 0;
+        pp.deoil = 0u;
+        pp.big_eye = 0u;
+        pp.thin_face = 0u;
         zvp_pb_set_params(&pp);
     }
 #endif
     zvp_ui_refresh(&rt->ui);
-}
-
-static void on_beauty_fc_minus(lv_event_t *e)
-{
-    uint32_t idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt || idx >= ZVP_FC_PARAM_COUNT) return;
-    zvp_ui_set_focus_obj(&rt->ui, s_b.fc_cells[idx].card);
-    beauty_step_fc_param(rt, idx, -1, "touch_m");
-}
-
-static void on_beauty_fc_plus(lv_event_t *e)
-{
-    uint32_t idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
-    zvp_runtime_t *rt = zvp_runtime_get();
-    if (!rt || idx >= ZVP_FC_PARAM_COUNT) return;
-    zvp_ui_set_focus_obj(&rt->ui, s_b.fc_cells[idx].card);
-    beauty_step_fc_param(rt, idx, 1, "touch_p");
 }
 
 static void on_beauty_fc_card_clicked(lv_event_t *e)
@@ -743,6 +795,7 @@ static void on_beauty_fc_card_clicked(lv_event_t *e)
     zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt || idx >= ZVP_FC_PARAM_COUNT) return;
     zvp_ui_set_focus_obj(&rt->ui, s_b.fc_cells[idx].card);
+    beauty_fc_set_tip(idx);
     if (s_b.editing_idx == (int)idx) {
         s_b.editing_idx = -1;
         zvp_ui_set_row_editing(s_b.fc_cells[idx].card, false);
@@ -752,6 +805,40 @@ static void on_beauty_fc_card_clicked(lv_event_t *e)
         }
         s_b.editing_idx = (int)idx;
         zvp_ui_set_row_editing(s_b.fc_cells[idx].card, true);
+    }
+}
+
+static void on_beauty_fc_slider(lv_event_t *e)
+{
+    uint32_t idx = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    if (idx >= ZVP_FC_PARAM_COUNT || !s_b.fc_cells[idx].slider) return;
+    int v = (int)lv_slider_get_value(s_b.fc_cells[idx].slider);
+    lv_event_code_t code = lv_event_get_code(e);
+
+    if (s_b.fc_cells[idx].lbl_val) {
+        char vb[24];
+        beauty_fc_fmt_val(idx, (uint32_t)v, vb, sizeof(vb));
+        zvp_ui_set_label_if_changed(s_b.fc_cells[idx].lbl_val, vb);
+    }
+    if (s_b.editing_idx != (int)idx) {
+        if (s_b.editing_idx >= 0 && s_b.fc_cells[s_b.editing_idx].card) {
+            zvp_ui_set_row_editing(s_b.fc_cells[s_b.editing_idx].card, false);
+        }
+        s_b.editing_idx = (int)idx;
+        if (s_b.fc_cells[idx].card) {
+            zvp_ui_set_row_editing(s_b.fc_cells[idx].card, true);
+        }
+    }
+    beauty_fc_set_tip(idx);
+
+    if (code == LV_EVENT_RELEASED) {
+        zvp_beauty_kknr_params_t kp;
+        zvp_beauty_kknr_get_params(&kp);
+        beauty_fc_set_field(&kp, idx, v);
+        (void)zvp_beauty_kknr_apply(&kp);
+        zvp_beauty_probe_refresh_physical();
+        zvp_runtime_t *rt = zvp_runtime_get();
+        if (rt) zvp_ui_refresh(&rt->ui);
     }
 }
 
@@ -803,7 +890,8 @@ void zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     (void)ui;
     memset(&s_b, 0, sizeof(s_b));
     s_b.editing_idx = -1;
-    s_b.active_tab = 0; /* 默认一屏展示 FC美肤 12 参数并排网格 */
+    s_b.active_tab = 0;
+    s_b.fc_active_tip = 0;
     s_b.root = parent;
     s_b.on_exit = on_exit;
 
@@ -814,46 +902,51 @@ void zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
                                  on_beauty_back_clicked, NULL,
                                  &s_b.btn_back, &s_b.lbl_head_info);
 
-    /* 第 1 排：拍摄时双独立开关 + 修图工作台入口 */
-    s_b.btn_fc_sw = beauty_make_chip_btn(parent, 16, 54, 196, 40, "", ZVP_UI_TONE_NEUTRAL,
+    /* 第 1 排：拍前/拍后双独立开关 + 修图工作台入口 (避开 subhead 0..56 -> y=60, h=38) */
+    s_b.btn_fc_sw = beauty_make_chip_btn(parent, 16, 60, 228, 38, "", ZVP_UI_TONE_NEUTRAL,
                                          on_beauty_topbtn_clicked, (void *)(uintptr_t)0u, &s_b.lbl_fc_sw);
-    s_b.btn_auto_sw = beauty_make_chip_btn(parent, 222, 54, 196, 40, "", ZVP_UI_TONE_NEUTRAL,
+    s_b.btn_auto_sw = beauty_make_chip_btn(parent, 252, 60, 228, 38, "", ZVP_UI_TONE_NEUTRAL,
                                            on_beauty_topbtn_clicked, (void *)(uintptr_t)1u, &s_b.lbl_auto_sw);
-    s_b.btn_studio = beauty_make_chip_btn(parent, 428, 54, 196, 40, "", ZVP_UI_TONE_GREEN,
+    s_b.btn_studio = beauty_make_chip_btn(parent, 488, 60, 136, 38, "", ZVP_UI_TONE_GREEN,
                                           on_beauty_topbtn_clicked, (void *)(uintptr_t)2u, &s_b.lbl_studio);
 
-    /* 第 2 排：左页签 (FC参数 / 预设参数) + 右侧动态快捷条 */
-    s_b.btn_tab_fc = beauty_make_chip_btn(parent, 16, 102, 98, 34,
-                                          ZVP_TR("FC参数", "FC Params", "FC", "FC設定", "FC", "FC", "FC參數"),
+    /* 第 2 排：清晰分段页签 (FC调参 / 修图调参) + 独立预设栏 (y=104, h=34) */
+    s_b.btn_tab_fc = beauty_make_chip_btn(parent, 16, 104, 96, 34,
+                                          ZVP_TR("FC调参", "FC Tune", "FC", "FC調整", "FC", "FC", "FC調參"),
                                           ZVP_UI_TONE_AMBER, on_beauty_tab_clicked, (void *)(intptr_t)0, NULL);
-    s_b.btn_tab_pr = beauty_make_chip_btn(parent, 120, 102, 102, 34,
-                                          ZVP_TR("预设参数", "Preset", "Preset", "プリセット", "พรีเซ็ต", "Preset", "預設參數"),
+    s_b.btn_tab_pr = beauty_make_chip_btn(parent, 116, 104, 102, 34,
+                                          ZVP_TR("修图调参", "Retouch", "Retouch", "補正調整", "ปรับแต่ง", "Retouch", "修圖調參"),
                                           ZVP_UI_TONE_NEUTRAL, on_beauty_tab_clicked, (void *)(intptr_t)1, NULL);
 
-    /* FC 页签快捷栏 (x=232..624) */
+    /* FC 独立预设条 (x=226..624, w=398, h=34) */
     s_b.bar_fc = lv_obj_create(parent);
-    lv_obj_set_pos(s_b.bar_fc, 232, 102);
-    lv_obj_set_size(s_b.bar_fc, 392, 34);
+    lv_obj_set_pos(s_b.bar_fc, 226, 104);
+    lv_obj_set_size(s_b.bar_fc, 398, 34);
     lv_obj_set_style_bg_opa(s_b.bar_fc, 0, 0);
     lv_obj_set_style_border_width(s_b.bar_fc, 0, 0);
     lv_obj_set_style_pad_all(s_b.bar_fc, 0, 0);
     lv_obj_clear_flag(s_b.bar_fc, LV_OBJ_FLAG_SCROLLABLE);
 
-    static const char *const k_mtxt[4] = { "原厂", "轻柔", "强力", "极致" };
     for (int i = 0; i < 4; ++i) {
-        s_b.btn_fc_modes[i] = beauty_make_chip_btn(s_b.bar_fc, i * 74, 0, 68, 34,
-                                                   k_mtxt[i], ZVP_UI_TONE_NEUTRAL,
-                                                   on_beauty_fc_mode_clicked, (void *)(intptr_t)i, NULL);
+        char fn[8];
+        snprintf(fn, sizeof(fn), "F%d", i + 1);
+        s_b.btn_fc_slots[i] = beauty_make_chip_btn(s_b.bar_fc, i * 58, 0, 54, 34,
+                                                   fn, ZVP_UI_TONE_NEUTRAL,
+                                                   on_beauty_fc_bar_clicked, (void *)(uintptr_t)i, &s_b.lbl_fc_slots[i]);
     }
-    s_b.btn_fc_restore = beauty_make_chip_btn(s_b.bar_fc, 298, 0, 94, 34,
-                                              ZVP_TR("恢复原厂", "Restore", "Reset", "復元", "คืนค่า", "Reset", "恢復原廠"),
-                                              ZVP_UI_TONE_NEUTRAL,
-                                              on_beauty_fc_mode_clicked, (void *)(intptr_t)99, NULL);
+    s_b.btn_fc_save = beauty_make_chip_btn(s_b.bar_fc, 236, 0, 82, 34,
+                                           ZVP_TR("存预设", "Save", "Lưu", "保存", "บันทึก", "Simpan", "存預設"),
+                                           ZVP_UI_TONE_AMBER,
+                                           on_beauty_fc_bar_clicked, (void *)(uintptr_t)4u, NULL);
+    s_b.btn_fc_stock = beauty_make_chip_btn(s_b.bar_fc, 324, 0, 74, 34,
+                                            ZVP_TR("原厂", "Stock", "Stock", "純正", "เดิม", "Asli", "原廠"),
+                                            ZVP_UI_TONE_NEUTRAL,
+                                            on_beauty_fc_bar_clicked, (void *)(uintptr_t)5u, NULL);
 
-    /* 预设页签快捷栏 (x=232..624) */
+    /* 修图独立预设条 (x=226..624, w=398, h=34) */
     s_b.bar_pr = lv_obj_create(parent);
-    lv_obj_set_pos(s_b.bar_pr, 232, 102);
-    lv_obj_set_size(s_b.bar_pr, 392, 34);
+    lv_obj_set_pos(s_b.bar_pr, 226, 104);
+    lv_obj_set_size(s_b.bar_pr, 398, 34);
     lv_obj_set_style_bg_opa(s_b.bar_pr, 0, 0);
     lv_obj_set_style_border_width(s_b.bar_pr, 0, 0);
     lv_obj_set_style_pad_all(s_b.bar_pr, 0, 0);
@@ -863,91 +956,115 @@ void zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     for (int i = 0; i < 4; ++i) {
         char pn[8];
         snprintf(pn, sizeof(pn), "P%d", i + 1);
-        s_b.btn_pr_slots[i] = beauty_make_chip_btn(s_b.bar_pr, i * 60, 0, 54, 34,
+        s_b.btn_pr_slots[i] = beauty_make_chip_btn(s_b.bar_pr, i * 58, 0, 54, 34,
                                                    pn, ZVP_UI_TONE_NEUTRAL,
                                                    on_beauty_pr_bar_clicked, (void *)(uintptr_t)i, &s_b.lbl_pr_slots[i]);
     }
-    s_b.btn_pr_save = beauty_make_chip_btn(s_b.bar_pr, 244, 0, 76, 34,
+    s_b.btn_pr_save = beauty_make_chip_btn(s_b.bar_pr, 236, 0, 82, 34,
                                            ZVP_TR("存预设", "Save", "Lưu", "保存", "บันทึก", "Simpan", "存預設"),
                                            ZVP_UI_TONE_AMBER,
                                            on_beauty_pr_bar_clicked, (void *)(uintptr_t)4u, NULL);
-    s_b.btn_pr_reset = beauty_make_chip_btn(s_b.bar_pr, 326, 0, 66, 34,
+    s_b.btn_pr_reset = beauty_make_chip_btn(s_b.bar_pr, 324, 0, 74, 34,
                                             ZVP_TR("重置", "Reset", "Reset", "戻す", "รีเซ็ต", "Reset", "重設"),
                                             ZVP_UI_TONE_NEUTRAL,
                                             on_beauty_pr_bar_clicked, (void *)(uintptr_t)5u, NULL);
 
-    /* 主体页签 0：FC 美肤 2×6 = 12 格并排网格（零滚动！） */
+    /* 主体页签 0：FC 调参（y=144..422；顶部档位 低/中/高 + 单行横排 2×6 琥珀滑块，文字与滑块横向错开零遮挡！） */
     s_b.grid_fc = lv_obj_create(parent);
     lv_obj_set_pos(s_b.grid_fc, 16, 144);
-    lv_obj_set_size(s_b.grid_fc, 608, 260);
+    lv_obj_set_size(s_b.grid_fc, 608, 278);
     lv_obj_set_style_bg_opa(s_b.grid_fc, 0, 0);
     lv_obj_set_style_border_width(s_b.grid_fc, 0, 0);
     lv_obj_set_style_pad_all(s_b.grid_fc, 0, 0);
     lv_obj_clear_flag(s_b.grid_fc, LV_OBJ_FLAG_SCROLLABLE);
 
-    static const char *const k_fc_names[ZVP_FC_PARAM_COUNT] = {
-        ZVP_TR("强度上限", "Max T0", "T0", "T0上限", "T0", "T0", "強度上限"),
-        ZVP_TR("基础强度", "Base T1", "T1", "T1基礎", "T1", "T1", "基礎強度"),
-        ZVP_TR("最小人脸", "Min T2", "T2", "T2最小", "T2", "T2", "最小人臉"),
-        ZVP_TR("最大人脸", "Max T3", "T3", "T3最大", "T3", "T3", "最大人臉"),
-        ZVP_TR("平坦磨皮", "Flat Lv", "flat", "平坦磨皮", "flat", "flat", "平坦磨皮"),
-        ZVP_TR("平坦容差", "Flat Diff", "fdiff", "平坦容差", "fdiff", "fdiff", "平坦容差"),
-        ZVP_TR("边缘磨皮", "Edge Lv", "edge", "境界磨皮", "edge", "edge", "邊緣磨皮"),
-        ZVP_TR("边缘保边", "Edge Diff", "ediff", "境界保邊", "ediff", "ediff", "邊緣保邊"),
-        ZVP_TR("亮度柔化", "Luma LPF", "lpf_y", "輝度平滑", "lpf_y", "lpf_y", "亮度柔化"),
-        ZVP_TR("皮肤融合", "Mask LPF", "lpf_m", "肌融合", "lpf_m", "lpf_m", "皮膚融合"),
-        ZVP_TR("细节保护", "Detail eps", "eps", "細部保護", "eps", "eps", "細節保護"),
-        ZVP_TR("整体倍率", "Gain", "gain", "全体倍率", "gain", "gain", "整體倍率"),
-    };
+    lv_obj_t *lvl_lbl = zvp_ui_make_label(s_b.grid_fc,
+                                          ZVP_TR("档位:", "Lv:", "Lv:", "強度:", "ระดับ:", "Lv:", "檔位:"),
+                                          &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
+    lv_obj_set_pos(lvl_lbl, 0, 4);
+    static const char *const k_lv_txt[3] = { "低", "中", "高" };
+    for (int i = 0; i < 3; ++i) {
+        s_b.btn_fc_levels[i] = beauty_make_chip_btn(s_b.grid_fc, 52 + i * 52, 0, 48, 30,
+                                                    k_lv_txt[i], ZVP_UI_TONE_NEUTRAL,
+                                                    on_beauty_fc_level_clicked, (void *)(intptr_t)i, NULL);
+    }
+    s_b.lbl_fc_tip = zvp_ui_make_label(s_b.grid_fc, k_fc_meta[0].tip,
+                                       &zvp_font_zh18, ZVP_COLOR_FOCUS_AMBER);
+    lv_obj_set_pos(s_b.lbl_fc_tip, 212, 4);
+    lv_obj_set_width(s_b.lbl_fc_tip, 396);
+    lv_obj_set_style_text_align(s_b.lbl_fc_tip, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(s_b.lbl_fc_tip, LV_LABEL_LONG_CLIP);
 
     for (uint32_t i = 0u; i < ZVP_FC_PARAM_COUNT; ++i) {
         int col = (int)(i & 1u);
         int row = (int)(i >> 1u);
         int cx = col * 310;
-        int cy = row * 44;
+        int cy = 36 + row * 40;
 
         lv_obj_t *card = lv_obj_create(s_b.grid_fc);
         lv_obj_set_pos(card, cx, cy);
-        lv_obj_set_size(card, 298, 38);
+        lv_obj_set_size(card, 298, 36);
         lv_obj_set_style_bg_color(card, ZVP_COLOR_M1_CARD, 0);
         lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
         lv_obj_set_style_border_color(card, ZVP_COLOR_M1_BORDER, 0);
         lv_obj_set_style_border_width(card, 1, 0);
-        lv_obj_set_style_radius(card, 7, 0);
+        lv_obj_set_style_radius(card, 6, 0);
         lv_obj_set_style_pad_all(card, 0, 0);
         lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(card, on_beauty_fc_card_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
 
-        lv_obj_t *nm = zvp_ui_make_label(card, k_fc_names[i], &zvp_font_zh18, ZVP_COLOR_WHITE);
-        lv_obj_set_pos(nm, 10, 8);
-        lv_obj_set_width(nm, 114);
+        /* 单行横排：[4字名称 w=80] [滑块 w=138] [数值 w=60]，垂直全部居中不裁字 */
+        lv_obj_t *nm = zvp_ui_make_label(card, k_fc_meta[i].name, &zvp_font_zh18, ZVP_COLOR_WHITE);
+        lv_obj_set_width(nm, 80);
+        lv_obj_align(nm, LV_ALIGN_LEFT_MID, 8, 0);
         lv_label_set_long_mode(nm, LV_LABEL_LONG_CLIP);
 
-        lv_obj_t *bm = beauty_make_chip_btn(card, 130, 5, 38, 28, "-", ZVP_UI_TONE_NEUTRAL,
-                                            on_beauty_fc_minus, (void *)(uintptr_t)i, NULL);
+        lv_obj_t *sl = lv_slider_create(card);
+        lv_obj_set_size(sl, 134, 8);
+        lv_obj_align(sl, LV_ALIGN_LEFT_MID, 92, 0);
+        lv_slider_set_range(sl, k_fc_meta[i].min_v, k_fc_meta[i].max_v);
+        lv_obj_set_style_bg_color(sl, lv_color_hex(0x363E4D), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(sl, ZVP_COLOR_AMBER_BAR, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(sl, lv_color_hex(0xFFFFFF), LV_PART_KNOB);
+        lv_obj_set_style_border_color(sl, ZVP_COLOR_AMBER_BAR, LV_PART_KNOB);
+        lv_obj_set_style_border_width(sl, 2, LV_PART_KNOB);
+        lv_obj_set_style_pad_all(sl, 4, LV_PART_KNOB);
+        lv_obj_add_event_cb(sl, on_beauty_fc_slider, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)i);
+        lv_obj_add_event_cb(sl, on_beauty_fc_slider, LV_EVENT_RELEASED, (void *)(uintptr_t)i);
+
         lv_obj_t *vl = zvp_ui_make_label(card, "0", &zvp_font_zh18, ZVP_COLOR_FOCUS_AMBER);
-        lv_obj_set_pos(vl, 170, 8);
-        lv_obj_set_width(vl, 80);
-        lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_t *bp = beauty_make_chip_btn(card, 252, 5, 38, 28, "+", ZVP_UI_TONE_NEUTRAL,
-                                            on_beauty_fc_plus, (void *)(uintptr_t)i, NULL);
+        lv_obj_set_width(vl, 58);
+        lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -8, 0);
+        lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
 
         s_b.fc_cells[i].card = card;
-        s_b.fc_cells[i].btn_m = bm;
-        s_b.fc_cells[i].btn_p = bp;
+        s_b.fc_cells[i].slider = sl;
         s_b.fc_cells[i].lbl_val = vl;
     }
 
-    /* 主体页签 1：拍后预设修图 2×3 = 6 张拖动条大卡片（零滚动！） */
+    /* 主体页签 1：拍后修图调参（无模板！y=144..422，自定义 6 项天蓝滑块大卡片，零滚动！） */
     s_b.grid_pr = lv_obj_create(parent);
     lv_obj_set_pos(s_b.grid_pr, 16, 144);
-    lv_obj_set_size(s_b.grid_pr, 608, 260);
+    lv_obj_set_size(s_b.grid_pr, 608, 278);
     lv_obj_set_style_bg_opa(s_b.grid_pr, 0, 0);
     lv_obj_set_style_border_width(s_b.grid_pr, 0, 0);
     lv_obj_set_style_pad_all(s_b.grid_pr, 0, 0);
     lv_obj_clear_flag(s_b.grid_pr, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_b.grid_pr, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *pr_tip = zvp_ui_make_label(s_b.grid_pr,
+                                         ZVP_TR("自定义 6 项滑条 · 调好后点「存预设」存至 P1-P4",
+                                                "6 sliders · Tap Save to store in P1-P4",
+                                                "6 sliders · Lưu vào P1-P4",
+                                                "6項目スライダー · P1-P4 に保存",
+                                                "6 แถบเลื่อน · บันทึกที่ P1-P4",
+                                                "6 slider · Simpan ke P1-P4",
+                                                "自訂 6 項滑條 · 調好後點「存預設」存至 P1-P4"),
+                                         &zvp_font_zh18, ZVP_COLOR_SKY_ACCENT);
+    lv_obj_set_pos(pr_tip, 2, 2);
+    lv_obj_set_width(pr_tip, 604);
+    lv_label_set_long_mode(pr_tip, LV_LABEL_LONG_CLIP);
 
     static const char *const k_pr_names[ZVP_PR_PARAM_COUNT] = { "磨皮", "美白", "肤色", "去油光", "大眼", "瘦脸" };
     static const int k_pr_min[ZVP_PR_PARAM_COUNT] = { 0, 0, -50, 0, 0, 0 };
@@ -957,7 +1074,7 @@ void zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
         int col = (int)(i & 1u);
         int row = (int)(i >> 1u);
         int cx = col * 310;
-        int cy = 6 + row * 74;
+        int cy = 32 + row * 72;
 
         lv_obj_t *card = lv_obj_create(s_b.grid_pr);
         lv_obj_set_pos(card, cx, cy);
@@ -971,20 +1088,22 @@ void zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
         lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
         lv_obj_t *nm = zvp_ui_make_label(card, k_pr_names[i], &zvp_font_zh18, ZVP_COLOR_WHITE);
-        lv_obj_set_pos(nm, 12, 8);
-        lv_obj_t *vl = zvp_ui_make_label(card, "0", &zvp_font_zh18, ZVP_COLOR_FOCUS_AMBER);
-        lv_obj_set_pos(vl, 232, 8);
+        lv_obj_set_pos(nm, 12, 6);
+        lv_obj_t *vl = zvp_ui_make_label(card, "0", &zvp_font_zh18, ZVP_COLOR_SKY_ACCENT);
+        lv_obj_set_pos(vl, 232, 6);
         lv_obj_set_width(vl, 54);
         lv_obj_set_style_text_align(vl, LV_TEXT_ALIGN_RIGHT, 0);
 
         lv_obj_t *sl = lv_slider_create(card);
-        lv_obj_set_pos(sl, 14, 38);
-        lv_obj_set_size(sl, 270, 12);
+        lv_obj_set_pos(sl, 14, 42);
+        lv_obj_set_size(sl, 270, 10);
         lv_slider_set_range(sl, k_pr_min[i], k_pr_max[i]);
         lv_obj_set_style_bg_color(sl, lv_color_hex(0x363E4D), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(sl, lv_color_hex(0xF5B642), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(sl, ZVP_COLOR_SKY_ACCENT, LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(sl, lv_color_hex(0xFFFFFF), LV_PART_KNOB);
-        lv_obj_set_style_pad_all(sl, 6, LV_PART_KNOB);
+        lv_obj_set_style_border_color(sl, ZVP_COLOR_SKY_ACCENT, LV_PART_KNOB);
+        lv_obj_set_style_border_width(sl, 2, LV_PART_KNOB);
+        lv_obj_set_style_pad_all(sl, 4, LV_PART_KNOB);
 #if ZVP_FEAT_DOUBLE_EXP
         lv_obj_add_event_cb(sl, on_beauty_pr_slider, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)i);
 #endif
@@ -993,8 +1112,8 @@ void zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
     }
 
     s_b.lbl_pr_status = zvp_ui_make_label(s_b.grid_pr, "", &zvp_font_zh18, ZVP_COLOR_TEXT_SUB);
-    lv_obj_set_pos(s_b.lbl_pr_status, 4, 232);
-    lv_obj_set_width(s_b.lbl_pr_status, 600);
+    lv_obj_set_pos(s_b.lbl_pr_status, 2, 248);
+    lv_obj_set_width(s_b.lbl_pr_status, 604);
     lv_label_set_long_mode(s_b.lbl_pr_status, LV_LABEL_LONG_CLIP);
 
     beauty_apply_tab();
@@ -1007,8 +1126,29 @@ void zvp_ui_beauty_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     if (!s_b.root || !s_b.btn_fc_sw) return;
 
     zvp_beauty_kknr_params_t kp;
+    zvp_beauty_kknr_preset_store_t fstore;
     zvp_beauty_kknr_get_params(&kp);
-    int kmode = beauty_detect_kknr_mode(&kp);
+    zvp_beauty_kknr_get_preset_store(&fstore);
+    int klvl = beauty_detect_kknr_level(&kp);
+    int fslot = (int)(fstore.active_slot % ZVP_BEAUTY_KKNR_PRESET_SLOTS);
+
+    for (int i = 0; i < 4; ++i) {
+        if (s_b.lbl_fc_slots[i]) {
+            char ft[16];
+            snprintf(ft, sizeof(ft), fstore.used[i] ? "F%d*" : "F%d", i + 1);
+            zvp_ui_set_label_if_changed(s_b.lbl_fc_slots[i], ft);
+        }
+        if (s_b.btn_fc_slots[i]) {
+            zvp_ui_set_mini_btn_tone(s_b.btn_fc_slots[i],
+                                     (i == fslot) ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (s_b.btn_fc_levels[i]) {
+            zvp_ui_set_mini_btn_tone(s_b.btn_fc_levels[i],
+                                     (klvl == i) ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
+        }
+    }
 
     bool auto_on = false;
     int aslot = 0;
@@ -1052,8 +1192,10 @@ void zvp_ui_beauty_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
         (int)pp.deoil, (int)pp.big_eye, (int)pp.thin_face
     };
     for (int i = 0; i < (int)ZVP_PR_PARAM_COUNT; ++i) {
-        if (s_b.pr_sliders[i]) lv_slider_set_value(s_b.pr_sliders[i], pvals[i], LV_ANIM_OFF);
-        if (s_b.pr_vals[i]) {
+        if (s_b.pr_sliders[i] && !lv_obj_has_state(s_b.pr_sliders[i], LV_STATE_PRESSED)) {
+            lv_slider_set_value(s_b.pr_sliders[i], pvals[i], LV_ANIM_OFF);
+        }
+        if (s_b.pr_vals[i] && (!s_b.pr_sliders[i] || !lv_obj_has_state(s_b.pr_sliders[i], LV_STATE_PRESSED))) {
             char vb[16];
             if (i == 2) snprintf(vb, sizeof(vb), "%+d", pvals[i]);
             else snprintf(vb, sizeof(vb), "%d", pvals[i]);
@@ -1069,21 +1211,21 @@ void zvp_ui_beauty_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     } else if (ps.state == ZVP_PB_ERROR) {
         snprintf(pr_stat, sizeof(pr_stat), "提示: %s", ps.status_msg);
     } else {
-        snprintf(pr_stat, sizeof(pr_stat), "拖动滑条即调整当前参数 · 点「存预设」保存到 P%d", aslot + 1);
+        snprintf(pr_stat, sizeof(pr_stat), "另存至 ZVP/BEAUTY/ · 不覆盖原图 · 独立于 FC 美肤");
     }
 #endif
     zvp_ui_set_label_if_changed(s_b.lbl_pr_status, pr_stat);
 
     zvp_ui_set_label_if_changed(s_b.lbl_fc_sw,
                                 kp.enabled
-                                    ? ZVP_TR("FC美肤: 开", "FC Skin: ON", "FC: ON", "FC美肌: ON", "FC: เปิด", "FC: ON", "FC美膚: 開")
-                                    : ZVP_TR("FC美肤: 关", "FC Skin: OFF", "FC: OFF", "FC美肌: OFF", "FC: ปิด", "FC: OFF", "FC美膚: 關"));
+                                    ? ZVP_TR("拍前·FC美肤: 开", "Pre FC Skin: ON", "FC: ON", "FC美肌: ON", "FC: เปิด", "FC: ON", "拍前·FC美膚: 開")
+                                    : ZVP_TR("拍前·FC美肤: 关", "Pre FC Skin: OFF", "FC: OFF", "FC美肌: OFF", "FC: ปิด", "FC: OFF", "拍前·FC美膚: 關"));
     zvp_ui_set_mini_btn_tone(s_b.btn_fc_sw, kp.enabled ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
 
     zvp_ui_set_label_if_changed(s_b.lbl_auto_sw,
                                 auto_on
-                                    ? ZVP_TR("拍后自动: 开", "Auto: ON", "Auto: ON", "自動: ON", "อัตโนมัติ: เปิด", "Auto: ON", "拍後自動: 開")
-                                    : ZVP_TR("拍后自动: 关", "Auto: OFF", "Auto: OFF", "自動: OFF", "อัตโนมัติ: ปิด", "Auto: OFF", "拍後自動: 關"));
+                                    ? ZVP_TR("拍后·自动修图: 开", "Post Auto: ON", "Auto: ON", "自動補正: ON", "อัตโนมัติ: เปิด", "Auto: ON", "拍後·自動修圖: 開")
+                                    : ZVP_TR("拍后·自动修图: 关", "Post Auto: OFF", "Auto: OFF", "自動補正: OFF", "อัตโนมัติ: ปิด", "Auto: OFF", "拍後·自動修圖: 關"));
     zvp_ui_set_mini_btn_tone(s_b.btn_auto_sw, auto_on ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
 
     zvp_ui_set_label_if_changed(s_b.lbl_studio,
@@ -1092,29 +1234,30 @@ void zvp_ui_beauty_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
 
     if (s_b.lbl_head_info) {
         char hb[80];
-        snprintf(hb, sizeof(hb), "FC:%s · P%d%s",
-                 beauty_kknr_mode_name(kmode), aslot + 1, auto_on ? " 自动开" : "");
+        if (kp.enabled && auto_on) {
+            snprintf(hb, sizeof(hb), "FC:F%d · 修图:P%d", fslot + 1, aslot + 1);
+        } else if (kp.enabled) {
+            snprintf(hb, sizeof(hb), "FC:F%d · 修图:关", fslot + 1);
+        } else if (auto_on) {
+            snprintf(hb, sizeof(hb), "FC:关 · 修图:P%d", aslot + 1);
+        } else {
+            snprintf(hb, sizeof(hb), "FC:关 · 修图:关");
+        }
         zvp_ui_set_label_if_changed(s_b.lbl_head_info, hb);
     }
 
-    for (int i = 0; i < 4; ++i) {
-        if (s_b.btn_fc_modes[i]) {
-            zvp_ui_set_mini_btn_tone(s_b.btn_fc_modes[i],
-                                     (kmode == i) ? ZVP_UI_TONE_AMBER : ZVP_UI_TONE_NEUTRAL);
-        }
-    }
-
-    uint32_t fvals[ZVP_FC_PARAM_COUNT] = {
-        kp.ss_hi, kp.ss_lo, kp.ss_sz_min, kp.ss_sz_max,
-        kp.flat_mylev, kp.flat_diff, kp.edge_mylev, kp.edge_diff,
-        kp.lpf_yy, kp.lpf_mp, kp.eps_th, kp.gain
-    };
     for (uint32_t i = 0u; i < ZVP_FC_PARAM_COUNT; ++i) {
-        if (!s_b.fc_cells[i].lbl_val) continue;
-        char vb[24];
-        if (i == 11u) snprintf(vb, sizeof(vb), "%u(%.1fx)", (unsigned)fvals[i], (double)fvals[i] / 128.0);
-        else snprintf(vb, sizeof(vb), "%u", (unsigned)fvals[i]);
-        zvp_ui_set_label_if_changed(s_b.fc_cells[i].lbl_val, vb);
+        lv_obj_t *sl = s_b.fc_cells[i].slider;
+        bool dragging = (sl && lv_obj_has_state(sl, LV_STATE_PRESSED));
+        uint32_t fv = beauty_fc_get_field(&kp, i);
+        if (sl && !dragging) {
+            lv_slider_set_value(sl, (int)fv, LV_ANIM_OFF);
+        }
+        if (s_b.fc_cells[i].lbl_val && !dragging) {
+            char vb[24];
+            beauty_fc_fmt_val(i, fv, vb, sizeof(vb));
+            zvp_ui_set_label_if_changed(s_b.fc_cells[i].lbl_val, vb);
+        }
     }
 }
 
@@ -1225,6 +1368,7 @@ bool zvp_ui_beauty_subpage_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_
                     if (i + 1u < ZVP_FC_PARAM_COUNT) zvp_ui_set_focus_obj(ui, s_b.fc_cells[i + 1u].card);
                 } else if (act_mask & ZVP_ACT_NAV_ENTER) {
                     s_b.editing_idx = (int)i;
+                    beauty_fc_set_tip(i);
                     zvp_ui_set_row_editing(s_b.fc_cells[i].card, true);
                 }
                 return true;
@@ -1238,8 +1382,10 @@ void zvp_ui_beauty_format_card_summary(char *buf, size_t cap, bool *out_active)
 {
     if (!buf || cap == 0u) return;
     zvp_beauty_kknr_params_t kp;
+    zvp_beauty_kknr_preset_store_t fstore;
     zvp_beauty_kknr_get_params(&kp);
-    int kmode = beauty_detect_kknr_mode(&kp);
+    zvp_beauty_kknr_get_preset_store(&fstore);
+    int fslot = (int)(fstore.active_slot % ZVP_BEAUTY_KKNR_PRESET_SLOTS);
     bool auto_on = false;
     int aslot = 0;
 #if ZVP_FEAT_DOUBLE_EXP
@@ -1253,9 +1399,9 @@ void zvp_ui_beauty_format_card_summary(char *buf, size_t cap, bool *out_active)
     if (out_active) *out_active = (kp.enabled || auto_on);
 
     if (kp.enabled && auto_on) {
-        snprintf(buf, cap, "FC:%s\n拍后自动 P%d", beauty_kknr_mode_name(kmode), aslot + 1);
+        snprintf(buf, cap, "FC:F%d\n拍后自动 P%d", fslot + 1, aslot + 1);
     } else if (kp.enabled) {
-        snprintf(buf, cap, "FC美肤: %s\n拍后自动: 关", beauty_kknr_mode_name(kmode));
+        snprintf(buf, cap, "FC美肤: F%d\n拍后自动: 关", fslot + 1);
     } else if (auto_on) {
         snprintf(buf, cap, "FC美肤: 关\n拍后自动 P%d", aslot + 1);
     } else {
