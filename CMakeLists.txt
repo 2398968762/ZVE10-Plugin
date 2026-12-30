@@ -52,6 +52,7 @@ option(ZVP_FEAT_FILTER_LOG "启用拍照滤镜记录模块 (记录 DSC 文件名
 option(ZVP_FEAT_REC_LOCK "启用录像自动锁定 AWB/AE 与手动 AWB 锁定模块" ON)
 option(ZVP_FEAT_CRAW "启用 2K/HD 30P 硬件 cRAW 与 USB 外录模块" OFF)
 option(ZVP_FEAT_WIFI_SHELL "启用 Wi-Fi Debug Shell 无线调试服务 (TCP 9023)" OFF)
+option(ZVP_FEAT_BEAUTY_PROBE "启用人像美颜/柔肤只读探针与实验覆盖" ON)
 
 set(ZVP_LANG_COUNT 0)
 foreach(_l IN ITEMS ZVP_LANG_EN ZVP_LANG_VI ZVP_LANG_JA ZVP_LANG_TH ZVP_LANG_ID ZVP_LANG_TW)
@@ -89,6 +90,7 @@ set(ZVP_ALL_FEATURES
     REC_LOCK
     CRAW
     WIFI_SHELL
+    BEAUTY_PROBE
 )
 
 if(ZVP_PROFILE_UPPER STREQUAL "LITE")
@@ -169,6 +171,8 @@ if(ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_POSE_GUIDE)
     file(WRITE "${ZVP_TJPGD_GEN_DIR}/tjpgd.h" "${ZVP_TJPGD_H_OUT}")
     file(READ "${ZVP_TJPGD_SRC_DIR}/tjpgdcnf.h" ZVP_TJPGD_CNF_RAW)
     string(REPLACE "#define JD_USE_SCALE    0" "#define JD_USE_SCALE    1" ZVP_TJPGD_CNF_OUT "${ZVP_TJPGD_CNF_RAW}")
+    string(REPLACE "#define JD_SZBUF        512" "#define JD_SZBUF        4096" ZVP_TJPGD_CNF_OUT "${ZVP_TJPGD_CNF_OUT}")
+    string(REPLACE "#define JD_FASTDECODE   1" "#define JD_FASTDECODE   2" ZVP_TJPGD_CNF_OUT "${ZVP_TJPGD_CNF_OUT}")
     file(WRITE "${ZVP_TJPGD_GEN_DIR}/tjpgdcnf.h" "${ZVP_TJPGD_CNF_OUT}")
     set(ZVP_TJPGD_SOURCES "${ZVP_TJPGD_GEN_DIR}/tjpgd.c")
 endif()
@@ -313,6 +317,12 @@ endif()
 if(ZVP_EFF_FEAT_WIFI_SHELL)
     list(APPEND ZVP_LOGIC_SOURCES src/zvp_wifi_shell.c)
 endif()
+if(ZVP_EFF_FEAT_BEAUTY_PROBE)
+    list(APPEND ZVP_LOGIC_SOURCES src/zvp_beauty_probe.c)
+    if(ZVP_EFF_FEAT_DOUBLE_EXP)
+        list(APPEND ZVP_LOGIC_SOURCES src/zvp_portrait_beauty.c)
+    endif()
+endif()
 if(ZVP_TJPGD_SOURCES)
     list(APPEND ZVP_LOGIC_SOURCES ${ZVP_TJPGD_SOURCES})
 endif()
@@ -427,6 +437,9 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_EFF_FEAT_PB_FOCUS)
         list(APPEND ZVP_ASM_FEATURE_SOURCES src/zvp_e49750_trampoline.S)
     endif()
+    if(ZVP_EFF_FEAT_BEAUTY_PROBE)
+        list(APPEND ZVP_ASM_FEATURE_SOURCES src/zvp_beauty_trampoline.S)
+    endif()
 
     set(ZVP_DIAL_FEATURE_SOURCES "")
     if(ZVP_EFF_FEAT_ZOOM_LEVER)
@@ -440,8 +453,11 @@ if(NOT ZVP_BUILD_HOST_TESTS)
     if(ZVP_EFF_FEAT_COLOR_CAL OR ZVP_EFF_FEAT_ASPECT OR ZVP_EFF_FEAT_POSE_GUIDE OR ZVP_EFF_FEAT_PALETTE OR ZVP_EFF_FEAT_PB_FOCUS)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_color_cal.c)
     endif()
-    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER OR ZVP_EFF_FEAT_VIDEO_META OR ZVP_EFF_FEAT_FILTER_LOG OR ZVP_EFF_FEAT_REC_LOCK OR ZVP_EFF_RAW14_PATCH OR ZVP_EFF_AWB_PATCH)
+    if(ZVP_EFF_FEAT_HIRES OR ZVP_EFF_FEAT_SAFETY_SHUTTER OR ZVP_EFF_FEAT_VIDEO_META OR ZVP_EFF_FEAT_FILTER_LOG OR ZVP_EFF_FEAT_REC_LOCK OR ZVP_EFF_RAW14_PATCH OR ZVP_EFF_AWB_PATCH OR ZVP_EFF_FEAT_BEAUTY_PROBE)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_hires.c)
+    endif()
+    if(ZVP_EFF_FEAT_BEAUTY_PROBE)
+        list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_beauty.c)
     endif()
     if(ZVP_EFF_FEAT_FOCUS_BRACKET OR ZVP_EFF_FEAT_FILM_BRACKET OR ZVP_EFF_FEAT_DOUBLE_EXP OR ZVP_EFF_FEAT_SOUND OR ZVP_EFF_FEAT_FILE_SHARE)
         list(APPEND ZVP_UI_FEATURE_SOURCES src/ui/page_sound.c)
@@ -567,6 +583,13 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         -ffunction-sections
         -fdata-sections
     )
+    # 图像编解码与人像美颜热路径单独使用 -O3（显著提速软解/磨皮/软编，不改变画质）
+    set_source_files_properties(
+        src/zvp_portrait_beauty.c
+        src/zvp_double_exp.c
+        ${ZVP_TJPGD_SOURCES}
+        PROPERTIES COMPILE_OPTIONS "-O3"
+    )
 
     target_link_options(zve10plugin PRIVATE
         -Wl,--no-as-needed
@@ -659,6 +682,37 @@ if(ZVP_BUILD_HOST_TESTS)
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)
+
+    if(ZVP_EFF_FEAT_BEAUTY_PROBE)
+        add_executable(test_zvp_beauty_probe
+            tests/test_zvp_beauty_probe.c
+            src/zvp_beauty_probe.c
+        )
+        target_include_directories(test_zvp_beauty_probe PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/include
+        )
+        target_compile_definitions(test_zvp_beauty_probe PRIVATE ZVP_HOST_TEST=1)
+        target_compile_options(test_zvp_beauty_probe PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME zvp_beauty_probe_tests COMMAND test_zvp_beauty_probe)
+        if(ZVP_EFF_FEAT_DOUBLE_EXP)
+            add_executable(test_zvp_portrait_beauty
+                tests/test_zvp_portrait_beauty.c
+                src/zvp_portrait_beauty.c
+                src/zvp_double_exp.c
+                ${ZVP_TJPGD_SOURCES}
+            )
+            target_include_directories(test_zvp_portrait_beauty PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}/include
+                ${ZVP_TJPGD_GEN_DIR}
+            )
+            target_compile_definitions(test_zvp_portrait_beauty PRIVATE
+                ZVP_HOST_TEST=1 ZVP_FEAT_DOUBLE_EXP=1
+            )
+            target_compile_options(test_zvp_portrait_beauty PRIVATE -Wall -Wextra -Werror)
+            target_link_libraries(test_zvp_portrait_beauty PRIVATE m pthread)
+            add_test(NAME zvp_portrait_beauty_tests COMMAND test_zvp_portrait_beauty)
+        endif()
+    endif()
     # The WAV round-trip part of this test opens assets/sounds relative to the cwd.
     set_tests_properties(zvp_logic_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 

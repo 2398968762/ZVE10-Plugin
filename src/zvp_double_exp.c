@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1405,10 +1406,10 @@ static void enc_emit_huff(enc_out_t *o, const enc_huff_t *t, uint8_t sym)
     enc_write_bits(o, t->code[sym], t->size[sym]);
 }
 
-static void enc_encode_block(enc_out_t *o,
-                             const enc_huff_t *dc_t, const enc_huff_t *ac_t,
-                             const uint8_t qt_nat[64], int32_t *prev_dc,
-                             const int32_t block[64])
+static void enc_encode_block_q(enc_out_t *o,
+                               const enc_huff_t *dc_t, const enc_huff_t *ac_t,
+                               const uint8_t qt_nat[64], const uint32_t inv_q[64],
+                               int32_t *prev_dc, const int32_t block[64])
 {
     int32_t dct[64];
     enc_fdct(block, dct);
@@ -1418,10 +1419,16 @@ static void enc_encode_block(enc_out_t *o,
         int32_t q = (int32_t)qt_nat[idx];
         int32_t v = dct[idx];
         int32_t lv;
-        if (v >= 0) lv = (v + q / 2) / q;
-        else lv = -((-v + q / 2) / q);
+        /* 用 64 位定点倒数替代整张图 400 万+ 次 Cortex-A5 软件除法 */
+        if (v >= 0) {
+            uint32_t num = (uint32_t)(v + (q >> 1));
+            lv = (int32_t)(((uint64_t)num * (uint64_t)inv_q[idx]) >> 20);
+        } else {
+            uint32_t num = (uint32_t)(-v + (q >> 1));
+            lv = -(int32_t)(((uint64_t)num * (uint64_t)inv_q[idx]) >> 20);
+        }
         if (lv > 1023) lv = 1023;
-        if (lv < -1023) lv = -1023;
+        else if (lv < -1023) lv = -1023;
         qzz[k] = lv;
     }
     int32_t dc = qzz[0];
@@ -1458,6 +1465,117 @@ static void enc_encode_block(enc_out_t *o,
     if (run > 0) {
         enc_emit_huff(o, ac_t, 0x00u);
     }
+}
+
+static void enc_build_inv_q(const uint8_t qt[64], uint32_t inv_q[64])
+{
+    for (int i = 0; i < 64; ++i) {
+        uint32_t q = (uint32_t)qt[i];
+        if (q == 0u) q = 1u;
+        inv_q[i] = (uint32_t)(((1ull << 20) + (uint64_t)(q - 1u)) / (uint64_t)q);
+    }
+}
+
+/* 单遍读取 16x16 RGB，同时提取 4 个 8x8 Y 块 + Cb + Cr（消除 6 倍重复读像素与 YCbCr 计算） */
+static void enc_make_mcu_420(const uint8_t *rgb, int w, int h, int mx, int my,
+                             int32_t yblks[4][64], int32_t cbblk[64], int32_t crblk[64])
+{
+    for (int cj = 0; cj < 8; ++cj) {
+        int y0 = my + cj * 2;
+        int y1 = y0 + 1;
+        if (y0 >= h) y0 = h - 1;
+        if (y1 >= h) y1 = h - 1;
+        const uint8_t *row0 = rgb + (size_t)y0 * (size_t)w * 3u;
+        const uint8_t *row1 = rgb + (size_t)y1 * (size_t)w * 3u;
+        int yb_row = (cj >> 2) * 2; /* 0 or 2 */
+        int ly0 = (cj & 3) * 2;
+        int ly1 = ly0 + 1;
+        for (int ci = 0; ci < 8; ++ci) {
+            int x0 = mx + ci * 2;
+            int x1 = x0 + 1;
+            if (x0 >= w) x0 = w - 1;
+            if (x1 >= w) x1 = w - 1;
+            const uint8_t *p00 = row0 + (size_t)x0 * 3u;
+            const uint8_t *p01 = row0 + (size_t)x1 * 3u;
+            const uint8_t *p10 = row1 + (size_t)x0 * 3u;
+            const uint8_t *p11 = row1 + (size_t)x1 * 3u;
+
+            int r00 = p00[0], g00 = p00[1], b00 = p00[2];
+            int r01 = p01[0], g01 = p01[1], b01 = p01[2];
+            int r10 = p10[0], g10 = p10[1], b10 = p10[2];
+            int r11 = p11[0], g11 = p11[1], b11 = p11[2];
+
+            int yb_idx = yb_row + (ci >> 2); /* 0..3 */
+            int lx0 = (ci & 3) * 2;
+            int lx1 = lx0 + 1;
+            int32_t *yb = yblks[yb_idx];
+            yb[ly0 * 8 + lx0] = ((77 * r00 + 150 * g00 + 29 * b00 + 128) >> 8) - 128;
+            yb[ly0 * 8 + lx1] = ((77 * r01 + 150 * g01 + 29 * b01 + 128) >> 8) - 128;
+            yb[ly1 * 8 + lx0] = ((77 * r10 + 150 * g10 + 29 * b10 + 128) >> 8) - 128;
+            yb[ly1 * 8 + lx1] = ((77 * r11 + 150 * g11 + 29 * b11 + 128) >> 8) - 128;
+
+            int ra = (r00 + r01 + r10 + r11 + 2) >> 2;
+            int ga = (g00 + g01 + g10 + g11 + 2) >> 2;
+            int ba = (b00 + b01 + b10 + b11 + 2) >> 2;
+            int cb = ((-43 * ra - 85 * ga + 128 * ba + 128) >> 8);
+            int cr = ((128 * ra - 107 * ga - 21 * ba + 128) >> 8);
+            if (cb < -128) cb = -128; else if (cb > 127) cb = 127;
+            if (cr < -128) cr = -128; else if (cr > 127) cr = 127;
+            cbblk[cj * 8 + ci] = cb;
+            crblk[cj * 8 + ci] = cr;
+        }
+    }
+}
+
+typedef struct enc_band_job {
+    const uint8_t *rgb;
+    int w;
+    int h;
+    int row_start;
+    int row_end;
+    int total_rows;
+    const enc_huff_t *dc_l, *ac_l, *dc_c, *ac_c;
+    const uint8_t *qt_l, *qt_c;
+    const uint32_t *inv_q_l, *inv_q_c;
+    enc_out_t out;
+} enc_band_job_t;
+
+static void *enc_band_worker(void *arg)
+{
+    enc_band_job_t *j = (enc_band_job_t *)arg;
+    const int w = j->w, h = j->h;
+    int32_t yblks[4][64], cbblk[64], crblk[64];
+    size_t est = ((size_t)w * (size_t)(j->row_end - j->row_start) * 16u) / 4u;
+    if (est < 32768u) est = 32768u;
+    j->out.buf = (uint8_t *)malloc(est);
+    j->out.cap = j->out.buf ? est : 0u;
+    j->out.len = 0u;
+    j->out.err = 0;
+    j->out.bitbuf = 0u;
+    j->out.bitcnt = 0;
+
+    for (int mr = j->row_start; mr < j->row_end && !j->out.err; ++mr) {
+        int my = mr * 16;
+        int32_t prev_y = 0, prev_cb = 0, prev_cr = 0;
+        j->out.bitbuf = 0u;
+        j->out.bitcnt = 0;
+        for (int mx = 0; mx < w && !j->out.err; mx += 16) {
+            enc_make_mcu_420(j->rgb, w, h, mx, my, yblks, cbblk, crblk);
+            enc_encode_block_q(&j->out, j->dc_l, j->ac_l, j->qt_l, j->inv_q_l, &prev_y, yblks[0]);
+            enc_encode_block_q(&j->out, j->dc_l, j->ac_l, j->qt_l, j->inv_q_l, &prev_y, yblks[1]);
+            enc_encode_block_q(&j->out, j->dc_l, j->ac_l, j->qt_l, j->inv_q_l, &prev_y, yblks[2]);
+            enc_encode_block_q(&j->out, j->dc_l, j->ac_l, j->qt_l, j->inv_q_l, &prev_y, yblks[3]);
+            enc_encode_block_q(&j->out, j->dc_c, j->ac_c, j->qt_c, j->inv_q_c, &prev_cb, cbblk);
+            enc_encode_block_q(&j->out, j->dc_c, j->ac_c, j->qt_c, j->inv_q_c, &prev_cr, crblk);
+        }
+        enc_flush_bits(&j->out);
+        if (mr + 1 < j->total_rows) {
+            /* 标准 JPEG Restart Marker RST0..RST7（每 MCU 行独立重置 DC 预测与位缓冲） */
+            enc_put_byte(&j->out, 0xFFu);
+            enc_put_byte(&j->out, (uint8_t)(0xD0u + (mr & 7)));
+        }
+    }
+    return NULL;
 }
 
 static void enc_quant_table(const uint8_t base[64], int quality, uint8_t out[64])
@@ -1547,13 +1665,20 @@ int zvp_dexp_encode_jpeg(const uint8_t *rgb, int w, int h, int quality, int subs
     int y_blocks_y = is422 ? 1 : 2;
 
     uint8_t qt_l[64], qt_c[64];
+    uint32_t inv_q_l[64], inv_q_c[64];
     enc_quant_table(k_qt_luma, quality, qt_l);
     enc_quant_table(k_qt_chroma, quality, qt_c);
+    enc_build_inv_q(qt_l, inv_q_l);
+    enc_build_inv_q(qt_c, inv_q_c);
     enc_huff_t dc_l, ac_l, dc_c, ac_c;
     enc_huff_build(&dc_l, k_dc_luma_bits, k_dc_luma_vals, 12);
     enc_huff_build(&dc_c, k_dc_chroma_bits, k_dc_chroma_vals, 12);
     enc_huff_build(&ac_l, k_ac_luma_bits, k_ac_luma_vals, 162);
     enc_huff_build(&ac_c, k_ac_chroma_bits, k_ac_chroma_vals, 162);
+
+    const int mcu_cols = (w + mcu_w - 1) / mcu_w;
+    const int mcu_rows = (h + mcu_h - 1) / mcu_h;
+    const bool use_mt420 = (!is422 && w >= 640 && mcu_rows >= 8);
 
     enc_out_t o;
     memset(&o, 0, sizeof(o));
@@ -1621,6 +1746,13 @@ int zvp_dexp_encode_jpeg(const uint8_t *rgb, int w, int h, int quality, int subs
     for (int i = 1; i <= 16; ++i) enc_put_byte(&o, k_ac_chroma_bits[i]);
     for (int i = 0; i < 162; ++i) enc_put_byte(&o, k_ac_chroma_vals[i]);
 
+    if (use_mt420) {
+        /* DRI: 每 MCU 行一个 Restart Interval，允许 4 核完全无锁并行编码 */
+        enc_put_byte(&o, 0xFFu); enc_put_byte(&o, 0xDDu);
+        enc_put_u16(&o, 4u);
+        enc_put_u16(&o, (uint16_t)mcu_cols);
+    }
+
     /* SOS */
     enc_put_byte(&o, 0xFFu); enc_put_byte(&o, 0xDAu);
     enc_put_u16(&o, 12u);
@@ -1630,23 +1762,85 @@ int zvp_dexp_encode_jpeg(const uint8_t *rgb, int w, int h, int quality, int subs
     enc_put_byte(&o, 3u); enc_put_byte(&o, 0x11u);
     enc_put_byte(&o, 0u); enc_put_byte(&o, 63u); enc_put_byte(&o, 0u);
 
-    int32_t prev_y = 0, prev_cb = 0, prev_cr = 0;
-    int32_t yblk[64], cbblk[64], crblk[64];
-    for (int my = 0; my < h && !o.err; my += mcu_h) {
-        for (int mx = 0; mx < w && !o.err; mx += mcu_w) {
-            for (int by = 0; by < y_blocks_y && !o.err; ++by) {
-                for (int bx = 0; bx < y_blocks_x && !o.err; ++bx) {
-                    enc_make_y_block(rgb, w, h, mx + bx * 8, my + by * 8, yblk);
-                    enc_encode_block(&o, &dc_l, &ac_l, qt_l, &prev_y, yblk);
+    if (use_mt420 && !o.err) {
+        const int nthr = 4;
+        enc_band_job_t jobs[4];
+        pthread_t tids[3];
+        bool spawned[3] = { false, false, false };
+        memset(jobs, 0, sizeof(jobs));
+        for (int i = 0; i < nthr; ++i) {
+            jobs[i].rgb = rgb;
+            jobs[i].w = w;
+            jobs[i].h = h;
+            jobs[i].row_start = (i * mcu_rows) / nthr;
+            jobs[i].row_end = ((i + 1) * mcu_rows) / nthr;
+            jobs[i].total_rows = mcu_rows;
+            jobs[i].dc_l = &dc_l; jobs[i].ac_l = &ac_l;
+            jobs[i].dc_c = &dc_c; jobs[i].ac_c = &ac_c;
+            jobs[i].qt_l = qt_l; jobs[i].qt_c = qt_c;
+            jobs[i].inv_q_l = inv_q_l; jobs[i].inv_q_c = inv_q_c;
+        }
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        (void)pthread_attr_setstacksize(&attr, 65536u);
+        for (int i = 1; i < nthr; ++i) {
+            if (pthread_create(&tids[i - 1], &attr, enc_band_worker, &jobs[i]) == 0) {
+                spawned[i - 1] = true;
+            } else {
+                enc_band_worker(&jobs[i]);
+            }
+        }
+        pthread_attr_destroy(&attr);
+        enc_band_worker(&jobs[0]);
+        for (int i = 1; i < nthr; ++i) {
+            if (spawned[i - 1]) pthread_join(tids[i - 1], NULL);
+        }
+        for (int i = 0; i < nthr; ++i) {
+            if (jobs[i].out.err) {
+                o.err = jobs[i].out.err;
+            } else if (!o.err && jobs[i].out.buf && jobs[i].out.len > 0u) {
+                enc_grow(&o, jobs[i].out.len);
+                if (!o.err) {
+                    memcpy(o.buf + o.len, jobs[i].out.buf, jobs[i].out.len);
+                    o.len += jobs[i].out.len;
                 }
             }
-            enc_make_chroma_block(rgb, w, h, mx, my, 2, is422 ? 1 : 2, true, cbblk);
-            enc_encode_block(&o, &dc_c, &ac_c, qt_c, &prev_cb, cbblk);
-            enc_make_chroma_block(rgb, w, h, mx, my, 2, is422 ? 1 : 2, false, crblk);
-            enc_encode_block(&o, &dc_c, &ac_c, qt_c, &prev_cr, crblk);
+            free(jobs[i].out.buf);
         }
+    } else if (!is422) {
+        int32_t prev_y = 0, prev_cb = 0, prev_cr = 0;
+        int32_t yblks[4][64], cbblk[64], crblk[64];
+        for (int my = 0; my < h && !o.err; my += 16) {
+            for (int mx = 0; mx < w && !o.err; mx += 16) {
+                enc_make_mcu_420(rgb, w, h, mx, my, yblks, cbblk, crblk);
+                enc_encode_block_q(&o, &dc_l, &ac_l, qt_l, inv_q_l, &prev_y, yblks[0]);
+                enc_encode_block_q(&o, &dc_l, &ac_l, qt_l, inv_q_l, &prev_y, yblks[1]);
+                enc_encode_block_q(&o, &dc_l, &ac_l, qt_l, inv_q_l, &prev_y, yblks[2]);
+                enc_encode_block_q(&o, &dc_l, &ac_l, qt_l, inv_q_l, &prev_y, yblks[3]);
+                enc_encode_block_q(&o, &dc_c, &ac_c, qt_c, inv_q_c, &prev_cb, cbblk);
+                enc_encode_block_q(&o, &dc_c, &ac_c, qt_c, inv_q_c, &prev_cr, crblk);
+            }
+        }
+        enc_flush_bits(&o);
+    } else {
+        int32_t prev_y = 0, prev_cb = 0, prev_cr = 0;
+        int32_t yblk[64], cbblk[64], crblk[64];
+        for (int my = 0; my < h && !o.err; my += mcu_h) {
+            for (int mx = 0; mx < w && !o.err; mx += mcu_w) {
+                for (int by = 0; by < y_blocks_y && !o.err; ++by) {
+                    for (int bx = 0; bx < y_blocks_x && !o.err; ++bx) {
+                        enc_make_y_block(rgb, w, h, mx + bx * 8, my + by * 8, yblk);
+                        enc_encode_block_q(&o, &dc_l, &ac_l, qt_l, inv_q_l, &prev_y, yblk);
+                    }
+                }
+                enc_make_chroma_block(rgb, w, h, mx, my, 2, 1, true, cbblk);
+                enc_encode_block_q(&o, &dc_c, &ac_c, qt_c, inv_q_c, &prev_cb, cbblk);
+                enc_make_chroma_block(rgb, w, h, mx, my, 2, 1, false, crblk);
+                enc_encode_block_q(&o, &dc_c, &ac_c, qt_c, inv_q_c, &prev_cr, crblk);
+            }
+        }
+        enc_flush_bits(&o);
     }
-    enc_flush_bits(&o);
     enc_put_byte(&o, 0xFFu); enc_put_byte(&o, 0xD9u); /* EOI */
 
     if (o.err || !o.buf) {
@@ -1725,6 +1919,25 @@ static int jd_out_rgb(JDEC *jd, void *bitmap, JRECT *rect)
         }
         return 1;
     }
+    if ((int)rect->right < c->w && (int)rect->bottom < c->h) {
+        /* 内部完整 MCU 块快速路径：行指针递增，零边界判断、零乘法 */
+        const uint8_t *sp = src;
+        uint8_t *drow = c->rgb + ((size_t)rect->top * (size_t)c->w + (size_t)rect->left) * 3u;
+        const size_t stride = (size_t)c->w * 3u;
+        for (int y = 0; y < rh; ++y) {
+            uint8_t *dp = drow;
+            for (int x = 0; x < rw; ++x) {
+                /* ChaN TJpgDec JD_FORMAT=0 实际按 B,G,R 字节序输出，这里统一归一化为 RGB888 */
+                dp[0] = sp[2];
+                dp[1] = sp[1];
+                dp[2] = sp[0];
+                sp += 3;
+                dp += 3;
+            }
+            drow += stride;
+        }
+        return 1;
+    }
     for (int y = 0; y < rh; ++y) {
         int dy = (int)rect->top + y;
         if (dy < 0 || dy >= c->h) continue;
@@ -1784,10 +1997,17 @@ int zvp_dexp_decode_jpeg_rgb(const uint8_t *jpg, size_t len, int scale,
     c.src.data = jpg;
     c.src.len = len;
     JDEC jd;
-    uint8_t pool[16384];
-    JRESULT jr = jd_prepare(&jd, jd_mem_in, pool, sizeof(pool), &c);
-    if (jr != JDR_OK) return -EINVAL;
-    return jd_decode_common(&jd, scale, &c, out_rgb, out_w, out_h);
+    const size_t pool_sz = 20480u;
+    uint8_t *pool = (uint8_t *)malloc(pool_sz);
+    if (!pool) return -ENOMEM;
+    JRESULT jr = jd_prepare(&jd, jd_mem_in, pool, pool_sz, &c);
+    if (jr != JDR_OK) {
+        free(pool);
+        return -EINVAL;
+    }
+    int drc = jd_decode_common(&jd, scale, &c, out_rgb, out_w, out_h);
+    free(pool);
+    return drc;
 }
 
 /* ============================================================================
@@ -1877,7 +2097,7 @@ static int dexp_stream_decode_rgb(zvp_dexp_ctx_t *ctx,
     st->base_offset = base_offset;
     st->total_limit = limit;
     JDEC jd;
-    uint8_t *pool = (uint8_t *)dexp_alloc(ctx, 16384u);
+    uint8_t *pool = (uint8_t *)dexp_alloc(ctx, 20480u);
     if (!pool) {
         dexp_free(ctx, st);
         return -ENOMEM;
@@ -1886,7 +2106,7 @@ static int dexp_stream_decode_rgb(zvp_dexp_ctx_t *ctx,
     memset(&c, 0, sizeof(c));
     c.stream = st;
     c.cancel = &ctx->job_cancel;
-    JRESULT jr = jd_prepare(&jd, jd_mem_in, pool, 16384u, &c);
+    JRESULT jr = jd_prepare(&jd, jd_mem_in, pool, 20480u, &c);
     if (jr != JDR_OK) {
         dexp_free(ctx, pool);
         dexp_free(ctx, st);
@@ -2282,7 +2502,7 @@ static int dexp_stream_decode_and_blend_inplace(zvp_dexp_ctx_t *ctx,
     snprintf(st->path, sizeof(st->path), "%s", path);
     st->base_offset = base_offset;
     st->total_limit = limit;
-    uint8_t *pool = (uint8_t *)dexp_alloc(ctx, 16384u);
+    uint8_t *pool = (uint8_t *)dexp_alloc(ctx, 20480u);
     if (!pool) {
         dexp_free(ctx, st);
         return -ENOMEM;
@@ -2292,7 +2512,7 @@ static int dexp_stream_decode_and_blend_inplace(zvp_dexp_ctx_t *ctx,
     memset(&c, 0, sizeof(c));
     c.stream = st;
     c.cancel = &ctx->job_cancel;
-    JRESULT jr = jd_prepare(&jd, jd_mem_in, pool, 16384u, &c);
+    JRESULT jr = jd_prepare(&jd, jd_mem_in, pool, 20480u, &c);
     if (jr != JDR_OK) {
         dexp_free(ctx, pool);
         dexp_free(ctx, st);

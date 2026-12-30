@@ -72,6 +72,9 @@
 #ifndef ZVP_FEAT_REC_LOCK
 #define ZVP_FEAT_REC_LOCK 1
 #endif
+#ifndef ZVP_FEAT_BEAUTY_PROBE
+#define ZVP_FEAT_BEAUTY_PROBE 1
+#endif
 
 #ifdef __cplusplus
 extern "C" {

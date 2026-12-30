@@ -154,7 +154,7 @@ typedef struct zvp_imaging_ui_ctx {
     lv_obj_t *lbl_reclock_badge;
     lv_obj_t *lbl_reclock_desc;
 #endif
-    lv_obj_t *bot_cards[5];
+    lv_obj_t *bot_cards[8];
     int       bot_cnt;
 } zvp_imaging_ui_ctx_t;
 
@@ -2665,7 +2665,7 @@ static bool imaging_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     (void)rt;
     lv_obj_t *cur = ui->focused_obj;
-    lv_obj_t *cards[8] = { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
+    lv_obj_t *cards[12] = { NULL };
     int cnt = 0;
 
 #if ZVP_FEAT_HIRES

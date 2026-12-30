@@ -10,7 +10,7 @@
 
 #define ZVP_UI_HAS_DISPLAY (ZVP_FEAT_COLOR_CAL || ZVP_FEAT_ASPECT || ZVP_FEAT_POSE_GUIDE || ZVP_FEAT_PALETTE || ZVP_FEAT_PB_FOCUS)
 #define ZVP_UI_HAS_IMAGING (ZVP_FEAT_HIRES || ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_FEAT_REC_LOCK || ZVP_ENABLE_RAW14_PATCH || ZVP_ENABLE_AWB_PATCH)
-#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE)
+#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE || ZVP_FEAT_BEAUTY_PROBE)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -220,6 +220,16 @@ extern const zvp_ui_page_ops_t g_zvp_ui_page_control;
 extern const zvp_ui_page_ops_t g_zvp_ui_page_system;
 
 /* 二级子页与透明工作台接口 */
+#if ZVP_FEAT_BEAUTY_PROBE
+void      zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
+                                     void (*on_exit)(zvp_ui_t *ui));
+void      zvp_ui_beauty_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
+lv_obj_t *zvp_ui_beauty_subpage_initial_focus(void);
+bool      zvp_ui_beauty_subpage_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask);
+void      zvp_ui_beauty_format_card_summary(char *buf, size_t cap, bool *out_active);
+void      zvp_ui_beauty_reset_state(void);
+#endif
+
 #if ZVP_FEAT_SAFETY_SHUTTER
 void      zvp_ui_safety_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
                                       void (*on_exit)(zvp_ui_t *ui));
