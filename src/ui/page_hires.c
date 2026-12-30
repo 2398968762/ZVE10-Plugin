@@ -178,6 +178,7 @@ static bool hires_unpack_mode(zvp_hires_mode_t mode,
     case ZVP_HIRES_MODE_49K_8B_150M:    r = 0u; d = 1u; f = 0u; rt = 2u; break;
     case ZVP_HIRES_MODE_49K_8B_200M:    r = 0u; d = 1u; f = 0u; rt = 3u; break;
     case ZVP_HIRES_MODE_49K_4K_150M:    r = 1u; d = 1u; f = 1u; rt = 2u; break;
+    case ZVP_HIRES_MODE_49K_4K_200M:    r = 1u; d = 1u; f = 1u; rt = 3u; break;
     case ZVP_HIRES_MODE_HD_8B_420_100M: r = 2u; d = 1u; f = 1u; rt = 1u; break;
     case ZVP_HIRES_MODE_HD_8B_420_150M: r = 2u; d = 1u; f = 1u; rt = 2u; break;
     case ZVP_HIRES_MODE_HD_8B_420_200M: r = 2u; d = 1u; f = 1u; rt = 3u; break;
@@ -218,7 +219,11 @@ static zvp_hires_mode_t hires_resolve_mode(uint8_t res, uint8_t depth, uint8_t f
         return ZVP_HIRES_MODE_COUNT;
     }
     if (res == 1u) {
-        return (depth == 1u && fmt == 1u && rate == 2u) ? ZVP_HIRES_MODE_49K_4K_150M : ZVP_HIRES_MODE_COUNT;
+        if (depth == 1u && fmt == 1u) {
+            if (rate == 2u) return ZVP_HIRES_MODE_49K_4K_150M;
+            if (rate == 3u) return ZVP_HIRES_MODE_49K_4K_200M;
+        }
+        return ZVP_HIRES_MODE_COUNT;
     }
     if (res == 2u) {
         if (rate > 3u) return ZVP_HIRES_MODE_COUNT;
@@ -252,7 +257,7 @@ static bool hires_rate_supported(uint8_t res, uint8_t r)
 {
     if (res == 2u) return r <= 3u;
     if (res == 0u) return r >= 1u && r <= 3u;
-    return r == 2u;
+    return r == 2u || r == 3u;
 }
 
 static void ui_sync_camera_movie_spec(zvp_runtime_t *rt)
@@ -472,7 +477,7 @@ static void hires_pick_mode_cat(zvp_runtime_t *rt, uint8_t cat_idx, const char *
     } else if (target_res == 1u) {
         s_img.pick_depth = 1u;
         s_img.pick_fmt = 1u;
-        s_img.pick_rate = 2u;
+        if (s_img.pick_rate < 2u || s_img.pick_rate > 3u) s_img.pick_rate = 2u;
     } else {
         if (s_img.pick_depth == 0u && s_img.pick_fmt == 1u) s_img.pick_fmt = 0u;
     }
@@ -629,7 +634,8 @@ static void imaging_enter_subpage(zvp_ui_t *ui, zvp_img_sub_t sub)
         uint8_t act_cat = 0u;
         if (rt) {
             if (hires_binning_active(rt)) act_cat = 3u;
-            else if (rt->hires.mode == ZVP_HIRES_MODE_49K_4K_150M) act_cat = 2u;
+            else if (rt->hires.mode == ZVP_HIRES_MODE_49K_4K_150M ||
+                     rt->hires.mode == ZVP_HIRES_MODE_49K_4K_200M) act_cat = 2u;
             else if (rt->hires.mode != ZVP_HIRES_MODE_OFF) act_cat = 1u;
         }
         zvp_ui_set_focus_obj(ui, s_img.mode_btns[act_cat]);

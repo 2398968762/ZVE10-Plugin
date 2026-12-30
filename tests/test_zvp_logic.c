@@ -4728,6 +4728,26 @@ static void test_hires_49k_oversample_and_guards(void)
         assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
     }
 
+    /* 4.7b 验证 4.9K -> 4K 8-bit 4:2:0 200M 启用、切回 150M 与 shutdown 完整还原 */
+    assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_4K_200M) == 0);
+    assert(zvp_hires_is_enabled(&ctx));
+    assert(ctx.mode == ZVP_HIRES_MODE_49K_4K_200M);
+    assert(ctx.last_written == 5u);
+    for (uint32_t i = 0u; i < cnt; i++) {
+        if (i == 7u) assert(memcmp(g_mock_hires.site_buf[i], r200_7, 4u) == 0);
+        else if (i == 8u) assert(memcmp(g_mock_hires.site_buf[i], r200_8, 4u) == 0);
+        else if (i == 9u) assert(memcmp(g_mock_hires.site_buf[i], r200_9, 4u) == 0);
+        else if (i == 27u || i == 30u) assert(memcmp(g_mock_hires.site_buf[i], r200_w20, 20u) == 0);
+        else assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
+    }
+    assert(zvp_hires_set_mode(&ctx, ZVP_HIRES_MODE_49K_4K_150M) == 0);
+    assert(ctx.last_written == 5u);
+    assert(zvp_hires_shutdown(&ctx) == 0);
+    assert(ctx.last_written == 5u);
+    for (uint32_t i = 0u; i < cnt; i++) {
+        assert(memcmp(g_mock_hires.site_buf[i], sites[i].stock, sites[i].len) == 0);
+    }
+
     /* 4.8 全幅合并采样 HD 8-bit 4:2:0 提码率 (100M/150M/200M)：仅改 HD rows 12/13/14 (6 处)，不碰 4K/SSYC/IMOLA */
     static const uint8_t hd_l51_420[6] = { 0x64u, 0x33u, 0x01u, 0x00u, 0x05u, 0x07u };
     static const uint8_t hd_w150[20] = {
@@ -4785,6 +4805,7 @@ static void test_hires_49k_oversample_and_guards(void)
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_OFF, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_STOCK);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_49K_150M, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_4K_30P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_49K_4K_150M, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_4K_30P);
+    assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_49K_4K_200M, ZVP_OPENGATE_MODE_OFF) == ZVP_MOVIE_SPEC_4K_30P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_HD_10B_422_150M, ZVP_OPENGATE_MODE_BINNING_24P) == ZVP_MOVIE_SPEC_HD_24P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_HD_8B_420_100M, ZVP_OPENGATE_MODE_BINNING_30P) == ZVP_MOVIE_SPEC_HD_30P);
     assert(zvp_hires_required_movie_spec(ZVP_HIRES_MODE_OFF, ZVP_OPENGATE_MODE_BINNING_24P) == ZVP_MOVIE_SPEC_HD_24P);
@@ -4904,6 +4925,7 @@ static void test_hires_writer_container_hook(void)
     assert(zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_8B_150M));
     assert(zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_8B_200M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_4K_150M));
+    assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_49K_4K_200M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_HD_8B_420_100M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_HD_8B_420_150M));
     assert(!zvp_hires_needs_1080p_container(ZVP_HIRES_MODE_HD_8B_420_200M));
