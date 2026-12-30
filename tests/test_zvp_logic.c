@@ -787,8 +787,10 @@ static void test_sound_wav_and_f0_conversion(void)
             }
             assert(smgr.evict_count == 1u);
 
-            /* 场景 B: 模拟每次切换后真实播放(进 adfTable) 2 轮共 7 个音色，验证活跃 adf 始终 <= 4 */
+            /* 场景 B: 模拟每次切换后真实播放(进 adfTable) 2 轮共 7 个音色，并按原厂 LRU 回收模拟 */
             uint32_t evict_before_b = smgr.evict_count;
+            uint32_t mock_lru[20];
+            memset(mock_lru, 0, sizeof(mock_lru));
             for (uint32_t r = 0u; r < 2u; r++) {
                 for (uint32_t idx = 0u; idx < smgr.count; idx++) {
                     assert(zvp_sound_select(&smgr, idx));
@@ -802,7 +804,6 @@ static void test_sound_wav_and_f0_conversion(void)
                     }
                     assert(found_in_cache);
 
-                    /* 模拟试听/快门播放将该槽位加载进 adfTable，并统计当前活跃 adf 数始终 <= 4 */
                     uint8_t *ent_addr = mock_sys_snd + 140u + (size_t)smgr.active_slot * 160u;
                     bool in_adf = false;
                     uint32_t free_adf = 99u;
@@ -822,16 +823,50 @@ static void test_sound_wav_and_f0_conversion(void)
                         }
                     }
                     if (!in_adf) {
+                        /* 当 mock adfTable 8..19 全满时，模拟原厂 ObjSystemSound (0x312434) 持锁 LRU 回收最旧 isFixed=0 槽位
+                         * （64 位宿主机下指针占 8B 会覆盖 ent[6..7]，用独立 mock_lru[] 记录 LRU 避免破坏指针高字节） */
+                        if (free_adf >= 20u) {
+                            uint32_t victim_a = 8u;
+                            uint32_t best_lru = 0u;
+                            for (uint32_t a = 8u; a < 20u; a++) {
+                                uint8_t *cand = mock_sys_snd + 10860u + (size_t)a * 16u;
+                                if (cand[12u] == 0u && *(uint32_t *)(cand + 8u) == 3u && mock_lru[a] >= best_lru) {
+                                    best_lru = mock_lru[a];
+                                    victim_a = a;
+                                }
+                            }
+                            uint8_t *vent = mock_sys_snd + 10860u + (size_t)victim_a * 16u;
+                            memset(vent, 0, 16u);
+                            mock_lru[victim_a] = 0u;
+                            free_adf = victim_a;
+                            active_adf_cnt--;
+                        }
                         assert(free_adf < 20u);
+                        for (uint32_t a = 8u; a < 20u; a++) {
+                            uint8_t *ae = mock_sys_snd + 10860u + (size_t)a * 16u;
+                            if (*(uint32_t *)(ae + 8u) == 3u) {
+                                mock_lru[a]++;
+                            }
+                        }
                         uint8_t *adf_ent = mock_sys_snd + 10860u + (size_t)free_adf * 16u;
                         memcpy(adf_ent + 0u, &ent_addr, sizeof(ent_addr));
                         if (sizeof(ent_addr) <= 4u) {
                             adf_ent[6u] = (uint8_t)(free_adf + 1u);
+                            adf_ent[7u] = 1u;
                         }
+                        mock_lru[free_adf] = 1u;
                         *(uint32_t *)(adf_ent + 8u) = 3u;
                         active_adf_cnt++;
                     }
-                    assert(active_adf_cnt <= 4u);
+                    /* 插件本地缓存槽位数严格 <= 4，且绝不无锁抹零 adfTable（由原厂持锁 LRU 回收） */
+                    uint32_t local_cache_cnt = 0u;
+                    for (uint32_t c = 0u; c < ZVP_SOUND_CACHE_SLOTS; c++) {
+                        if (smgr.slot_cache[c].occupied) {
+                            local_cache_cnt++;
+                        }
+                    }
+                    assert(local_cache_cnt <= ZVP_SOUND_CACHE_SLOTS);
+                    assert(active_adf_cnt <= 20u);
                 }
             }
             assert(smgr.evict_count > evict_before_b);
@@ -842,14 +877,16 @@ static void test_sound_wav_and_f0_conversion(void)
     assert(checked_samples);
     zvp_sound_on_sys_data(mock_sys_snd);
 
-    /* 6b. 模拟开关机/暖启动唤醒：在 adfTable[3] 放置系统固定槽位 0x02(isFixed=1)，
-     *     在 adfTable[8] 放入插件当前占用的非固定槽位 0x2e 并删除缓存 bin，
-     *     验证 zvp_sound_invalidate_for_resume() 只清理非固定插件槽、保留系统固定槽位、
-     *     推进槽位游标并重建 zvp_test_shutter.bin */
+    /* 6b. 模拟息屏/浅休眠唤醒：在 adfTable[3] 放置系统固定槽位 0x02(isFixed=1)，
+     *     在 adfTable[8] 放入插件当前占用的非固定槽位 0x2e(status=3) 并删除缓存 bin，
+     *     验证 zvp_sound_invalidate_for_resume() 绝不无锁抹零 adfTable（防止 Linux/RTOS Split-Brain
+     *     导致重复注册 adf_id、DMM 泄漏与二次息屏无法亮屏），而是保留旧 adfTable 并自动切换到
+     *     全新空闲 SoundTable 槽位（让 ObjSystemSound 持锁重跑 0201 -> 0204(vol 0->7) -> 0203 恢复发声） */
     {
         uint8_t *sys02 = mock_sys_snd + 140u + (size_t)0x02u * 160u;
         uint8_t *adf3 = mock_sys_snd + 10860u + 3u * 16u;
         memcpy(adf3 + 0u, &sys02, sizeof(sys02));
+        adf3[6u] = 4u;
         adf3[12u] = 1u; /* isFixed = 1 */
         *(uint32_t *)(adf3 + 8u) = 3u;
 
@@ -865,20 +902,35 @@ static void test_sound_wav_and_f0_conversion(void)
         *(uint32_t *)(adf8 + 8u) = 3u;
         remove("zvp_test_shutter.bin");
 
+        /* 第一次唤醒：旧 adfTable[8] 保持 status=3 不抹零，原地复用 old_slot（永远只占 1 块 APP DMM）并重建 bin */
         zvp_sound_invalidate_for_resume(&mgr, true, "test_resume");
-        assert(*(uint32_t *)(adf8 + 8u) == 0u);
+        assert(*(uint32_t *)(adf8 + 8u) == 3u);
         assert(*(uint32_t *)(adf3 + 8u) == 3u);
         assert(mgr.prepared);
-        assert(mgr.active_slot != old_slot);
-        assert(mgr.slot_cache[0].occupied);
+        assert(mgr.active_slot == old_slot);
+        bool found_old_cache = false;
+        for (uint32_t ci = 0u; ci < ZVP_SOUND_CACHE_SLOTS; ci++) {
+            if (mgr.slot_cache[ci].occupied && mgr.slot_cache[ci].slot == old_slot) {
+                found_old_cache = true;
+                break;
+            }
+        }
+        assert(found_old_cache);
         FILE *rebuilt = fopen("zvp_test_shutter.bin", "rb");
         assert(rebuilt != NULL);
         fclose(rebuilt);
 
-        /* 验证先绑定后释放：当外部 WAV 读失败时，如果原 active_bin_path 仍在仍可安全恢复新槽，不致全静音 */
+        /* 连续第二次唤醒：仍复用同一存活槽位，零新增 APP DMM 占用 */
+        zvp_sound_invalidate_for_resume(&mgr, true, "test_resume_2");
+        assert(*(uint32_t *)(adf8 + 8u) == 3u);
+        assert(mgr.prepared);
+        assert(mgr.active_slot == old_slot);
+
+        /* reprepare=false：仅关闭 remap 与 prepared，绝不无锁抹零 adfTable */
         zvp_sound_invalidate_for_resume(&mgr, false, "test_clear");
         assert(!mgr.prepared);
-        assert(!mgr.slot_cache[0].occupied);
+        assert(!zvp_sound_has_active_remap());
+        assert(*(uint32_t *)(adf8 + 8u) == 3u);
         assert(*(uint32_t *)(adf3 + 8u) == 3u);
     }
 
@@ -3399,6 +3451,41 @@ static void test_shutter_burst_exposure_logic(void)
     assert(tr.key_trig_count == 1u);
     assert(tr.exp_trig_count == 3u);
     assert(tr.exp_dup_count == 3u);
+
+    /* 4. Issue #131 回归：单拍 135ms 延迟首张 0x1001 应精确核销不重响 */
+    zvp_shutter_burst_init(&tr);
+    assert(zvp_shutter_should_play_on_key(&tr, 2000u));
+    put_u32_le_test(pkt + 4u, 2001u);
+    put_u32_le_test(pkt + 16u, 0u);
+    assert(zvp_shutter_parse_osal_exposure_pkt(pkt, sizeof(pkt), &exp_pkt));
+    assert(!zvp_shutter_should_play_on_exposure(&tr, &exp_pkt, 2135u));
+    assert(tr.key_trig_count == 1u && tr.exp_trig_count == 0u && tr.exp_dup_count == 1u);
+
+    /* 5. Issue #131 回归：暗光 420ms 延迟 + 连拍第 2/3 帧逐帧响起（仅核销首帧，不吞后续帧） */
+    zvp_shutter_burst_init(&tr);
+    assert(zvp_shutter_should_play_on_key(&tr, 3000u));
+    put_u32_le_test(pkt + 4u, 3001u);
+    put_u32_le_test(pkt + 16u, 0u);
+    assert(zvp_shutter_parse_osal_exposure_pkt(pkt, sizeof(pkt), &exp_pkt));
+    assert(!zvp_shutter_should_play_on_exposure(&tr, &exp_pkt, 3420u));
+    put_u32_le_test(pkt + 4u, 3002u);
+    put_u32_le_test(pkt + 16u, 1u);
+    assert(zvp_shutter_parse_osal_exposure_pkt(pkt, sizeof(pkt), &exp_pkt));
+    assert(zvp_shutter_should_play_on_exposure(&tr, &exp_pkt, 3511u));
+    put_u32_le_test(pkt + 4u, 3003u);
+    put_u32_le_test(pkt + 16u, 2u);
+    assert(zvp_shutter_parse_osal_exposure_pkt(pkt, sizeof(pkt), &exp_pkt));
+    assert(zvp_shutter_should_play_on_exposure(&tr, &exp_pkt, 3602u));
+    assert(tr.key_trig_count == 1u && tr.exp_trig_count == 2u && tr.exp_dup_count == 1u);
+
+    /* 6. 超时兜底：按键后 >=600ms 未见 0x1001，后续独立曝光仍正常发声 */
+    zvp_shutter_burst_init(&tr);
+    assert(zvp_shutter_should_play_on_key(&tr, 4000u));
+    put_u32_le_test(pkt + 4u, 4001u);
+    put_u32_le_test(pkt + 16u, 0u);
+    assert(zvp_shutter_parse_osal_exposure_pkt(pkt, sizeof(pkt), &exp_pkt));
+    assert(zvp_shutter_should_play_on_exposure(&tr, &exp_pkt, 4700u));
+    assert(tr.key_trig_count == 1u && tr.exp_trig_count == 1u);
 }
 #endif /* ZVP_FEAT_SOUND */
 

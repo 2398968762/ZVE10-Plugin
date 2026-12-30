@@ -50,6 +50,7 @@ static __thread int s_in_fopen_resolve = 0;
 static volatile unsigned int g_fopen_diag_count = 0;
 static volatile unsigned int g_zvp_pending_adf_load = 0;
 static volatile unsigned int g_zvp_adf_mask = 0;
+static volatile unsigned int g_zvp_adf_need_vol_mask = 0;
 static volatile unsigned int g_zvp_audio_pin_stopped = 0;
 static volatile unsigned int g_zvp_audio_resume_seq = 0;
 static volatile unsigned int g_zvp_audio_resume_reasons = 0;
@@ -62,6 +63,17 @@ void zvp_sound_hook_reset(void)
 {
     __atomic_store_n(&g_zvp_pending_adf_load, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&g_zvp_adf_mask, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_zvp_adf_need_vol_mask, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_zvp_audio_pin_stopped, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_zvp_last_snd_mem_pool, 0u, __ATOMIC_RELEASE);
+}
+
+void zvp_sound_hook_sync_resume(uint32_t alive_adf_mask)
+{
+    __atomic_store_n(&g_zvp_pending_adf_load, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_zvp_adf_mask, (unsigned int)alive_adf_mask, __ATOMIC_RELEASE);
+    /* 标记所有唤醒前存活的插件 adf_id：下次在 ObjSystemSound 线程发 0203(Play) 前同线程补发 0204(vol=7) */
+    __atomic_store_n(&g_zvp_adf_need_vol_mask, (unsigned int)alive_adf_mask, __ATOMIC_RELEASE);
     __atomic_store_n(&g_zvp_audio_pin_stopped, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&g_zvp_last_snd_mem_pool, 0u, __ATOMIC_RELEASE);
 }
@@ -341,6 +353,30 @@ int _ZN11ObjAvbbcCmn10OsalSndMsgEjPKhj(void *self, unsigned int msg_id,
             unsigned int mask = __atomic_load_n(&g_zvp_adf_mask, __ATOMIC_ACQUIRE);
             if (adf_id < 32u && (mask & (1u << adf_id)) != 0u) {
                 is_zvp_msg = true;
+                unsigned int bit = (1u << adf_id);
+                if ((__atomic_fetch_and(&g_zvp_adf_need_vol_mask, ~bit, __ATOMIC_ACQ_REL) & bit) != 0u && fn) {
+                    /* 在 ObjSystemSound 自身线程内（绝无跨线程竞态）发 0203 前补发 12B 0204(vol=7)，
+                     * 绝不调用 SetSeqId 以免覆盖紧随其后的 0203 seq。 */
+                    unsigned char vol_pkt[12];
+                    vol_pkt[0] = data[0];
+                    vol_pkt[1] = data[1];
+                    vol_pkt[2] = 0x04u;
+                    vol_pkt[3] = 0x02u;
+                    vol_pkt[4] = 0x0cu;
+                    vol_pkt[5] = 0x00u;
+                    vol_pkt[6] = 0x01u;
+                    vol_pkt[7] = 0x00u;
+                    vol_pkt[8] = 0x07u;
+                    vol_pkt[9] = adf_id;
+                    vol_pkt[10] = 0x00u;
+                    vol_pkt[11] = 0x00u;
+                    int vrc = fn(self, msg_id, vol_pkt, 12u);
+#if !defined(ZVP_HOST_TEST) && !defined(_WIN32)
+                    zvp_logf("osal_snd 唤醒补发解静音 adf=0x%02x vol=7 rc=%d", (unsigned)adf_id, vrc);
+#else
+                    (void)vrc;
+#endif
+                }
             }
         } else if (data[0] == 0x04u && data[1] == 0x20u && has_zvp_adf) {
             if (cmd == 0x020bu || cmd == 0x0202u) {
@@ -452,14 +488,16 @@ void *_ZN12AvbbcPhycMemC1EjjNS_10CACHE_MODEEj(void *self, unsigned int phys_addr
         const char *tag = "UNK";
         if (pool == 0x00070817u) {
             tag = "APP";
-            /* 仅在自定义快门音激活（单独请求 APP 槽位、无开机 PIN/APP 并发交错）时更新上限，
-             * 防止开机阶段 PIN(29,440 B) 异步回包误覆盖 APP(51,200 B) 默认容量 */
-            if (zvp_sound_has_active_remap()) {
+            /* 仅在自定义快门音激活（单独请求 APP 槽位、无开机 PIN/APP 并发交错）且为真实音色池大小
+             * (>=8192 B，过滤 2560 B 控制块并发错配噪声) 时更新上限 */
+            if (zvp_sound_has_active_remap() && size >= 8192u) {
                 changed = (__atomic_exchange_n(&g_zvp_app_block_bytes, size, __ATOMIC_ACQ_REL) != size);
             }
         } else if (pool == 0x00072317u) {
             tag = "PIN";
-            changed = (__atomic_exchange_n(&g_zvp_pin_block_bytes, size, __ATOMIC_ACQ_REL) != size);
+            if (size >= 8192u) {
+                changed = (__atomic_exchange_n(&g_zvp_pin_block_bytes, size, __ATOMIC_ACQ_REL) != size);
+            }
         }
         unsigned int cnt = __atomic_fetch_add(&g_zvp_phycmem_diag_count, 1u, __ATOMIC_RELAXED);
         if (changed || cnt < 16u) {
