@@ -2679,12 +2679,17 @@ static void test_color_cal_logic(void)
     assert(g_mock_cal_dirty_flag == 1u);
     memcpy(cur_mtx, g_mock_cal_slot0_mtxa, sizeof(cur_mtx));
     assert(s11(cur_mtx[ZVP_CAL_HW_CH_G * 3u + ZVP_CAL_HW_CH_R]) > 0);
+    /* #204: VPH dirty_flag=1 忙态下绝不并发抢写，返回 -EBUSY */
+    assert(zvp_color_cal_verify_once(&ctx) == -EBUSY);
+    /* 模拟 VPH 主循环消费完 dirty_flag 清零 */
+    g_mock_cal_dirty_flag = 0u;
     assert(zvp_color_cal_verify_once(&ctx) == 0);
     assert(ctx.reapply_count == 1u);
-    /* #180: 同一会话第二次唤醒即使 Slot0 再次被重置，也不得重复写 VPH */
+    /* #203: 第二次唤醒在 VPH 空闲稳态下同样按需恢复，不再被 1 次硬上限永久锁死 */
     init_mock_factory_slot0();
-    assert(zvp_color_cal_verify_once(&ctx) == -EAGAIN);
-    assert(ctx.reapply_count == 1u && ctx.wake_reapply_count == 1u);
+    g_mock_cal_dirty_flag = 0u;
+    assert(zvp_color_cal_verify_once(&ctx) == 1);
+    assert(ctx.reapply_count == 2u && ctx.wake_reapply_count == 2u && ctx.settle_pending);
 
     init_mock_factory_slot0();
     zvp_color_cal_ctx_t ctx2;
@@ -2706,7 +2711,7 @@ static void test_color_cal_logic(void)
     memcpy(cur_mtx, g_mock_cal_slot0_mtxa, sizeof(cur_mtx));
     assert(cur_mtx[0] == 512 && cur_mtx[4] == 512 && cur_mtx[8] == 512);
 
-    assert(ctx.reapply_count == 1u);
+    assert(ctx.reapply_count == 2u);
     assert(zvp_color_cal_shutdown_reset(&ctx, true) == 0);
     assert(ctx.reapply_count == 0u && ctx.last_retry_ms == 0u);
 }
@@ -2839,6 +2844,7 @@ static void test_color_cal_source_templates(void)
     assert(mtx15[0] == 400u);
 
     /* 模拟固件切相册/半按快门：依次将 #00 和 #09 拷贝到 Slot0，verify_once 同样零重刷 */
+    g_mock_src_dirty_flag = 0u;
     memcpy(g_mock_src_dram + (ZVP_CAL_VPH_PA_SLOT0_MTX - MOCK_VPH_SRC_BASE_PA),
            g_mock_src_dram + (k_test_src_pairs[0].mtx_pa - MOCK_VPH_SRC_BASE_PA), 112u);
     memcpy(g_mock_src_dram + (ZVP_CAL_VPH_PA_SLOT0_LUT - MOCK_VPH_SRC_BASE_PA),
@@ -3296,23 +3302,67 @@ static void test_color_cal_boot_reapply(void)
     assert(memcmp(cur_src0, expect_mtx, sizeof(expect_mtx)) == 0);
     assert(g_mock_src_dirty_flag == 1u);
     assert(ctx.reapply_count == 1u);
-    assert(ctx.boot_reapply_stage == 3u && ctx.boot_reapply_due_ms == 6100u);
+    assert(ctx.boot_reapply_stage == 3u && ctx.boot_reapply_due_ms == 9100u);
 
     /* Stage 3 (+6.0s): 最后一次强触发并彻底收工归零 */
     g_mock_src_dirty_flag = 0u;
-    zvp_color_cal_tick(&ctx, 6100u);
+    zvp_color_cal_tick(&ctx, 9100u);
     assert(g_mock_src_dirty_flag == 1u);
     assert(ctx.boot_reapply_stage == 0u && ctx.boot_reapply_due_ms == 0u);
     assert(ctx.reapply_count == 1u);
 
-    /* 6s 结束后彻底恢复 0 轮询与 0 触发 */
+    /* 9s 结束后彻底恢复 0 轮询与 0 触发 */
     uint32_t reads_done = g_mock_src_read_calls;
     g_mock_src_dirty_flag = 0u;
     for (uint32_t i = 0u; i < 30u; i++) {
-        zvp_color_cal_tick(&ctx, 6200u + i * 200u);
+        zvp_color_cal_tick(&ctx, 9200u + i * 200u);
     }
     assert(g_mock_src_read_calls == reads_done);
     assert(g_mock_src_dirty_flag == 0u);
+
+    /* 1.5 (#203/#204): 超过 9s 窗口后收到 LiveView 就绪事件，仅在覆盖时补刷；忙态返回 -EBUSY 不误写入 */
+    init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);
+    init_mock_src_slot(k_test_src_pairs[0].mtx_pa, k_test_src_pairs[0].lut_pa, 512u, 96u);
+    g_mock_src_sel_idx = 0u;
+    g_mock_src_dirty_flag = 1u;
+    assert(zvp_color_cal_on_liveview_ready(&ctx, 18091u) == -EBUSY);
+    assert(ctx.reapply_count == 1u);
+    g_mock_src_dirty_flag = 0u;
+    assert(zvp_color_cal_on_liveview_ready(&ctx, 18200u) == 1);
+    assert(ctx.reapply_count == 2u && ctx.last_verify_src_restored);
+    /* 完好状态下再次回调零写入 */
+    g_mock_src_dirty_flag = 0u;
+    assert(zvp_color_cal_on_liveview_ready(&ctx, 18300u) == 0);
+    assert(g_mock_src_dirty_flag == 0u && ctx.reapply_count == 2u);
+
+    /* 1.6 (#203/#204): 唤醒 verify_once 在 DIRTY_FLAG!=0 时返回 -EBUSY 不耗 wake_reapply_count；
+     * 空闲后逐槽检查并精准恢复被固件还原的 src#0、src#1 + Slot0，且后续再次唤醒同样生效 */
+    init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);
+    init_mock_src_slot(k_test_src_pairs[0].mtx_pa, k_test_src_pairs[0].lut_pa, 512u, 96u);
+    init_mock_src_slot(k_test_src_pairs[1].mtx_pa, k_test_src_pairs[1].lut_pa, 512u, 96u);
+    g_mock_src_sel_idx = 0u;
+    g_mock_src_dirty_flag = 1u;
+    assert(zvp_color_cal_verify_once(&ctx) == -EBUSY);
+    assert(ctx.wake_reapply_count == 0u);
+    g_mock_src_dirty_flag = 0u;
+    assert(zvp_color_cal_verify_once(&ctx) == 1);
+    assert(ctx.wake_reapply_count == 1u && ctx.last_verify_src_restored && ctx.settle_pending);
+    uint16_t src0_after[ZVP_CAL_MTX_ELEMS];
+    uint16_t src1_after[ZVP_CAL_MTX_ELEMS];
+    memcpy(src0_after, g_mock_src_dram + (k_test_src_pairs[0].mtx_pa + 0x2au - MOCK_VPH_SRC_BASE_PA), sizeof(src0_after));
+    memcpy(src1_after, g_mock_src_dram + (k_test_src_pairs[1].mtx_pa + 0x2au - MOCK_VPH_SRC_BASE_PA), sizeof(src1_after));
+    assert(memcmp(src0_after, expect_mtx, sizeof(expect_mtx)) == 0);
+    assert(memcmp(src1_after, expect_mtx, sizeof(expect_mtx)) == 0);
+    /* 完好状态下再次校验零写入 */
+    g_mock_src_dirty_flag = 0u;
+    assert(zvp_color_cal_verify_once(&ctx) == 0);
+    assert(g_mock_src_dirty_flag == 0u && ctx.wake_reapply_count == 1u);
+    /* 第二次唤醒再次被重置时依然可以按需恢复 */
+    init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);
+    init_mock_src_slot(k_test_src_pairs[0].mtx_pa, k_test_src_pairs[0].lut_pa, 512u, 96u);
+    g_mock_src_dirty_flag = 0u;
+    assert(zvp_color_cal_verify_once(&ctx) == 1);
+    assert(ctx.wake_reapply_count == 2u && ctx.last_verify_src_restored);
 
     /* 2. 用户在冷启动窗口内手动关闭校色：立即取消剩余阶段，后续不再重开或刷写 */
     init_mock_src_slot(ZVP_CAL_VPH_PA_SLOT0_MTX, ZVP_CAL_VPH_PA_SLOT0_LUT, 512u, 96u);

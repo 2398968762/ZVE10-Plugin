@@ -4853,12 +4853,20 @@ static void observe_vdf_yuv_rect(void *vdf_self, const void *prm_buf, const char
     /* 主 LCD LiveView 通道为 41 (0x29)；仅在收到合理屏幕矩形时更新观测缓存 */
     if (ch == 41u) {
         static bool s_vdf_yuv_hidden = false;
+#if ZVP_FEAT_COLOR_CAL
+        static bool s_cal_seen_valid = false;
+#endif
         if (dst_w == 0 && dst_h == 0) {
             s_vdf_yuv_hidden = true;
+#if ZVP_FEAT_COLOR_CAL
+            __atomic_store_n(&g_rt.vdf_yuv_ready, false, __ATOMIC_RELEASE);
+#endif
         } else if (dst_w >= 160 && dst_h >= 120 &&
                    dst_x >= 0 && dst_y >= 0 &&
                    (int32_t)dst_x + (int32_t)dst_w <= ZVP_SCREEN_WIDTH &&
                    (int32_t)dst_y + (int32_t)dst_h <= ZVP_SCREEN_HEIGHT) {
+            bool was_hidden = s_vdf_yuv_hidden;
+            (void)was_hidden;
             if (s_vdf_yuv_hidden) {
                 s_vdf_yuv_hidden = false;
 #if ZVP_FEAT_LUT
@@ -4866,6 +4874,14 @@ static void observe_vdf_yuv_rect(void *vdf_self, const void *prm_buf, const char
                 __atomic_store_n(&g_rt.lut_rearm_pending, true, __ATOMIC_RELEASE);
 #endif
             }
+#if ZVP_FEAT_COLOR_CAL
+            __atomic_store_n(&g_rt.vdf_yuv_ever_seen, true, __ATOMIC_RELEASE);
+            __atomic_store_n(&g_rt.vdf_yuv_ready, true, __ATOMIC_RELEASE);
+            if (!s_cal_seen_valid || was_hidden) {
+                s_cal_seen_valid = true;
+                __atomic_store_n(&g_rt.cal_rearm_pending, true, __ATOMIC_RELEASE);
+            }
+#endif
             g_rt.pending_vdf_x = dst_x;
             g_rt.pending_vdf_y = dst_y;
             g_rt.pending_vdf_w = dst_w;

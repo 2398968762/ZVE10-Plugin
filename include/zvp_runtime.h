@@ -569,6 +569,13 @@ typedef struct zvp_runtime {
     uint32_t           handled_false_color_seq;
     bool                cal_resume_pending;
     char                cal_resume_reason[24];
+    volatile bool       vdf_yuv_ready;
+    volatile bool       vdf_yuv_ever_seen;
+    volatile bool       cal_rearm_pending;
+    bool                cal_boot_lv_done;
+    uint8_t             cal_resume_retries;
+    uint64_t            cal_resume_wait_since_ms;
+    uint64_t            cal_resume_next_ms;
 #endif
 #if ZVP_FEAT_PALETTE
     zvp_palette_ctx_t palette;
