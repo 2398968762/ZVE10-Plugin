@@ -1353,6 +1353,57 @@ static uint32_t remap_toggle_menu_act(zvp_input_state_t *st)
     return ret;
 }
 
+static uint32_t remap_apply_lut_drawer_toggle(zvp_input_state_t *st, uint32_t act)
+{
+#if ZVP_FEAT_LUT
+    if (act & ZVP_ACT_TOGGLE_LUT_DRAWER) {
+        st->fn_last_tap_ms = 0u;
+        if (st->lut_drawer_open) {
+            st->lut_drawer_open = false;
+            st->lut_ruler_active = false;
+        } else if (!st->playback_active && !st->native_ui_open) {
+            if (st->menu_visible) {
+                st->menu_visible = false;
+                act |= ZVP_ACT_CLOSE_MENU;
+            }
+            st->lut_drawer_open = true;
+        } else {
+            act &= ~(uint32_t)ZVP_ACT_TOGGLE_LUT_DRAWER;
+        }
+    }
+#else
+    (void)st;
+#endif
+    return act;
+}
+
+static uint32_t remap_apply_plugin_act(zvp_input_state_t *st, uint32_t act, bool convert_mode_dial)
+{
+    if (convert_mode_dial && (act & (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_MODE_DIAL_T))) {
+        /* 按键/组合键动作选「虚拟模式转盘」：请求呼出拨盘，不走需持续按压的拨杆 rocker 语义 */
+        __atomic_store_n(&st->mode_dial_open_request, true, __ATOMIC_RELEASE);
+        act &= ~(uint32_t)(ZVP_ACT_MODE_DIAL_W | ZVP_ACT_MODE_DIAL_T);
+    }
+    if (act & ZVP_ACT_TOGGLE_MENU) {
+        act = (act & ~(uint32_t)ZVP_ACT_TOGGLE_MENU) | remap_toggle_menu_act(st);
+    }
+    act = remap_apply_lut_drawer_toggle(st, act);
+#if ZVP_FEAT_PALETTE
+    if (act & ZVP_ACT_TOGGLE_PALETTE) {
+        st->fn_last_tap_ms = 0u;
+        if (st->lut_drawer_open) {
+            st->lut_drawer_open = false;
+            st->lut_ruler_active = false;
+            act |= ZVP_ACT_CLOSE_LUT_DRAWER;
+        }
+    }
+#endif
+    if (act & ZVP_ACT_CLOSE_MENU) {
+        st->menu_visible = false;
+    }
+    return act;
+}
+
 /* 组合键（Fn 联动）生效的拍摄上下文：插件菜单/抽屉、回放、原厂菜单、拨盘、姿势引导中不拦截 */
 static bool fn_combo_context_ok(const zvp_input_state_t *st)
 {
@@ -1409,12 +1460,28 @@ static bool process_fn_combo_key(zvp_input_state_t *st, uint32_t keycode,
         return true;
     }
 
-    if (!st->combo_fn_held || !fn_combo_context_ok(st)) {
+    if (!st->combo_fn_held) {
         return false;
     }
     uint16_t act = zvp_key_remap_combo_act(&st->remap_cfg, combo);
     if (act == ZVP_RACT_DEFAULT) {
         return false; /* 未配置该组合键：保持原有 Fn/拨杆行为 */
+    }
+    bool allow_toggle_close = false;
+    if (!st->playback_active && !st->native_ui_open &&
+        !st->mode_dial_visible && !st->mode_dial_applying && !st->pose_active) {
+        if (act == zvp_ract_plugin(ZVP_RPF_LUT_DRAWER) && st->lut_drawer_open && !st->menu_visible) {
+            allow_toggle_close = true;
+        } else if ((act == zvp_ract_plugin(ZVP_RPF_TOGGLE_MENU) ||
+                    act == zvp_ract_plugin(ZVP_RPF_CLOSE_MENU)) &&
+                   st->menu_visible && !st->lut_drawer_open) {
+            allow_toggle_close = true;
+        } else if (act == zvp_ract_plugin(ZVP_RPF_TOGGLE_MENU) && st->lut_drawer_open && !st->menu_visible) {
+            allow_toggle_close = true;
+        }
+    }
+    if (!fn_combo_context_ok(st) && !allow_toggle_close) {
+        return false;
     }
     if (is_aux) {
         /* 伴生 +4 包（或 C1 散焦辅码）：Fn 按住时直接吞掉，等主包触发 */
@@ -1442,18 +1509,7 @@ static bool process_fn_combo_key(zvp_input_state_t *st, uint32_t keycode,
     st->remap_state.long_fired[ZVP_RK_FN] = true;
     st->combo_drop_fn_defer = true;
 
-    uint32_t out = rr.act_mask | ZVP_ACT_CONSUME_SYS;
-    if (rr.act_mask & (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_MODE_DIAL_T)) {
-        /* 组合键动作选「虚拟模式转盘」：按下即请求呼出拨盘，不走需持续按压的拨杆 rocker 语义 */
-        __atomic_store_n(&st->mode_dial_open_request, true, __ATOMIC_RELEASE);
-        out = ZVP_ACT_CONSUME_SYS;
-    }
-    if (rr.act_mask & ZVP_ACT_TOGGLE_MENU) {
-        out = (out & ~(uint32_t)ZVP_ACT_TOGGLE_MENU) | remap_toggle_menu_act(st);
-    }
-    if (rr.act_mask & ZVP_ACT_CLOSE_MENU) {
-        st->menu_visible = false;
-    }
+    uint32_t out = remap_apply_plugin_act(st, rr.act_mask, true) | ZVP_ACT_CONSUME_SYS;
     if (rr.replay_keycode != 0u) {
         st->remap_replay_keycode = rr.replay_keycode;
         st->remap_replay_use_current = true;
@@ -1537,7 +1593,8 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
          * 但触发浮层的那次长按仍须继续处理其松开以清理按下态。 */
         (!(st->mode_dial_visible || st->mode_dial_applying) ||
          st->remap_state.down[rk]) &&
-        !(rk == ZVP_RK_MENU && st->lut_drawer_open) &&
+        !(st->lut_drawer_open && zvp_key_remap_menu_nav_key(rk) &&
+          !st->remap_state.down[rk]) &&
         zvp_key_remap_has_custom_any(&st->remap_cfg, rk)) {
         zvp_remap_result_t rr;
         if (zvp_key_remap_process(&st->remap_state, &st->remap_cfg, rk,
@@ -1557,13 +1614,8 @@ uint32_t zvp_input_process_key(zvp_input_state_t *st,
             if (is_press && rr.consumed) {
                 st->remap_defer_press = true;
             }
-            /* 插件功能动作：菜单显隐类动作需同步 menu_visible 再交给 entry 更新 UI */
-            if (rr.act_mask & ZVP_ACT_TOGGLE_MENU) {
-                rr.act_mask = (rr.act_mask & ~(uint32_t)ZVP_ACT_TOGGLE_MENU) | remap_toggle_menu_act(st);
-            }
-            if (rr.act_mask & ZVP_ACT_CLOSE_MENU) {
-                st->menu_visible = false;
-            }
+            /* 插件功能动作：菜单/滤镜抽屉/调色盘/虚拟模式转盘需同步状态位再交给 entry 更新 UI */
+            rr.act_mask = remap_apply_plugin_act(st, rr.act_mask, true);
             return rr.act_mask | (rr.consumed ? ZVP_ACT_CONSUME_SYS : ZVP_ACT_NONE);
         }
         /* process 返回 false：菜单内被过滤或未接管，继续走原逻辑 */
@@ -1860,13 +1912,7 @@ uint32_t zvp_input_tick(zvp_input_state_t *st, uint64_t now_ms)
         zvp_remap_result_t rr;
         if (zvp_key_remap_process(&st->remap_state, &st->remap_cfg, (zvp_remap_key_t)rk_i,
                                   true, now_ms, ZVP_C1_LONG_PRESS_MS, st->menu_visible, &rr)) {
-            uint32_t am = rr.act_mask;
-            if (am & ZVP_ACT_TOGGLE_MENU) {
-                am = (am & ~(uint32_t)ZVP_ACT_TOGGLE_MENU) | remap_toggle_menu_act(st);
-            }
-            if (am & ZVP_ACT_CLOSE_MENU) {
-                st->menu_visible = false;
-            }
+            uint32_t am = remap_apply_plugin_act(st, rr.act_mask, false);
             act |= am | (rr.consumed ? ZVP_ACT_CONSUME_SYS : ZVP_ACT_NONE);
         }
     }

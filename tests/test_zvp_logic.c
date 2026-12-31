@@ -13346,6 +13346,67 @@ int main(void)
         assert(sh.cfg.wifi_mode == ZVP_SHARE_WIFI_AP);
     }
 #endif
+#if ZVP_FEAT_LUT
+    /* 回归测试：Fn+拨杆 W/T 绑定「滤镜抽屉」时必须正确翻转 lut_drawer_open 状态位 */
+    {
+        zvp_input_state_t ist;
+        zvp_input_init(&ist, ZVP_KEY_C1_DEFAULT);
+        zvp_key_remap_set_combos_enabled(&ist.remap_cfg, true);
+        zvp_key_remap_set_combo_act(&ist.remap_cfg, ZVP_COMBO_FN_W, zvp_ract_plugin(ZVP_RPF_LUT_DRAWER));
+        zvp_key_remap_set_combo_act(&ist.remap_cfg, ZVP_COMBO_FN_T, zvp_ract_plugin(ZVP_RPF_LUT_DRAWER));
+
+        /* 按住 Fn -> 按 W 应打开滤镜抽屉 (lut_drawer_open=true) */
+        (void)zvp_input_process_key(&ist, ZVP_KEY_FN, true, 1000u);
+        uint32_t act = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, true, 1050u);
+        assert((act & ZVP_ACT_TOGGLE_LUT_DRAWER) != 0u);
+        assert(ist.lut_drawer_open == true);
+        (void)zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 1120u);
+
+        /* 再次按 T 应关闭滤镜抽屉 (lut_drawer_open=false) */
+        act = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_T, true, 1200u);
+        assert((act & ZVP_ACT_TOGGLE_LUT_DRAWER) != 0u);
+        assert(ist.lut_drawer_open == false);
+        (void)zvp_input_process_key(&ist, ZVP_KEY_ZOOM_T, false, 1260u);
+        (void)zvp_input_process_key(&ist, ZVP_KEY_FN, false, 1300u);
+    }
+#endif
+    /* 回归测试：Fn+W 绑定「开关插件菜单」可开可关；普通键绑定「虚拟模式转盘」松手跨阈值转为请求；
+     * 滤镜抽屉打开时导航/返回键不被自定义长按拦截 */
+    {
+        zvp_input_state_t ist;
+        zvp_input_init(&ist, ZVP_KEY_C1_DEFAULT);
+        zvp_key_remap_set_combos_enabled(&ist.remap_cfg, true);
+        zvp_key_remap_set_combo_act(&ist.remap_cfg, ZVP_COMBO_FN_W, zvp_ract_plugin(ZVP_RPF_TOGGLE_MENU));
+
+        (void)zvp_input_process_key(&ist, ZVP_KEY_FN, true, 2000u);
+        uint32_t act = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, true, 2040u);
+        assert((act & ZVP_ACT_TOGGLE_MENU) != 0u && ist.menu_visible == true);
+        (void)zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 2090u);
+        act = zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, true, 2150u);
+        assert((act & ZVP_ACT_TOGGLE_MENU) != 0u && ist.menu_visible == false);
+        (void)zvp_input_process_key(&ist, ZVP_KEY_ZOOM_W, false, 2200u);
+        (void)zvp_input_process_key(&ist, ZVP_KEY_FN, false, 2250u);
+
+        /* 普通按键长按绑定「虚拟模式转盘」：松手刚跨阈值也必须置 mode_dial_open_request 并清拨杆位 */
+        zvp_input_init(&ist, ZVP_KEY_C1_DEFAULT);
+        ist.remap_cfg.keys[ZVP_RK_DELETE].long_act = zvp_ract_plugin(ZVP_RPF_MODE_DIAL);
+        (void)zvp_input_process_key(&ist, ZVP_KEY_DELETE, true, 3000u);
+        act = zvp_input_process_key(&ist, ZVP_KEY_DELETE, false, 3000u + ZVP_C1_LONG_PRESS_MS + 10u);
+        assert((act & (ZVP_ACT_MODE_DIAL_W | ZVP_ACT_MODE_DIAL_T)) == 0u);
+        assert(ist.mode_dial_open_request == true);
+
+#if ZVP_FEAT_LUT
+        /* 滤镜抽屉打开时：PLAY/UP/MENU 等导航键不应被长按自定义拦截 */
+        zvp_input_init(&ist, ZVP_KEY_C1_DEFAULT);
+        ist.remap_cfg.keys[ZVP_RK_PLAY].long_act = zvp_ract_plugin(ZVP_RPF_TOGGLE_PALETTE);
+        ist.remap_cfg.keys[ZVP_RK_UP].long_act = zvp_ract_plugin(ZVP_RPF_TOGGLE_PALETTE);
+        zvp_input_set_lut_drawer_open(&ist, true);
+        act = zvp_input_process_key(&ist, ZVP_KEY_UP, true, 4000u);
+        assert((act & ZVP_ACT_NAV_UP) != 0u);
+        act = zvp_input_process_key(&ist, ZVP_KEY_PLAY, true, 4050u);
+        assert((act & ZVP_ACT_CLOSE_LUT_DRAWER) != 0u && ist.lut_drawer_open == false);
+#endif
+    }
     printf("[通过] zvp 全部核心逻辑单元测试通过！\n");
     return 0;
 }

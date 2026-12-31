@@ -1799,7 +1799,7 @@ static void load_prefs_and_apply(void)
 #endif
     /* v19: 通用按键自定义恢复（含插件菜单呼出键槽位）；魔数不符/旧配置保持默认 */
     zvp_key_remap_reset(&g_rt.input.remap_cfg);
-    if (cfg.version >= ZVP_PREFS_VERSION && cfg.keyremap_magic == ZVP_KEYREMAP_MAGIC) {
+    if (cfg.version >= ZVP_PREFS_VERSION_V19 && cfg.keyremap_magic == ZVP_KEYREMAP_MAGIC) {
         for (int i = 0; i < (int)ZVP_RK_COUNT; ++i) {
             /* 短按自定义功能已移除：忽略旧配置中的短按动作，稍后仅由菜单呼出键占用短按槽位 */
             g_rt.input.remap_cfg.keys[i].short_act = ZVP_RACT_DEFAULT;
@@ -3864,9 +3864,16 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
 #else
             bool pose_want_lever = false;
 #endif
-            if (pose_want_lever || zf != ZVP_ZOOM_FUNC_STOCK) {
+            bool combo_zoom = (g_rt.input.remap_cfg.combo_enabled != 0u &&
+                               g_rt.input.combo_fn_held &&
+                               zvp_key_remap_combo_act(
+                                   &g_rt.input.remap_cfg,
+                                   (keycode == ZVP_KEY_ZOOM_W || keycode == ZVP_KEY_ZOOM_W_AUX)
+                                       ? ZVP_COMBO_FN_W
+                                       : ZVP_COMBO_FN_T) != ZVP_RACT_DEFAULT);
+            if (pose_want_lever || zf != ZVP_ZOOM_FUNC_STOCK || combo_zoom) {
                 g_rt.input.playback_active = is_playback_open_fast();
-                if (pose_want_lever || zf == ZVP_ZOOM_FUNC_LUT_DRAWER) {
+                if (pose_want_lever || zf == ZVP_ZOOM_FUNC_LUT_DRAWER || combo_zoom) {
                     g_rt.input.native_ui_open = is_native_ui_open_fast();
 #if ZVP_FEAT_PALETTE
                     g_rt.input.palette_active = g_rt.palette.enabled;
@@ -3875,18 +3882,36 @@ static uint32_t dispatch_event_fast(const zvp_infra_input_event_t *ev, bool nati
 #endif
                 }
             }
-        } else if ((keycode == ZVP_KEY_DELETE && g_rt.input.safety_hotkey != 0u) ||
-                   (keycode == ZVP_KEY_FN &&
-                    (g_rt.input.safety_hotkey == 3u ||
-                     g_rt.input.fn_long_mode == ZVP_FN_LONG_LUT))) {
-            g_rt.input.playback_active = is_playback_open_fast();
-            if (keycode == ZVP_KEY_FN && g_rt.input.fn_long_mode == ZVP_FN_LONG_LUT) {
+        } else {
+            zvp_remap_key_t rk_ctx;
+            bool custom_key_ctx = zvp_key_remap_key_from_keycode(keycode, &rk_ctx) &&
+                                  zvp_key_remap_has_custom_any(&g_rt.input.remap_cfg, rk_ctx);
+            bool combo_key_ctx = g_rt.input.remap_cfg.combo_enabled != 0u &&
+                                 g_rt.input.combo_fn_held &&
+                                 ((keycode == g_rt.input.c1_keycode ||
+                                   keycode == ZVP_KEY_C1_DEFOCUS_AUX) ||
+                                  keycode == ZVP_KEY_MOVIE);
+            if (custom_key_ctx || combo_key_ctx) {
+                g_rt.input.playback_active = is_playback_open_fast();
                 g_rt.input.native_ui_open = is_native_ui_open_fast();
 #if ZVP_FEAT_PALETTE
                 g_rt.input.palette_active = g_rt.palette.enabled;
 #else
                 g_rt.input.palette_active = false;
 #endif
+            } else if ((keycode == ZVP_KEY_DELETE && g_rt.input.safety_hotkey != 0u) ||
+                       (keycode == ZVP_KEY_FN &&
+                        (g_rt.input.safety_hotkey == 3u ||
+                         g_rt.input.fn_long_mode == ZVP_FN_LONG_LUT))) {
+                g_rt.input.playback_active = is_playback_open_fast();
+                if (keycode == ZVP_KEY_FN && g_rt.input.fn_long_mode == ZVP_FN_LONG_LUT) {
+                    g_rt.input.native_ui_open = is_native_ui_open_fast();
+#if ZVP_FEAT_PALETTE
+                    g_rt.input.palette_active = g_rt.palette.enabled;
+#else
+                    g_rt.input.palette_active = false;
+#endif
+                }
             }
         }
         /* Interpret W/T as on/off. Only a zero word is neutral. */
@@ -4194,6 +4219,15 @@ static bool zoom_native_callback_blocked(uint32_t keycode)
         return true;
     }
     if (g_rt.input.pose_active && g_rt.input.pose_rocker_switch_enabled) return true;
+    /* Fn 联动组合键（Fn+W / Fn+T）已配置动作时，同样拦截电影模式原生变焦 */
+    if (g_rt.input.remap_cfg.combo_enabled != 0u && g_rt.input.combo_fn_held) {
+        zvp_remap_combo_t combo = (keycode == ZVP_KEY_ZOOM_W || keycode == ZVP_KEY_ZOOM_W_AUX)
+                                      ? ZVP_COMBO_FN_W
+                                      : ZVP_COMBO_FN_T;
+        if (zvp_key_remap_combo_act(&g_rt.input.remap_cfg, combo) != ZVP_RACT_DEFAULT) {
+            return true;
+        }
+    }
     if ((uint32_t)f >= (uint32_t)ZVP_ZOOM_FUNC_COUNT || f == ZVP_ZOOM_FUNC_STOCK) return false;
 #if !ZVP_FEAT_SAFETY_SHUTTER
     if (f == ZVP_ZOOM_FUNC_SAFETY_SHUTTER) return false;
