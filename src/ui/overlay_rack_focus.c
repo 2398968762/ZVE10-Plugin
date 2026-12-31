@@ -1,6 +1,21 @@
 #include "zvp_ui_internal.h"
 
 #if ZVP_FEAT_ZOOM_LEVER
+void zvp_ui_rack_fmt_dist(int32_t fd, bool valid, char *buf, size_t cap)
+{
+    if (!buf || cap == 0u) return;
+    if (!valid || fd <= 0) {
+        snprintf(buf, cap, "--");
+    } else if (fd >= 100000) {
+        snprintf(buf, cap, "INF");
+    } else {
+        uint32_t cm = (uint32_t)((fd + 5) / 10);
+        snprintf(buf, cap, "%u.%02um", (unsigned)(cm / 100u), (unsigned)(cm % 100u));
+    }
+}
+#endif
+
+#if ZVP_FEAT_RACK_FOCUS
 
 typedef struct zvp_rack_hud_ctx {
     lv_obj_t *win;
@@ -21,19 +36,6 @@ typedef struct zvp_rack_hud_ctx {
 } zvp_rack_hud_ctx_t;
 
 static zvp_rack_hud_ctx_t s_rack;
-
-void zvp_ui_rack_fmt_dist(int32_t fd, bool valid, char *buf, size_t cap)
-{
-    if (!buf || cap == 0u) return;
-    if (!valid || fd <= 0) {
-        snprintf(buf, cap, "--");
-    } else if (fd >= 100000) {
-        snprintf(buf, cap, "INF");
-    } else {
-        uint32_t cm = (uint32_t)((fd + 5) / 10);
-        snprintf(buf, cap, "%u.%02um", (unsigned)(cm / 100u), (unsigned)(cm % 100u));
-    }
-}
 
 static uint8_t rack_pick_next_target(const zvp_runtime_t *rt)
 {
@@ -354,4 +356,4 @@ void zvp_ui_overlay_rack_sync(zvp_ui_t *ui, bool show_rack)
     }
 }
 
-#endif /* ZVP_FEAT_ZOOM_LEVER */
+#endif /* ZVP_FEAT_RACK_FOCUS */

@@ -34,9 +34,7 @@ extern int  zvp_live_host_inject_key(uint32_t ev_id);
 static bool lp_read_recording(void)
 {
 #if !defined(ZVP_HOST_TEST)
-    zvp_shoot_state_t st;
-    zvp_bridge_read_shoot_state(&st);
-    return st.valid && st.recording;
+    return zvp_hal_is_movie_recording();
 #else
     return zvp_live_host_read_recording();
 #endif
@@ -84,7 +82,7 @@ __asm__(".symver pthread_create, pthread_create@GLIBC_2.4");
 __asm__(".symver pthread_join, pthread_join@GLIBC_2.4");
 #endif
 
-#if ZVP_FEAT_VIDEO_META
+#if ZVP_FEAT_LIVE_PHOTO
 
 /* ============================================================================
  * 1. 独立 seqlock 单槽：捕获 Fsys_Open 写入的 MP4 路径（不与 video_meta 互抢）
@@ -793,4 +791,4 @@ bool zvp_live_photo_tick(zvp_live_photo_ctx_t *ctx, uint64_t now_ms,
     return has_toast;
 }
 
-#endif /* ZVP_FEAT_VIDEO_META */
+#endif /* ZVP_FEAT_LIVE_PHOTO */

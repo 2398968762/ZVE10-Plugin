@@ -1452,8 +1452,13 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     const int32_t total_h = (rows > 0 ? (rows * card_h + (rows - 1) * gap_y) : 0) +
                             ((rows > 0 && sw_total > 0) ? gap_y : 0) + sw_h;
     const int32_t start_y = (372 - total_h) / 2;
+#if ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_ENABLE_AWB_PATCH
     const int32_t sw_y    = (rows > 0) ? (start_y + rows * card_h + rows * gap_y) : start_y;
     const int32_t sw_w    = (sw_total > 0) ? ((608 - (sw_total - 1) * gap_x) / sw_total) : card_w;
+    const int32_t sw_pad_x = 10;
+    const int32_t sw_title_w = sw_w - ZVP_TR(76, 62, 62, 68, 64, 62, 76);
+    int32_t sw_idx = 0;
+#endif
     const int32_t pad_x = (cols >= 3) ? 10 : 14;
     const int32_t badge_r = (cols >= 3) ? -8 : -12;
     const int32_t title_y = (rows >= 3) ? 8 : 10;
@@ -1461,9 +1466,6 @@ static void imaging_build(zvp_ui_t *ui, lv_obj_t *page)
     const int32_t hint_y  = card_h - 26;
     const bool    compact = (cols >= 3);
     const int32_t title_w = card_w - (compact ? ZVP_TR(84, 66, 66, 72, 68, 66, 84) : 140);
-    const int32_t sw_pad_x = 10;
-    const int32_t sw_title_w = sw_w - ZVP_TR(76, 62, 62, 68, 64, 62, 76);
-    int32_t sw_idx = 0;
     s_img.grid_cols = cols;
     s_img.grid_cnt  = 0;
     s_img.main_cnt  = 0;

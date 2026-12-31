@@ -1313,7 +1313,7 @@ int zvp_bridge_init_opengate_ops(zvp_opengate_platform_ops_t *out_ops)
  * 安全快门焦距探测与对焦包围原生桥接
  * ========================================================================== */
 
-#if ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_FOCUS_BRACKET
+#if ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_ZOOM_LEVER
 #if !defined(ZVP_HOST_TEST)
 static bool safety_calc_focal_x10(uint32_t numer, uint32_t denom, uint32_t *out_fx10)
 {
@@ -1539,7 +1539,7 @@ static int safety_read_lens_focal(uint32_t *out_focal_x10, bool *out_has_electro
     return 0;
 #endif
 }
-#endif /* ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_FOCUS_BRACKET */
+#endif /* ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_ZOOM_LEVER */
 
 #if ZVP_FEAT_SAFETY_SHUTTER
 int zvp_bridge_init_safety_ops(zvp_safety_platform_ops_t *out_ops)

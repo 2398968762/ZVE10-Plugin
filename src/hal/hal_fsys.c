@@ -1226,7 +1226,7 @@ int zvp_hal_scan_sd_poses(zvp_pose_sd_item_t *out_items, uint32_t max_items, uin
 }
 #endif /* ZVP_FEAT_POSE_GUIDE */
 
-#if ZVP_FEAT_VIDEO_META
+#if ZVP_FEAT_VIDEO_META || ZVP_FEAT_LIVE_PHOTO
 static char vm_ascii_upper(char c)
 {
     if (c >= 'a' && c <= 'z') return (char)(c - 'a' + 'A');
@@ -1403,9 +1403,9 @@ int zvp_hal_scan_m4root_clips(zvp_clip_baseline_t *io_base,
     }
     return 0;
 }
-#endif /* ZVP_FEAT_VIDEO_META */
+#endif /* ZVP_FEAT_VIDEO_META || ZVP_FEAT_LIVE_PHOTO */
 
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
 /* 单句柄顺序扫描 JPEG 文件中的内嵌 FFD8FF 候选偏移，把 100+ 次 Fsys_Open 压成 1 次 */
 int zvp_hal_scan_sd_jpeg_offsets(const char *path, size_t start_off,
                                  uint64_t *out_offsets, int max_offsets, int *out_count)
@@ -1508,9 +1508,9 @@ int zvp_hal_scan_sd_jpeg_offsets(const char *path, size_t start_off,
     if (out_count) *out_count = found;
     return err;
 }
-#endif /* ZVP_FEAT_DOUBLE_EXP */
+#endif /* ZVP_NEED_IMG_CODEC */
 
-#if ZVP_FEAT_VIDEO_META
+#if ZVP_FEAT_LIVE_PHOTO
 int zvp_hal_get_sd_file_size(const char *path, uint64_t *out_size)
 {
     if (out_size) *out_size = 0u;

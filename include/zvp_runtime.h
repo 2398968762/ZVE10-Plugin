@@ -22,7 +22,7 @@
 #if ZVP_FEAT_FILM_BRACKET
 #include "zvp_film_bracket.h"
 #endif
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
 #include "zvp_double_exp.h"
 #endif
 #if ZVP_FEAT_POSE_GUIDE
@@ -39,6 +39,8 @@
 #endif
 #if ZVP_FEAT_VIDEO_META
 #include "zvp_video_meta.h"
+#endif
+#if ZVP_FEAT_LIVE_PHOTO
 #include "zvp_live_photo.h"
 #endif
 #if ZVP_FEAT_FILTER_LOG
@@ -538,6 +540,8 @@ typedef struct zvp_runtime {
 #endif
 #if ZVP_FEAT_VIDEO_META
     zvp_video_meta_ctx_t video_meta;
+#endif
+#if ZVP_FEAT_LIVE_PHOTO
     zvp_live_photo_ctx_t live_photo;
 #endif
 #if ZVP_FEAT_FILTER_LOG

@@ -34,9 +34,11 @@ extern void zvp_dexp_note_jpg_write(const char *path, int mode);
 #endif
 #if defined(ZVP_FEAT_VIDEO_META) && ZVP_FEAT_VIDEO_META
 extern void zvp_video_meta_note_mp4_write(const char *path, int mode);
+#endif
+#if defined(ZVP_FEAT_LIVE_PHOTO) && ZVP_FEAT_LIVE_PHOTO
 extern void zvp_live_photo_note_mp4_write(const char *path, int mode);
 #endif
-#if defined(ZVP_FEAT_BEAUTY_PROBE) && ZVP_FEAT_BEAUTY_PROBE && defined(ZVP_FEAT_DOUBLE_EXP) && ZVP_FEAT_DOUBLE_EXP
+#if defined(ZVP_FEAT_BEAUTY_PROBE) && ZVP_FEAT_BEAUTY_PROBE
 extern void zvp_pb_note_jpg_write(const char *path, int mode);
 extern void zvp_pb_note_jpg_open(const char *path, int mode);
 #endif
@@ -565,14 +567,17 @@ int Fsys_Open(const char *path, int *out_fh, int mode)
         /* 仅零阻塞原子记录写模式打开的 DCIM 目录 JPG 路径，重活交给后台线程 */
         zvp_dexp_note_jpg_write(path, mode);
 #endif
-#if defined(ZVP_FEAT_BEAUTY_PROBE) && ZVP_FEAT_BEAUTY_PROBE && defined(ZVP_FEAT_DOUBLE_EXP) && ZVP_FEAT_DOUBLE_EXP
+#if defined(ZVP_FEAT_BEAUTY_PROBE) && ZVP_FEAT_BEAUTY_PROBE
         /* 零阻塞记录写模式与读模式 DCIM JPG 路径，供回放一键美颜与拍后自动美化 */
         zvp_pb_note_jpg_write(path, mode);
         zvp_pb_note_jpg_open(path, mode);
 #endif
 #if defined(ZVP_FEAT_VIDEO_META) && ZVP_FEAT_VIDEO_META
-        /* 零阻塞记录视频片段写路径，供录像停止时生成调色元数据 sidecar 与实况照片 */
+        /* 零阻塞记录视频片段写路径，供录像停止时生成调色元数据 sidecar */
         zvp_video_meta_note_mp4_write(path, mode);
+#endif
+#if defined(ZVP_FEAT_LIVE_PHOTO) && ZVP_FEAT_LIVE_PHOTO
+        /* 零阻塞记录视频片段写路径，供实况照片封装 */
         zvp_live_photo_note_mp4_write(path, mode);
 #endif
 #if defined(ZVP_FEAT_FILTER_LOG) && ZVP_FEAT_FILTER_LOG

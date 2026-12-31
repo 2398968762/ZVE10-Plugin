@@ -10,7 +10,7 @@
 
 #define ZVP_UI_HAS_DISPLAY (ZVP_FEAT_COLOR_CAL || ZVP_FEAT_ASPECT || ZVP_FEAT_POSE_GUIDE || ZVP_FEAT_PALETTE || ZVP_FEAT_PB_FOCUS)
 #define ZVP_UI_HAS_IMAGING (ZVP_FEAT_HIRES || ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_BEAUTY_PROBE || ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_FEAT_REC_LOCK || ZVP_ENABLE_RAW14_PATCH || ZVP_ENABLE_AWB_PATCH)
-#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE || ZVP_FEAT_VIDEO_META || ZVP_FEAT_ZOOM_LEVER)
+#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE || ZVP_FEAT_LIVE_PHOTO || ZVP_FEAT_RACK_FOCUS)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -287,8 +287,10 @@ void      zvp_ui_fbrk_toggle_arm(zvp_runtime_t *rt, const char *src);
 void      zvp_ui_fbrk_reset_state(void);
 #endif
 
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_FEAT_LIVE_PHOTO
 int zvp_hw_list_live_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt);
+#endif
+#if ZVP_FEAT_DOUBLE_EXP
 void      zvp_ui_dexp_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
                                     void (*on_exit)(zvp_ui_t *ui));
 void      zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
@@ -360,6 +362,8 @@ void zvp_ui_overlay_pb_focus_sync(zvp_ui_t *ui, bool show, int x, int y, int w, 
 
 #if ZVP_FEAT_ZOOM_LEVER
 void zvp_ui_rack_fmt_dist(int32_t fd, bool valid, char *buf, size_t cap);
+#endif
+#if ZVP_FEAT_RACK_FOCUS
 void zvp_ui_overlay_rack_build(zvp_ui_t *ui, lv_obj_t *scr);
 void zvp_ui_overlay_rack_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
 void zvp_ui_overlay_rack_sync(zvp_ui_t *ui, bool show_rack);

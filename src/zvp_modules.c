@@ -2,6 +2,7 @@
 #include <errno.h>
 #include "zvp_module.h"
 #include "zvp_runtime.h"
+#include <stdio.h>
 #if ZVP_FEAT_PB_FOCUS
 #include "zvp_pb_focus.h"
 #endif
@@ -14,18 +15,15 @@
 #if ZVP_FEAT_REC_LOCK
 #include "zvp_rec_lock.h"
 #endif
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
 #include "zvp_double_exp.h"
 #endif
 #if ZVP_FEAT_BEAUTY_PROBE
 #include "zvp_beauty_probe.h"
-#if ZVP_FEAT_DOUBLE_EXP
 #include "zvp_portrait_beauty.h"
 #endif
-#endif
-#if ZVP_FEAT_WIFI_SHELL || ZVP_FEAT_CRAW
+#if ZVP_FEAT_WIFI_SHELL || ZVP_FEAT_CRAW || ZVP_NEED_IMG_CODEC
 #include "../src/hal/zvp_hal.h"
-#include <stdio.h>
 #endif
 
 /* ============================================================================
@@ -596,7 +594,9 @@ static const zvp_module_t k_mod_video_meta = {
     .tick             = mod_video_meta_tick,
     .shutdown         = mod_video_meta_shutdown,
 };
+#endif
 
+#if ZVP_FEAT_LIVE_PHOTO
 static int mod_live_photo_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
@@ -1956,6 +1956,7 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     zvp_input_set_c1_mode(&rt->input, ZVP_C1_MODE_SHORT_EXCLUSIVE);
     zvp_input_set_zoom_map(&rt->input, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_STOCK);
     zvp_input_set_zoom_focus_speed(&rt->input, 1u);
+#if ZVP_FEAT_ZOOM_LEVER
     rt->rack_speed = 1u;
     rt->rack_hud_visible = false;
     rt->rack_running = false;
@@ -1963,6 +1964,7 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
     rt->rack_b_valid = false;
     rt->rack_state = 0u;
     rt->rack_msg_until_ms = 0u;
+#endif
     zvp_input_set_safety_hotkey(&rt->input, 0u);
     int zoom_rc = zvp_runtime_sync_zoom_backup();
     zvp_input_set_auto_flip(&rt->input, true);
@@ -2032,7 +2034,7 @@ static const zvp_module_t k_mod_awb_patch = {
 };
 #endif /* ZVP_ENABLE_AWB_PATCH */
 
-#if ZVP_FEAT_DOUBLE_EXP && !defined(ZVP_HOST_TEST)
+#if ZVP_NEED_IMG_CODEC && !defined(ZVP_HOST_TEST)
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -2161,8 +2163,12 @@ static bool pb_plat_find_latest_jpg(char *out_path, size_t cap)
 
 static bool pb_plat_is_dexp_active(void)
 {
+#if ZVP_FEAT_DOUBLE_EXP
     zvp_runtime_t *rt = zvp_runtime_get();
     return rt ? zvp_dexp_is_active(&rt->dexp) : false;
+#else
+    return false;
+#endif
 }
 
 static void pb_plat_log(const char *msg)
@@ -3402,7 +3408,6 @@ static int mod_beauty_probe_init(zvp_runtime_t *rt, uint32_t c1_code)
     (void)c1_code;
     /* 默认开启只读观测探针（init 阶段 libObj 若未就绪由 tick 自动补挂） */
     (void)zvp_beauty_probe_init();
-#if ZVP_FEAT_DOUBLE_EXP
     zvp_pb_ops_t pops;
     memset(&pops, 0, sizeof(pops));
 #if !defined(ZVP_HOST_TEST)
@@ -3421,7 +3426,6 @@ static int mod_beauty_probe_init(zvp_runtime_t *rt, uint32_t c1_code)
     pops.log_msg            = pb_plat_log;
 #endif
     (void)zvp_pb_init(&pops);
-#endif
     return 0;
 }
 
@@ -3434,9 +3438,7 @@ static bool mod_beauty_probe_tick(zvp_runtime_t *rt, uint64_t now_ms,
     if (quiescing) {
         zvp_beauty_probe_clear_overrides("power_quiesce");
         (void)zvp_beauty_kknr_restore("power_quiesce");
-#if ZVP_FEAT_DOUBLE_EXP
         zvp_pb_on_power_quiesce();
-#endif
         return false;
     }
     bool menu_vis = rt->input.menu_visible && rt->plugin_active;
@@ -3450,14 +3452,12 @@ static bool mod_beauty_probe_tick(zvp_runtime_t *rt, uint64_t now_ms,
             *out_need_ui_refresh = true;
         }
     }
-#if ZVP_FEAT_DOUBLE_EXP
     if (zvp_pb_tick(now_ms)) {
         if (rt->ui.built && rt->input.menu_visible &&
             rt->ui.active_page == ZVP_PAGE_IMAGING && out_need_ui_refresh) {
             *out_need_ui_refresh = true;
         }
     }
-#endif
     return false;
 }
 
@@ -3466,9 +3466,7 @@ static void mod_beauty_probe_power_quiesce(zvp_runtime_t *rt)
     (void)rt;
     zvp_beauty_probe_clear_overrides("power_quiesce_cb");
     (void)zvp_beauty_kknr_restore("power_quiesce_cb");
-#if ZVP_FEAT_DOUBLE_EXP
     zvp_pb_on_power_quiesce();
-#endif
 }
 
 static int mod_beauty_probe_reset_factory(zvp_runtime_t *rt)
@@ -3477,9 +3475,7 @@ static int mod_beauty_probe_reset_factory(zvp_runtime_t *rt)
     zvp_beauty_probe_clear_overrides("factory_reset");
     (void)zvp_beauty_kknr_restore("factory_reset");
     zvp_beauty_probe_set_auto_install(true);
-#if ZVP_FEAT_DOUBLE_EXP
     zvp_pb_reset_factory();
-#endif
     return 0;
 }
 
@@ -3488,9 +3484,7 @@ static void mod_beauty_probe_shutdown(zvp_runtime_t *rt)
     (void)rt;
     zvp_beauty_probe_clear_overrides("shutdown");
     (void)zvp_beauty_kknr_restore("shutdown");
-#if ZVP_FEAT_DOUBLE_EXP
     zvp_pb_shutdown();
-#endif
     zvp_beauty_probe_uninstall();
 }
 
@@ -3839,6 +3833,8 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_FEAT_VIDEO_META
     &k_mod_video_meta,
+#endif
+#if ZVP_FEAT_LIVE_PHOTO
     &k_mod_live_photo,
 #endif
 #if ZVP_FEAT_FILTER_LOG

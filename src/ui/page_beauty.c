@@ -1,11 +1,11 @@
 #include "zvp_ui_internal.h"
 #include "zvp_beauty_probe.h"
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
 #include "zvp_portrait_beauty.h"
 #endif
 #include <stdlib.h>
 
-/* 「人像美颜」子页（归属工具磁贴，一屏并排双页签零滚动）：
+/* 「人像美颜」子页（归属影像磁贴，一屏并排双页签零滚动）：
  *
  * 第 1 排（拍前/拍后双独立开关 + 工作台）：
  *   [ 拍前·FC美肤: 开/关 ]   [ 拍后·自动修图: 开/关 ]   [ 修图工作台 > ]
@@ -171,7 +171,7 @@ static int beauty_detect_kknr_level(const zvp_beauty_kknr_params_t *kp)
     return 3;
 }
 
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
 /* 全屏「人像修图工作台」：顶部 480x270 实时预览 + 左右切图 + 中间工具条 + 底部 2x3 拖动条 */
 typedef struct beauty_studio_ctx {
     lv_obj_t       *modal;
@@ -709,13 +709,13 @@ static void on_beauty_topbtn_clicked(lv_event_t *e)
         }
     } else if (code == 1u) {
         zvp_ui_set_focus_obj(&rt->ui, s_b.btn_auto_sw);
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
         zvp_pb_params_t pp;
         zvp_pb_get_params(&pp);
         zvp_pb_set_auto_after(!pp.auto_after);
 #endif
     } else if (code == 2u) {
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
         studio_open();
         return;
 #endif
@@ -766,7 +766,7 @@ static void on_beauty_pr_bar_clicked(lv_event_t *e)
     uint32_t code = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     zvp_runtime_t *rt = zvp_runtime_get();
     if (!rt) return;
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
     if (code < 4u) {
         (void)zvp_pb_select_user_preset((int)code);
     } else if (code == 4u) {
@@ -842,7 +842,7 @@ static void on_beauty_fc_slider(lv_event_t *e)
     }
 }
 
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
 static void on_beauty_pr_slider(lv_event_t *e)
 {
     int idx = (int)(uintptr_t)lv_event_get_user_data(e);
@@ -1104,7 +1104,7 @@ void zvp_ui_beauty_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
         lv_obj_set_style_border_color(sl, ZVP_COLOR_SKY_ACCENT, LV_PART_KNOB);
         lv_obj_set_style_border_width(sl, 2, LV_PART_KNOB);
         lv_obj_set_style_pad_all(sl, 4, LV_PART_KNOB);
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
         lv_obj_add_event_cb(sl, on_beauty_pr_slider, LV_EVENT_VALUE_CHANGED, (void *)(uintptr_t)i);
 #endif
         s_b.pr_sliders[i] = sl;
@@ -1153,7 +1153,7 @@ void zvp_ui_beauty_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
     bool auto_on = false;
     int aslot = 0;
     char pr_stat[160] = "修图工作台: 未启用";
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
     zvp_pb_params_t pp;
     zvp_pb_status_t ps;
     zvp_pb_preset_store_t pstore;
@@ -1269,7 +1269,7 @@ lv_obj_t *zvp_ui_beauty_subpage_initial_focus(void)
 bool zvp_ui_beauty_subpage_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask)
 {
     if (!ui || !rt || !s_b.btn_fc_sw) return false;
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
     if (s_st.open) {
         if (act_mask & ZVP_ACT_CLOSE_MENU) {
             studio_close();
@@ -1388,7 +1388,7 @@ void zvp_ui_beauty_format_card_summary(char *buf, size_t cap, bool *out_active)
     int fslot = (int)(fstore.active_slot % ZVP_BEAUTY_KKNR_PRESET_SLOTS);
     bool auto_on = false;
     int aslot = 0;
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
     zvp_pb_params_t pp;
     zvp_pb_preset_store_t pstore;
     zvp_pb_get_params(&pp);
@@ -1411,7 +1411,7 @@ void zvp_ui_beauty_format_card_summary(char *buf, size_t cap, bool *out_active)
 
 void zvp_ui_beauty_reset_state(void)
 {
-#if ZVP_FEAT_DOUBLE_EXP
+#if ZVP_NEED_IMG_CODEC
     studio_close();
 #endif
     if (s_b.editing_idx >= 0 && s_b.fc_cells[s_b.editing_idx].card) {
