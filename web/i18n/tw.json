@@ -52,6 +52,7 @@
   "fs.download": "下載",
 
   "cfg.wifi.title": "Wi-Fi 模式與熱點 / 路由器設定",
+  "cfg.autoStart": "開機自動開啟檔案共享",
   "cfg.wifi.mode": "運作模式",
   "cfg.wifi.ap": "5G AP 相機自建熱點",
   "cfg.wifi.sta": "STA 連線外部路由器（DHCP）",

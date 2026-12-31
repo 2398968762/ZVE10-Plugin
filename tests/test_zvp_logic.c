@@ -12939,15 +12939,30 @@ int main(void)
         sh.cfg.ftp_enabled = 1u;
         sh.cfg.ftp_auto_push = 1u;
         sh.cfg.ftp_include_raw = 0u;
+        sh.cfg.auto_start = 1u;
         char ini[1024];
         size_t ilen = 0u;
         assert(zvp_share_config_format_ini(&sh.cfg, ini, sizeof(ini), &ilen) == 0 && ilen > 0u);
+        assert(strstr(ini, "auto_start=1\n") != NULL);
         zvp_share_config_t parsed;
         zvp_share_config_set_defaults(&parsed);
+        assert(parsed.auto_start == 0u);
         assert(zvp_share_config_parse_ini(&parsed, ini, ilen) == 0);
         assert(parsed.wifi_mode == ZVP_SHARE_WIFI_STA);
         assert(strcmp(parsed.sta_ssid, "StudioWiFi") == 0);
         assert(parsed.ftp_auto_push == 1u && parsed.ftp_include_raw == 0u);
+        assert(parsed.auto_start == 1u);
+
+        /* toggle_auto_start 与 config JSON 往返 */
+        sh.cfg.auto_start = 0u;
+        assert(zvp_share_toggle_auto_start(&sh) == 0 && sh.cfg.auto_start == 1u);
+        char cjson[1024] = { 0 };
+        assert(zvp_share_build_config_json(&sh, cjson, sizeof(cjson)) > 0u);
+        assert(strstr(cjson, "\"auto_start\":1") != NULL);
+        assert(zvp_share_apply_config_json(&sh, "{\"auto_start\":0}", 16u) == 0);
+        assert(sh.cfg.auto_start == 0u);
+        assert(zvp_share_apply_config_json(&sh, "{\"auto_start\":true}", 19u) == 0);
+        assert(sh.cfg.auto_start == 1u);
 
         /* 固定 6 位数字 PIN 的 INI 序列化/解析与非法值保护 */
         zvp_share_config_t pin_ini_cfg;

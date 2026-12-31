@@ -12,188 +12,191 @@
 #define ZVP_WEB_DICT_ZH \
     "{\"app.title\":\"Sony ZV-E10 无线快传\",\"auth.doctitle\":\"ZV-E10 无线快传 · 访问验证\",\"auth.hint\":\"请扫描相机上的二维码自动登录，或输入相机屏幕显示的 6 位数字 PIN 码。\",\"auth.placehold" \
     "er\":\"输入 6 位数字 PIN 码\",\"auth.submit\":\"解锁访问\",\"auth.title\":\"无线快传验证\",\"bar.deselectAll\":\"取消全选\",\"bar.refresh\":\"刷新\",\"bar.selectAll\":\"全选\"" \
-    ",\"cfg.ap.channel\":\"AP 信道（推荐 149 / 36 / 6）\",\"cfg.ap.pass\":\"AP 热点密码（至少 8 位）\",\"cfg.ap.ssid\":\"AP 热点名称（SSID）\",\"cfg.ftp.auto\":\"边拍边推（新拍自动入队）\"" \
-    ",\"cfg.ftp.dir\":\"远端存储目录\",\"cfg.ftp.enable\":\"启用 FTP/HTTP 推图\",\"cfg.ftp.fillIp\":\"填入本机 IP\",\"cfg.ftp.pass\":\"密码\",\"cfg.ftp.pushNow\":\"立即推送未传照" \
-    "片\",\"cfg.ftp.raw\":\"同时推送 ARW 原片\",\"cfg.ftp.stat\":\"FTP：{s} · 成功 {ok} · 队列 {q}{p}{k}\",\"cfg.ftp.title\":\"FTP 后台自动推图\",\"cfg.ftp.url\":\"FTP / HTT" \
-    "P 服务器地址\",\"cfg.ftp.user\":\"账号\",\"cfg.pass.keep\":\"已设置，留空则保持不变\",\"cfg.pass.none\":\"未设置\",\"cfg.pin.hint\":\"设置后固定保存到相机；留空则每次开启无线共享时随机生成，并显示在相机「网页" \
-    "快传码」弹窗中。\",\"cfg.pin.label\":\"访问 PIN（6 位数字）\",\"cfg.pin.ph\":\"6 位数字，留空则每次随机\",\"cfg.save\":\"仅保存至相机\",\"cfg.saveApply\":\"保存并重启 Wi-Fi\",\"cfg.sta.pa" \
-    "ss\":\"外部路由器密码\",\"cfg.sta.pass.ph\":\"无密码请留空\",\"cfg.sta.ssid\":\"外部路由器名称（STA SSID）\",\"cfg.sta.ssid.ph\":\"输入家中 / 影棚 Wi-Fi 名称\",\"cfg.wifi.ap\":\"5G" \
-    " AP 相机自建热点\",\"cfg.wifi.mode\":\"工作模式\",\"cfg.wifi.sta\":\"STA 接入外部路由器（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi 模式与热点 / 路由器设置\",\"date.all\":\"全部日期\",\"date" \
-    ".unknown\":\"未知日期\",\"dl.cancel\":\"取消\",\"dl.each\":\"逐张下载\",\"dl.sub\":\"已选 {n} 项，请选择下载方式\",\"dl.title\":\"下载方式\",\"dl.zip\":\"打包下载 (ZIP)\",\"dock.s" \
-    "elected\":\"已选 {n} 项\",\"filter.all\":\"全部\",\"filter.beauty\":\"美颜\",\"filter.double\":\"双重曝光\",\"filter.live\":\"Live\",\"filter.sd\":\"SD 卡\",\"fs." \
-    "download\":\"下载\",\"fs.empty\":\"此目录为空。\",\"fs.folder\":\"文件夹\",\"fs.up\":\"上一级\",\"grid.empty\":\"当前分类暂无文件。\",\"grid.end\":\"已到底部\",\"grid.loadMore\"" \
-    ":\"加载更多\",\"group.byDate\":\"按日期分组\",\"group.dayCount\":\"{n} 个文件\",\"group.flat\":\"平铺列表\",\"group.selectDay\":\"选当天\",\"lb.close\":\"关闭\",\"lb.downl" \
-    "oad\":\"下载原图\",\"lb.downloadVideo\":\"下载视频\",\"sel.cancel\":\"取消\",\"sel.download\":\"下载\",\"sel.push\":\"推到 FTP\",\"stat.media\":\"{n} 个文件（{j} JPG / " \
-    "{a} ARW / {v} MP4）\",\"stat.offline\":\"服务未启动\",\"stat.online\":\"服务已启动\",\"tab.gallery\":\"相册\",\"tab.settings\":\"配网 / FTP\",\"theme.toggle\":\"主题\"" \
-    ",\"toast.apPassShort\":\"AP 热点密码至少需要 8 位。\",\"toast.cfgApply\":\"配置已保存，正在重启相机 Wi-Fi…\",\"toast.cfgFail\":\"保存失败。\",\"toast.cfgSaved\":\"已保存到相机 /settin" \
-    "g/zvc/share.ini。\",\"toast.dirFail\":\"读取目录失败。\",\"toast.dirRefreshed\":\"目录已刷新。\",\"toast.ftpNeedUrl\":\"请先填写 FTP 地址。\",\"toast.ftpQueued\":\"已加入 FTP" \
-    " 队列（{n} 项）。\",\"toast.galRefreshed\":\"相册已刷新。\",\"toast.ipFail\":\"无法识别当前设备 IP。\",\"toast.ipFilled\":\"已填入 {ip}。\",\"toast.loadFail\":\"加载失败，请检查 Wi-Fi" \
-    " 连接。\",\"toast.netErr\":\"网络异常。\",\"toast.pinInvalid\":\"PIN 必须是 6 位数字\",\"toast.scanning\":\"正在扫描 SD 卡…\",\"toast.theme.auto\":\"主题：跟随系统\",\"toast.th" \
-    "eme.dark\":\"主题：深色\",\"toast.theme.light\":\"主题：浅色\",\"toast.zipFail\":\"打包 ZIP 失败，请重试。\",\"zip.progress\":\"正在打包 ZIP {i}/{n}…\"}"
+    ",\"cfg.ap.channel\":\"AP 信道（推荐 149 / 36 / 6）\",\"cfg.ap.pass\":\"AP 热点密码（至少 8 位）\",\"cfg.ap.ssid\":\"AP 热点名称（SSID）\",\"cfg.autoStart\":\"开机自动开启文件共享\"," \
+    "\"cfg.ftp.auto\":\"边拍边推（新拍自动入队）\",\"cfg.ftp.dir\":\"远端存储目录\",\"cfg.ftp.enable\":\"启用 FTP/HTTP 推图\",\"cfg.ftp.fillIp\":\"填入本机 IP\",\"cfg.ftp.pass\":\"密" \
+    "码\",\"cfg.ftp.pushNow\":\"立即推送未传照片\",\"cfg.ftp.raw\":\"同时推送 ARW 原片\",\"cfg.ftp.stat\":\"FTP：{s} · 成功 {ok} · 队列 {q}{p}{k}\",\"cfg.ftp.title\":\"FTP 后台自" \
+    "动推图\",\"cfg.ftp.url\":\"FTP / HTTP 服务器地址\",\"cfg.ftp.user\":\"账号\",\"cfg.pass.keep\":\"已设置，留空则保持不变\",\"cfg.pass.none\":\"未设置\",\"cfg.pin.hint\":\"设置后固" \
+    "定保存到相机；留空则每次开启无线共享时随机生成，并显示在相机「网页快传码」弹窗中。\",\"cfg.pin.label\":\"访问 PIN（6 位数字）\",\"cfg.pin.ph\":\"6 位数字，留空则每次随机\",\"cfg.save\":\"仅保存至相机\",\"cfg.saveApp" \
+    "ly\":\"保存并重启 Wi-Fi\",\"cfg.sta.pass\":\"外部路由器密码\",\"cfg.sta.pass.ph\":\"无密码请留空\",\"cfg.sta.ssid\":\"外部路由器名称（STA SSID）\",\"cfg.sta.ssid.ph\":\"输入家中 / 影" \
+    "棚 Wi-Fi 名称\",\"cfg.wifi.ap\":\"5G AP 相机自建热点\",\"cfg.wifi.mode\":\"工作模式\",\"cfg.wifi.sta\":\"STA 接入外部路由器（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi 模式与热点 / 路由器" \
+    "设置\",\"date.all\":\"全部日期\",\"date.unknown\":\"未知日期\",\"dl.cancel\":\"取消\",\"dl.each\":\"逐张下载\",\"dl.sub\":\"已选 {n} 项，请选择下载方式\",\"dl.title\":\"下载方式\",\"" \
+    "dl.zip\":\"打包下载 (ZIP)\",\"dock.selected\":\"已选 {n} 项\",\"filter.all\":\"全部\",\"filter.beauty\":\"美颜\",\"filter.double\":\"双重曝光\",\"filter.live\":\"Liv" \
+    "e\",\"filter.sd\":\"SD 卡\",\"fs.download\":\"下载\",\"fs.empty\":\"此目录为空。\",\"fs.folder\":\"文件夹\",\"fs.up\":\"上一级\",\"grid.empty\":\"当前分类暂无文件。\",\"grid." \
+    "end\":\"已到底部\",\"grid.loadMore\":\"加载更多\",\"group.byDate\":\"按日期分组\",\"group.dayCount\":\"{n} 个文件\",\"group.flat\":\"平铺列表\",\"group.selectDay\":\"选当天\"" \
+    ",\"lb.close\":\"关闭\",\"lb.download\":\"下载原图\",\"lb.downloadVideo\":\"下载视频\",\"sel.cancel\":\"取消\",\"sel.download\":\"下载\",\"sel.push\":\"推到 FTP\",\"st" \
+    "at.media\":\"{n} 个文件（{j} JPG / {a} ARW / {v} MP4）\",\"stat.offline\":\"服务未启动\",\"stat.online\":\"服务已启动\",\"tab.gallery\":\"相册\",\"tab.settings\":\"配网 " \
+    "/ FTP\",\"theme.toggle\":\"主题\",\"toast.apPassShort\":\"AP 热点密码至少需要 8 位。\",\"toast.cfgApply\":\"配置已保存，正在重启相机 Wi-Fi…\",\"toast.cfgFail\":\"保存失败。\",\"to" \
+    "ast.cfgSaved\":\"已保存到相机 /setting/zvc/share.ini。\",\"toast.dirFail\":\"读取目录失败。\",\"toast.dirRefreshed\":\"目录已刷新。\",\"toast.ftpNeedUrl\":\"请先填写 FTP 地址。\"" \
+    ",\"toast.ftpQueued\":\"已加入 FTP 队列（{n} 项）。\",\"toast.galRefreshed\":\"相册已刷新。\",\"toast.ipFail\":\"无法识别当前设备 IP。\",\"toast.ipFilled\":\"已填入 {ip}。\",\"toa" \
+    "st.loadFail\":\"加载失败，请检查 Wi-Fi 连接。\",\"toast.netErr\":\"网络异常。\",\"toast.pinInvalid\":\"PIN 必须是 6 位数字\",\"toast.scanning\":\"正在扫描 SD 卡…\",\"toast.theme" \
+    ".auto\":\"主题：跟随系统\",\"toast.theme.dark\":\"主题：深色\",\"toast.theme.light\":\"主题：浅色\",\"toast.zipFail\":\"打包 ZIP 失败，请重试。\",\"zip.progress\":\"正在打包 ZIP {i" \
+    "}/{n}…\"}"
 
 #define ZVP_WEB_DICT_TW \
     "{\"app.title\":\"Sony ZV-E10 無線快傳\",\"auth.doctitle\":\"ZV-E10 無線快傳 · 存取驗證\",\"auth.hint\":\"請掃描相機上的 QR 碼自動登入，或輸入相機螢幕顯示的 6 位數字 PIN 碼。\",\"auth.placeho" \
     "lder\":\"輸入 6 位數字 PIN 碼\",\"auth.submit\":\"解鎖存取\",\"auth.title\":\"無線快傳驗證\",\"bar.deselectAll\":\"取消全選\",\"bar.refresh\":\"重新整理\",\"bar.selectAll\":\"" \
-    "全選\",\"cfg.ap.channel\":\"AP 頻道（建議 149 / 36 / 6）\",\"cfg.ap.pass\":\"AP 熱點密碼（至少 8 位）\",\"cfg.ap.ssid\":\"AP 熱點名稱（SSID）\",\"cfg.ftp.auto\":\"邊拍邊推（新拍自動排" \
-    "隊）\",\"cfg.ftp.dir\":\"遠端儲存目錄\",\"cfg.ftp.enable\":\"啟用 FTP/HTTP 推圖\",\"cfg.ftp.fillIp\":\"填入本機 IP\",\"cfg.ftp.pass\":\"密碼\",\"cfg.ftp.pushNow\":\"立即推" \
-    "送未傳照片\",\"cfg.ftp.raw\":\"同時推送 ARW 原始檔\",\"cfg.ftp.stat\":\"FTP：{s} · 成功 {ok} · 佇列 {q}{p}{k}\",\"cfg.ftp.title\":\"FTP 背景自動推圖\",\"cfg.ftp.url\":\"FTP " \
-    "/ HTTP 伺服器位址\",\"cfg.ftp.user\":\"帳號\",\"cfg.pass.keep\":\"已設定，留空則保持不變\",\"cfg.pass.none\":\"未設定\",\"cfg.pin.hint\":\"設定後固定儲存到相機；留空則每次開啟無線共享時隨機產生，並顯示在" \
-    "相機「網頁快傳碼」彈窗中。\",\"cfg.pin.label\":\"存取 PIN（6 位數字）\",\"cfg.pin.ph\":\"6 位數字，留空則每次隨機\",\"cfg.save\":\"僅儲存至相機\",\"cfg.saveApply\":\"儲存並重啟 Wi-Fi\",\"cfg.s" \
-    "ta.pass\":\"外部路由器密碼\",\"cfg.sta.pass.ph\":\"無密碼請留空\",\"cfg.sta.ssid\":\"外部路由器名稱（STA SSID）\",\"cfg.sta.ssid.ph\":\"輸入家中 / 攝影棚 Wi-Fi 名稱\",\"cfg.wifi.ap\"" \
-    ":\"5G AP 相機自建熱點\",\"cfg.wifi.mode\":\"運作模式\",\"cfg.wifi.sta\":\"STA 連線外部路由器（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi 模式與熱點 / 路由器設定\",\"date.all\":\"全部日期\",\"" \
-    "date.unknown\":\"未知日期\",\"dl.cancel\":\"取消\",\"dl.each\":\"逐張下載\",\"dl.sub\":\"已選 {n} 項，請選擇下載方式\",\"dl.title\":\"下載方式\",\"dl.zip\":\"打包下載 (ZIP)\",\"do" \
-    "ck.selected\":\"已選 {n} 項\",\"filter.all\":\"全部\",\"filter.beauty\":\"美顏\",\"filter.double\":\"雙重曝光\",\"filter.live\":\"Live\",\"filter.sd\":\"SD 卡\",\"" \
-    "fs.download\":\"下載\",\"fs.empty\":\"此資料夾是空的。\",\"fs.folder\":\"資料夾\",\"fs.up\":\"上一層\",\"grid.empty\":\"目前分類沒有檔案。\",\"grid.end\":\"已到底部\",\"grid.loadM" \
-    "ore\":\"載入更多\",\"group.byDate\":\"依日期分組\",\"group.dayCount\":\"{n} 個檔案\",\"group.flat\":\"平鋪清單\",\"group.selectDay\":\"選當天\",\"lb.close\":\"關閉\",\"lb." \
-    "download\":\"下載原圖\",\"lb.downloadVideo\":\"下載影片\",\"sel.cancel\":\"取消\",\"sel.download\":\"下載\",\"sel.push\":\"推到 FTP\",\"stat.media\":\"{n} 個檔案（{j} J" \
-    "PG / {a} ARW / {v} MP4）\",\"stat.offline\":\"服務未啟動\",\"stat.online\":\"服務已啟動\",\"tab.gallery\":\"相簿\",\"tab.settings\":\"配網 / FTP\",\"theme.toggle\":\"" \
-    "主題\",\"toast.apPassShort\":\"AP 熱點密碼至少需要 8 位。\",\"toast.cfgApply\":\"設定已儲存，正在重啟相機 Wi-Fi…\",\"toast.cfgFail\":\"儲存失敗。\",\"toast.cfgSaved\":\"已儲存到相機 /se" \
-    "tting/zvc/share.ini。\",\"toast.dirFail\":\"讀取目錄失敗。\",\"toast.dirRefreshed\":\"目錄已重新整理。\",\"toast.ftpNeedUrl\":\"請先填寫 FTP 位址。\",\"toast.ftpQueued\":\"已" \
-    "加入 FTP 佇列（{n} 項）。\",\"toast.galRefreshed\":\"相簿已重新整理。\",\"toast.ipFail\":\"無法辨識目前裝置 IP。\",\"toast.ipFilled\":\"已填入 {ip}。\",\"toast.loadFail\":\"載入失敗，請" \
-    "檢查 Wi-Fi 連線。\",\"toast.netErr\":\"網路異常。\",\"toast.pinInvalid\":\"PIN 必須是 6 位數字\",\"toast.scanning\":\"正在掃描 SD 卡…\",\"toast.theme.auto\":\"主題：跟隨系統\",\"" \
-    "toast.theme.dark\":\"主題：深色\",\"toast.theme.light\":\"主題：淺色\",\"toast.zipFail\":\"打包 ZIP 失敗，請重試。\",\"zip.progress\":\"正在打包 ZIP {i}/{n}…\"}"
+    "全選\",\"cfg.ap.channel\":\"AP 頻道（建議 149 / 36 / 6）\",\"cfg.ap.pass\":\"AP 熱點密碼（至少 8 位）\",\"cfg.ap.ssid\":\"AP 熱點名稱（SSID）\",\"cfg.autoStart\":\"開機自動開啟檔案共" \
+    "享\",\"cfg.ftp.auto\":\"邊拍邊推（新拍自動排隊）\",\"cfg.ftp.dir\":\"遠端儲存目錄\",\"cfg.ftp.enable\":\"啟用 FTP/HTTP 推圖\",\"cfg.ftp.fillIp\":\"填入本機 IP\",\"cfg.ftp.pass\"" \
+    ":\"密碼\",\"cfg.ftp.pushNow\":\"立即推送未傳照片\",\"cfg.ftp.raw\":\"同時推送 ARW 原始檔\",\"cfg.ftp.stat\":\"FTP：{s} · 成功 {ok} · 佇列 {q}{p}{k}\",\"cfg.ftp.title\":\"FT" \
+    "P 背景自動推圖\",\"cfg.ftp.url\":\"FTP / HTTP 伺服器位址\",\"cfg.ftp.user\":\"帳號\",\"cfg.pass.keep\":\"已設定，留空則保持不變\",\"cfg.pass.none\":\"未設定\",\"cfg.pin.hint\":\"" \
+    "設定後固定儲存到相機；留空則每次開啟無線共享時隨機產生，並顯示在相機「網頁快傳碼」彈窗中。\",\"cfg.pin.label\":\"存取 PIN（6 位數字）\",\"cfg.pin.ph\":\"6 位數字，留空則每次隨機\",\"cfg.save\":\"僅儲存至相機\",\"cfg.sav" \
+    "eApply\":\"儲存並重啟 Wi-Fi\",\"cfg.sta.pass\":\"外部路由器密碼\",\"cfg.sta.pass.ph\":\"無密碼請留空\",\"cfg.sta.ssid\":\"外部路由器名稱（STA SSID）\",\"cfg.sta.ssid.ph\":\"輸入家中" \
+    " / 攝影棚 Wi-Fi 名稱\",\"cfg.wifi.ap\":\"5G AP 相機自建熱點\",\"cfg.wifi.mode\":\"運作模式\",\"cfg.wifi.sta\":\"STA 連線外部路由器（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi 模式與熱點 " \
+    "/ 路由器設定\",\"date.all\":\"全部日期\",\"date.unknown\":\"未知日期\",\"dl.cancel\":\"取消\",\"dl.each\":\"逐張下載\",\"dl.sub\":\"已選 {n} 項，請選擇下載方式\",\"dl.title\":\"下載方" \
+    "式\",\"dl.zip\":\"打包下載 (ZIP)\",\"dock.selected\":\"已選 {n} 項\",\"filter.all\":\"全部\",\"filter.beauty\":\"美顏\",\"filter.double\":\"雙重曝光\",\"filter.live\"" \
+    ":\"Live\",\"filter.sd\":\"SD 卡\",\"fs.download\":\"下載\",\"fs.empty\":\"此資料夾是空的。\",\"fs.folder\":\"資料夾\",\"fs.up\":\"上一層\",\"grid.empty\":\"目前分類沒有檔案。\"" \
+    ",\"grid.end\":\"已到底部\",\"grid.loadMore\":\"載入更多\",\"group.byDate\":\"依日期分組\",\"group.dayCount\":\"{n} 個檔案\",\"group.flat\":\"平鋪清單\",\"group.selectDay\"" \
+    ":\"選當天\",\"lb.close\":\"關閉\",\"lb.download\":\"下載原圖\",\"lb.downloadVideo\":\"下載影片\",\"sel.cancel\":\"取消\",\"sel.download\":\"下載\",\"sel.push\":\"推到 FT" \
+    "P\",\"stat.media\":\"{n} 個檔案（{j} JPG / {a} ARW / {v} MP4）\",\"stat.offline\":\"服務未啟動\",\"stat.online\":\"服務已啟動\",\"tab.gallery\":\"相簿\",\"tab.settings" \
+    "\":\"配網 / FTP\",\"theme.toggle\":\"主題\",\"toast.apPassShort\":\"AP 熱點密碼至少需要 8 位。\",\"toast.cfgApply\":\"設定已儲存，正在重啟相機 Wi-Fi…\",\"toast.cfgFail\":\"儲存失敗" \
+    "。\",\"toast.cfgSaved\":\"已儲存到相機 /setting/zvc/share.ini。\",\"toast.dirFail\":\"讀取目錄失敗。\",\"toast.dirRefreshed\":\"目錄已重新整理。\",\"toast.ftpNeedUrl\":\"請先填" \
+    "寫 FTP 位址。\",\"toast.ftpQueued\":\"已加入 FTP 佇列（{n} 項）。\",\"toast.galRefreshed\":\"相簿已重新整理。\",\"toast.ipFail\":\"無法辨識目前裝置 IP。\",\"toast.ipFilled\":\"已填入 " \
+    "{ip}。\",\"toast.loadFail\":\"載入失敗，請檢查 Wi-Fi 連線。\",\"toast.netErr\":\"網路異常。\",\"toast.pinInvalid\":\"PIN 必須是 6 位數字\",\"toast.scanning\":\"正在掃描 SD 卡…\"," \
+    "\"toast.theme.auto\":\"主題：跟隨系統\",\"toast.theme.dark\":\"主題：深色\",\"toast.theme.light\":\"主題：淺色\",\"toast.zipFail\":\"打包 ZIP 失敗，請重試。\",\"zip.progress\":" \
+    "\"正在打包 ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_EN \
     "{\"app.title\":\"ZV-E10 Wireless Share\",\"auth.doctitle\":\"ZV-E10 Wireless Share · Verification\",\"auth.hint\":\"Scan the QR code on the camera to " \
     "sign in automatically, or type the 6-digit PIN shown on the camera screen.\",\"auth.placeholder\":\"Enter the 6-digit PIN\",\"auth.submit\":\"Unlock\"" \
     ",\"auth.title\":\"Wireless share verification\",\"bar.deselectAll\":\"Clear all\",\"bar.refresh\":\"Refresh\",\"bar.selectAll\":\"Select all\",\"cfg.a" \
     "p.channel\":\"Hotspot channel (149 / 36 / 6 recommended)\",\"cfg.ap.pass\":\"Hotspot password (8 characters or more)\",\"cfg.ap.ssid\":\"Hotspot name " \
-    "(SSID)\",\"cfg.ftp.auto\":\"Upload while shooting\",\"cfg.ftp.dir\":\"Remote folder\",\"cfg.ftp.enable\":\"Enable FTP/HTTP upload\",\"cfg.ftp.fillIp\"" \
-    ":\"Use my IP\",\"cfg.ftp.pass\":\"Password\",\"cfg.ftp.pushNow\":\"Upload everything pending now\",\"cfg.ftp.raw\":\"Also upload ARW originals\",\"cfg" \
-    ".ftp.stat\":\"FTP: {s} · sent {ok} · queued {q}{p}{k}\",\"cfg.ftp.title\":\"Background FTP upload\",\"cfg.ftp.url\":\"FTP / HTTP server\",\"cfg.ftp.us" \
-    "er\":\"User\",\"cfg.pass.keep\":\"Set — leave blank to keep it\",\"cfg.pass.none\":\"Not set\",\"cfg.pin.hint\":\"Saved to the camera and kept fixed. " \
-    "Leave blank to generate a random PIN each time sharing starts (shown in the camera's QR Connect popup).\",\"cfg.pin.label\":\"Access PIN (6 digits)\"," \
-    "\"cfg.pin.ph\":\"6 digits; leave blank to randomize each time\",\"cfg.save\":\"Save to camera\",\"cfg.saveApply\":\"Save and restart Wi-Fi\",\"cfg.sta" \
-    ".pass\":\"Router password\",\"cfg.sta.pass.ph\":\"Leave empty for an open network\",\"cfg.sta.ssid\":\"Router name (STA SSID)\",\"cfg.sta.ssid.ph\":\"" \
-    "Your home or studio Wi-Fi\",\"cfg.wifi.ap\":\"5G AP — camera creates the hotspot\",\"cfg.wifi.mode\":\"Mode\",\"cfg.wifi.sta\":\"STA — join an existin" \
-    "g router (DHCP)\",\"cfg.wifi.title\":\"Wi-Fi mode, hotspot and router\",\"date.all\":\"All dates\",\"date.unknown\":\"No date\",\"dl.cancel\":\"Cancel" \
-    "\",\"dl.each\":\"Download one by one\",\"dl.sub\":\"{n} items selected — choose how to download.\",\"dl.title\":\"Download method\",\"dl.zip\":\"Downl" \
-    "oad as ZIP\",\"dock.selected\":\"{n} selected\",\"filter.all\":\"All\",\"filter.beauty\":\"Beauty\",\"filter.double\":\"Double\",\"filter.live\":\"Liv" \
-    "e\",\"filter.sd\":\"SD card\",\"fs.download\":\"Download\",\"fs.empty\":\"This folder is empty.\",\"fs.folder\":\"Folder\",\"fs.up\":\"Up\",\"grid.emp" \
-    "ty\":\"No files in this category.\",\"grid.end\":\"End of list\",\"grid.loadMore\":\"Load more\",\"group.byDate\":\"Grouped by date\",\"group.dayCount" \
-    "\":\"{n} files\",\"group.flat\":\"Flat list\",\"group.selectDay\":\"Select day\",\"lb.close\":\"Close\",\"lb.download\":\"Download original\",\"lb.dow" \
-    "nloadVideo\":\"Download video\",\"sel.cancel\":\"Cancel\",\"sel.download\":\"Download\",\"sel.push\":\"To FTP\",\"stat.media\":\"{n} files ({j} JPG / " \
-    "{a} ARW / {v} MP4)\",\"stat.offline\":\"Offline\",\"stat.online\":\"Online\",\"tab.gallery\":\"Gallery\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.togg" \
-    "le\":\"Theme\",\"toast.apPassShort\":\"The hotspot password needs 8 characters or more.\",\"toast.cfgApply\":\"Saved. Restarting the camera Wi-Fi…\",\"" \
-    "toast.cfgFail\":\"Could not save.\",\"toast.cfgSaved\":\"Saved to /setting/zvc/share.ini on the camera.\",\"toast.dirFail\":\"Could not read the folde" \
-    "r.\",\"toast.dirRefreshed\":\"Folder refreshed.\",\"toast.ftpNeedUrl\":\"Set the FTP address first.\",\"toast.ftpQueued\":\"Queued {n} file(s) for FTP" \
-    ".\",\"toast.galRefreshed\":\"Gallery refreshed.\",\"toast.ipFail\":\"Could not detect this device's IP.\",\"toast.ipFilled\":\"Filled in {ip}.\",\"toa" \
-    "st.loadFail\":\"Could not load. Check the Wi-Fi connection.\",\"toast.netErr\":\"Network error.\",\"toast.pinInvalid\":\"PIN must be exactly 6 digits." \
-    "\",\"toast.scanning\":\"Scanning the SD card…\",\"toast.theme.auto\":\"Theme: follow the system\",\"toast.theme.dark\":\"Theme: dark\",\"toast.theme.l" \
-    "ight\":\"Theme: light\",\"toast.zipFail\":\"Could not create the ZIP file.\",\"zip.progress\":\"Packing ZIP {i}/{n}…\"}"
+    "(SSID)\",\"cfg.autoStart\":\"Auto-start wireless share on boot\",\"cfg.ftp.auto\":\"Upload while shooting\",\"cfg.ftp.dir\":\"Remote folder\",\"cfg.ft" \
+    "p.enable\":\"Enable FTP/HTTP upload\",\"cfg.ftp.fillIp\":\"Use my IP\",\"cfg.ftp.pass\":\"Password\",\"cfg.ftp.pushNow\":\"Upload everything pending n" \
+    "ow\",\"cfg.ftp.raw\":\"Also upload ARW originals\",\"cfg.ftp.stat\":\"FTP: {s} · sent {ok} · queued {q}{p}{k}\",\"cfg.ftp.title\":\"Background FTP upl" \
+    "oad\",\"cfg.ftp.url\":\"FTP / HTTP server\",\"cfg.ftp.user\":\"User\",\"cfg.pass.keep\":\"Set — leave blank to keep it\",\"cfg.pass.none\":\"Not set\"" \
+    ",\"cfg.pin.hint\":\"Saved to the camera and kept fixed. Leave blank to generate a random PIN each time sharing starts (shown in the camera's QR Connec" \
+    "t popup).\",\"cfg.pin.label\":\"Access PIN (6 digits)\",\"cfg.pin.ph\":\"6 digits; leave blank to randomize each time\",\"cfg.save\":\"Save to camera\"" \
+    ",\"cfg.saveApply\":\"Save and restart Wi-Fi\",\"cfg.sta.pass\":\"Router password\",\"cfg.sta.pass.ph\":\"Leave empty for an open network\",\"cfg.sta.s" \
+    "sid\":\"Router name (STA SSID)\",\"cfg.sta.ssid.ph\":\"Your home or studio Wi-Fi\",\"cfg.wifi.ap\":\"5G AP — camera creates the hotspot\",\"cfg.wifi.m" \
+    "ode\":\"Mode\",\"cfg.wifi.sta\":\"STA — join an existing router (DHCP)\",\"cfg.wifi.title\":\"Wi-Fi mode, hotspot and router\",\"date.all\":\"All date" \
+    "s\",\"date.unknown\":\"No date\",\"dl.cancel\":\"Cancel\",\"dl.each\":\"Download one by one\",\"dl.sub\":\"{n} items selected — choose how to download" \
+    ".\",\"dl.title\":\"Download method\",\"dl.zip\":\"Download as ZIP\",\"dock.selected\":\"{n} selected\",\"filter.all\":\"All\",\"filter.beauty\":\"Beau" \
+    "ty\",\"filter.double\":\"Double\",\"filter.live\":\"Live\",\"filter.sd\":\"SD card\",\"fs.download\":\"Download\",\"fs.empty\":\"This folder is empty." \
+    "\",\"fs.folder\":\"Folder\",\"fs.up\":\"Up\",\"grid.empty\":\"No files in this category.\",\"grid.end\":\"End of list\",\"grid.loadMore\":\"Load more\"" \
+    ",\"group.byDate\":\"Grouped by date\",\"group.dayCount\":\"{n} files\",\"group.flat\":\"Flat list\",\"group.selectDay\":\"Select day\",\"lb.close\":\"" \
+    "Close\",\"lb.download\":\"Download original\",\"lb.downloadVideo\":\"Download video\",\"sel.cancel\":\"Cancel\",\"sel.download\":\"Download\",\"sel.pu" \
+    "sh\":\"To FTP\",\"stat.media\":\"{n} files ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"Offline\",\"stat.online\":\"Online\",\"tab.gallery\":\"G" \
+    "allery\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"Theme\",\"toast.apPassShort\":\"The hotspot password needs 8 characters or more.\",\"toas" \
+    "t.cfgApply\":\"Saved. Restarting the camera Wi-Fi…\",\"toast.cfgFail\":\"Could not save.\",\"toast.cfgSaved\":\"Saved to /setting/zvc/share.ini on the" \
+    " camera.\",\"toast.dirFail\":\"Could not read the folder.\",\"toast.dirRefreshed\":\"Folder refreshed.\",\"toast.ftpNeedUrl\":\"Set the FTP address fi" \
+    "rst.\",\"toast.ftpQueued\":\"Queued {n} file(s) for FTP.\",\"toast.galRefreshed\":\"Gallery refreshed.\",\"toast.ipFail\":\"Could not detect this devi" \
+    "ce's IP.\",\"toast.ipFilled\":\"Filled in {ip}.\",\"toast.loadFail\":\"Could not load. Check the Wi-Fi connection.\",\"toast.netErr\":\"Network error." \
+    "\",\"toast.pinInvalid\":\"PIN must be exactly 6 digits.\",\"toast.scanning\":\"Scanning the SD card…\",\"toast.theme.auto\":\"Theme: follow the system" \
+    "\",\"toast.theme.dark\":\"Theme: dark\",\"toast.theme.light\":\"Theme: light\",\"toast.zipFail\":\"Could not create the ZIP file.\",\"zip.progress\":\"" \
+    "Packing ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_VI \
     "{\"app.title\":\"ZV-E10 Chia sẻ không dây\",\"auth.doctitle\":\"ZV-E10 Chia sẻ không dây · Xác thực\",\"auth.hint\":\"Quét mã QR trên máy ảnh để vào t" \
     "hẳng, hoặc nhập mã PIN 6 chữ số hiện trên màn hình máy ảnh.\",\"auth.placeholder\":\"Nhập mã PIN 6 chữ số\",\"auth.submit\":\"Mở khoá\",\"auth.title\"" \
     ":\"Xác thực chia sẻ không dây\",\"bar.deselectAll\":\"Bỏ chọn hết\",\"bar.refresh\":\"Làm mới\",\"bar.selectAll\":\"Chọn tất cả\",\"cfg.ap.channel\":\"" \
-    "Kênh phát (nên dùng 149 / 36 / 6)\",\"cfg.ap.pass\":\"Mật khẩu điểm phát (từ 8 ký tự)\",\"cfg.ap.ssid\":\"Tên điểm phát (SSID)\",\"cfg.ftp.auto\":\"Vừ" \
-    "a chụp vừa đẩy\",\"cfg.ftp.dir\":\"Thư mục đích\",\"cfg.ftp.enable\":\"Bật đẩy FTP/HTTP\",\"cfg.ftp.fillIp\":\"Điền IP máy tôi\",\"cfg.ftp.pass\":\"Mậ" \
-    "t khẩu\",\"cfg.ftp.pushNow\":\"Đẩy ngay những ảnh còn tồn\",\"cfg.ftp.raw\":\"Đẩy kèm file ARW gốc\",\"cfg.ftp.stat\":\"FTP: {s} · đã gửi {ok} · hàng " \
-    "đợi {q}{p}{k}\",\"cfg.ftp.title\":\"Tự động đẩy ảnh lên FTP\",\"cfg.ftp.url\":\"Địa chỉ máy chủ FTP / HTTP\",\"cfg.ftp.user\":\"Tài khoản\",\"cfg.pass" \
-    ".keep\":\"Đã đặt — để trống nếu giữ nguyên\",\"cfg.pass.none\":\"Chưa đặt\",\"cfg.pin.hint\":\"Lưu cố định vào máy ảnh; để trống để tạo PIN ngẫu nhiên" \
-    " mỗi lần bật chia sẻ (hiện trong hộp QR trên máy ảnh).\",\"cfg.pin.label\":\"Mã PIN truy cập (6 chữ số)\",\"cfg.pin.ph\":\"6 chữ số; để trống để ngẫu " \
-    "nhiên mỗi lần\",\"cfg.save\":\"Chỉ lưu vào máy ảnh\",\"cfg.saveApply\":\"Lưu và khởi động lại Wi-Fi\",\"cfg.sta.pass\":\"Mật khẩu router\",\"cfg.sta.p" \
-    "ass.ph\":\"Để trống nếu mạng không mật khẩu\",\"cfg.sta.ssid\":\"Tên router (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi nhà hoặc studio của bạn\",\"cfg.w" \
-    "ifi.ap\":\"5G AP — máy ảnh tự phát sóng\",\"cfg.wifi.mode\":\"Chế độ\",\"cfg.wifi.sta\":\"STA — vào router có sẵn (DHCP)\",\"cfg.wifi.title\":\"Chế độ" \
-    " Wi-Fi, điểm phát và router\",\"date.all\":\"Mọi ngày\",\"date.unknown\":\"Không rõ ngày\",\"dl.cancel\":\"Hủy\",\"dl.each\":\"Tải từng tệp\",\"dl.sub" \
-    "\":\"Đã chọn {n} mục — chọn cách tải xuống.\",\"dl.title\":\"Cách tải xuống\",\"dl.zip\":\"Tải dạng ZIP\",\"dock.selected\":\"Đã chọn {n}\",\"filter.a" \
-    "ll\":\"Tất cả\",\"filter.beauty\":\"Làm đẹp\",\"filter.double\":\"Phơi kép\",\"filter.live\":\"Live\",\"filter.sd\":\"Thẻ SD\",\"fs.download\":\"Tải\"" \
-    ",\"fs.empty\":\"Thư mục này trống.\",\"fs.folder\":\"Thư mục\",\"fs.up\":\"Lên một cấp\",\"grid.empty\":\"Chưa có tệp nào trong mục này.\",\"grid.end\"" \
-    ":\"Đã hết danh sách\",\"grid.loadMore\":\"Tải thêm\",\"group.byDate\":\"Nhóm theo ngày\",\"group.dayCount\":\"{n} tệp\",\"group.flat\":\"Danh sách phẳ" \
-    "ng\",\"group.selectDay\":\"Chọn cả ngày\",\"lb.close\":\"Đóng\",\"lb.download\":\"Tải ảnh gốc\",\"lb.downloadVideo\":\"Tải video\",\"sel.cancel\":\"Bỏ" \
-    " chọn\",\"sel.download\":\"Tải về\",\"sel.push\":\"Đẩy FTP\",\"stat.media\":\"{n} tệp ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"Đã tắt\",\"st" \
-    "at.online\":\"Đang chạy\",\"tab.gallery\":\"Thư viện\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"Giao diện\",\"toast.apPassShort\":\"Mật khẩ" \
-    "u điểm phát phải từ 8 ký tự.\",\"toast.cfgApply\":\"Đã lưu. Đang khởi động lại Wi-Fi máy ảnh…\",\"toast.cfgFail\":\"Lưu không thành công.\",\"toast.cf" \
-    "gSaved\":\"Đã lưu vào /setting/zvc/share.ini trên máy ảnh.\",\"toast.dirFail\":\"Không đọc được thư mục.\",\"toast.dirRefreshed\":\"Đã làm mới thư mục" \
-    ".\",\"toast.ftpNeedUrl\":\"Hãy điền địa chỉ FTP trước.\",\"toast.ftpQueued\":\"Đã xếp {n} tệp vào hàng đợi FTP.\",\"toast.galRefreshed\":\"Đã làm mới " \
-    "thư viện.\",\"toast.ipFail\":\"Không nhận ra IP của thiết bị này.\",\"toast.ipFilled\":\"Đã điền {ip}.\",\"toast.loadFail\":\"Không tải được. Kiểm tra" \
-    " lại kết nối Wi-Fi.\",\"toast.netErr\":\"Lỗi mạng.\",\"toast.pinInvalid\":\"PIN phải gồm đúng 6 chữ số.\",\"toast.scanning\":\"Đang quét thẻ SD…\",\"t" \
-    "oast.theme.auto\":\"Giao diện: theo hệ thống\",\"toast.theme.dark\":\"Giao diện: tối\",\"toast.theme.light\":\"Giao diện: sáng\",\"toast.zipFail\":\"K" \
-    "hông thể tạo tệp ZIP.\",\"zip.progress\":\"Đang đóng gói ZIP {i}/{n}…\"}"
+    "Kênh phát (nên dùng 149 / 36 / 6)\",\"cfg.ap.pass\":\"Mật khẩu điểm phát (từ 8 ký tự)\",\"cfg.ap.ssid\":\"Tên điểm phát (SSID)\",\"cfg.autoStart\":\"T" \
+    "ự bật chia sẻ khi khởi động\",\"cfg.ftp.auto\":\"Vừa chụp vừa đẩy\",\"cfg.ftp.dir\":\"Thư mục đích\",\"cfg.ftp.enable\":\"Bật đẩy FTP/HTTP\",\"cfg.ftp" \
+    ".fillIp\":\"Điền IP máy tôi\",\"cfg.ftp.pass\":\"Mật khẩu\",\"cfg.ftp.pushNow\":\"Đẩy ngay những ảnh còn tồn\",\"cfg.ftp.raw\":\"Đẩy kèm file ARW gốc\"" \
+    ",\"cfg.ftp.stat\":\"FTP: {s} · đã gửi {ok} · hàng đợi {q}{p}{k}\",\"cfg.ftp.title\":\"Tự động đẩy ảnh lên FTP\",\"cfg.ftp.url\":\"Địa chỉ máy chủ FTP " \
+    "/ HTTP\",\"cfg.ftp.user\":\"Tài khoản\",\"cfg.pass.keep\":\"Đã đặt — để trống nếu giữ nguyên\",\"cfg.pass.none\":\"Chưa đặt\",\"cfg.pin.hint\":\"Lưu c" \
+    "ố định vào máy ảnh; để trống để tạo PIN ngẫu nhiên mỗi lần bật chia sẻ (hiện trong hộp QR trên máy ảnh).\",\"cfg.pin.label\":\"Mã PIN truy cập (6 chữ " \
+    "số)\",\"cfg.pin.ph\":\"6 chữ số; để trống để ngẫu nhiên mỗi lần\",\"cfg.save\":\"Chỉ lưu vào máy ảnh\",\"cfg.saveApply\":\"Lưu và khởi động lại Wi-Fi\"" \
+    ",\"cfg.sta.pass\":\"Mật khẩu router\",\"cfg.sta.pass.ph\":\"Để trống nếu mạng không mật khẩu\",\"cfg.sta.ssid\":\"Tên router (STA SSID)\",\"cfg.sta.ss" \
+    "id.ph\":\"Wi-Fi nhà hoặc studio của bạn\",\"cfg.wifi.ap\":\"5G AP — máy ảnh tự phát sóng\",\"cfg.wifi.mode\":\"Chế độ\",\"cfg.wifi.sta\":\"STA — vào r" \
+    "outer có sẵn (DHCP)\",\"cfg.wifi.title\":\"Chế độ Wi-Fi, điểm phát và router\",\"date.all\":\"Mọi ngày\",\"date.unknown\":\"Không rõ ngày\",\"dl.cance" \
+    "l\":\"Hủy\",\"dl.each\":\"Tải từng tệp\",\"dl.sub\":\"Đã chọn {n} mục — chọn cách tải xuống.\",\"dl.title\":\"Cách tải xuống\",\"dl.zip\":\"Tải dạng Z" \
+    "IP\",\"dock.selected\":\"Đã chọn {n}\",\"filter.all\":\"Tất cả\",\"filter.beauty\":\"Làm đẹp\",\"filter.double\":\"Phơi kép\",\"filter.live\":\"Live\"" \
+    ",\"filter.sd\":\"Thẻ SD\",\"fs.download\":\"Tải\",\"fs.empty\":\"Thư mục này trống.\",\"fs.folder\":\"Thư mục\",\"fs.up\":\"Lên một cấp\",\"grid.empty" \
+    "\":\"Chưa có tệp nào trong mục này.\",\"grid.end\":\"Đã hết danh sách\",\"grid.loadMore\":\"Tải thêm\",\"group.byDate\":\"Nhóm theo ngày\",\"group.day" \
+    "Count\":\"{n} tệp\",\"group.flat\":\"Danh sách phẳng\",\"group.selectDay\":\"Chọn cả ngày\",\"lb.close\":\"Đóng\",\"lb.download\":\"Tải ảnh gốc\",\"lb" \
+    ".downloadVideo\":\"Tải video\",\"sel.cancel\":\"Bỏ chọn\",\"sel.download\":\"Tải về\",\"sel.push\":\"Đẩy FTP\",\"stat.media\":\"{n} tệp ({j} JPG / {a}" \
+    " ARW / {v} MP4)\",\"stat.offline\":\"Đã tắt\",\"stat.online\":\"Đang chạy\",\"tab.gallery\":\"Thư viện\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.togg" \
+    "le\":\"Giao diện\",\"toast.apPassShort\":\"Mật khẩu điểm phát phải từ 8 ký tự.\",\"toast.cfgApply\":\"Đã lưu. Đang khởi động lại Wi-Fi máy ảnh…\",\"to" \
+    "ast.cfgFail\":\"Lưu không thành công.\",\"toast.cfgSaved\":\"Đã lưu vào /setting/zvc/share.ini trên máy ảnh.\",\"toast.dirFail\":\"Không đọc được thư " \
+    "mục.\",\"toast.dirRefreshed\":\"Đã làm mới thư mục.\",\"toast.ftpNeedUrl\":\"Hãy điền địa chỉ FTP trước.\",\"toast.ftpQueued\":\"Đã xếp {n} tệp vào hà" \
+    "ng đợi FTP.\",\"toast.galRefreshed\":\"Đã làm mới thư viện.\",\"toast.ipFail\":\"Không nhận ra IP của thiết bị này.\",\"toast.ipFilled\":\"Đã điền {ip" \
+    "}.\",\"toast.loadFail\":\"Không tải được. Kiểm tra lại kết nối Wi-Fi.\",\"toast.netErr\":\"Lỗi mạng.\",\"toast.pinInvalid\":\"PIN phải gồm đúng 6 chữ " \
+    "số.\",\"toast.scanning\":\"Đang quét thẻ SD…\",\"toast.theme.auto\":\"Giao diện: theo hệ thống\",\"toast.theme.dark\":\"Giao diện: tối\",\"toast.theme" \
+    ".light\":\"Giao diện: sáng\",\"toast.zipFail\":\"Không thể tạo tệp ZIP.\",\"zip.progress\":\"Đang đóng gói ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_JA \
     "{\"app.title\":\"ZV-E10 ワイヤレス転送\",\"auth.doctitle\":\"ZV-E10 ワイヤレス転送 · 認証\",\"auth.hint\":\"カメラの QR コードを読み取ると自動でログインします。またはカメラ画面に表示された 6 桁の PIN を入力してく" \
     "ださい。\",\"auth.placeholder\":\"6 桁の PIN を入力\",\"auth.submit\":\"ロック解除\",\"auth.title\":\"ワイヤレス転送の認証\",\"bar.deselectAll\":\"選択解除\",\"bar.refresh\":\"更新" \
     "\",\"bar.selectAll\":\"全選択\",\"cfg.ap.channel\":\"チャンネル（149 / 36 / 6 推奨）\",\"cfg.ap.pass\":\"アクセスポイントのパスワード（8 文字以上）\",\"cfg.ap.ssid\":\"アクセスポイント名（SSID" \
-    "）\",\"cfg.ftp.auto\":\"撮影しながら転送\",\"cfg.ftp.dir\":\"保存先フォルダー\",\"cfg.ftp.enable\":\"FTP/HTTP 転送を有効にする\",\"cfg.ftp.fillIp\":\"この端末の IP\",\"cfg.ftp.pass" \
-    "\":\"パスワード\",\"cfg.ftp.pushNow\":\"未転送の写真をいま送る\",\"cfg.ftp.raw\":\"ARW の元ファイルも転送\",\"cfg.ftp.stat\":\"FTP: {s} · 成功 {ok} · 待機 {q}{p}{k}\",\"cfg.ftp.ti" \
-    "tle\":\"FTP バックグラウンド転送\",\"cfg.ftp.url\":\"FTP / HTTP サーバーアドレス\",\"cfg.ftp.user\":\"ユーザー名\",\"cfg.pass.keep\":\"設定済み — 空欄のままで変更しません\",\"cfg.pass.none\"" \
-    ":\"未設定\",\"cfg.pin.hint\":\"保存すると固定されます。空欄の場合は共有を開始するたびにランダム生成され、カメラの「QR接続」画面に表示されます。\",\"cfg.pin.label\":\"アクセス PIN（6桁の数字）\",\"cfg.pin.ph\":\"6桁の数字（空" \
-    "欄なら毎回ランダム）\",\"cfg.save\":\"カメラに保存のみ\",\"cfg.saveApply\":\"保存して Wi-Fi を再起動\",\"cfg.sta.pass\":\"ルーターのパスワード\",\"cfg.sta.pass.ph\":\"パスワードなしの場合は空欄\",\"c" \
-    "fg.sta.ssid\":\"ルーター名（STA SSID）\",\"cfg.sta.ssid.ph\":\"自宅やスタジオの Wi-Fi 名\",\"cfg.wifi.ap\":\"5G AP — カメラがアクセスポイントになる\",\"cfg.wifi.mode\":\"動作モード\",\"c" \
-    "fg.wifi.sta\":\"STA — 既存のルーターに接続（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi モードとアクセスポイント / ルーター\",\"date.all\":\"すべての日付\",\"date.unknown\":\"日付不明\",\"dl.cance" \
-    "l\":\"キャンセル\",\"dl.each\":\"1 枚ずつダウンロード\",\"dl.sub\":\"{n} 件選択中 — ダウンロード方法を選択してください。\",\"dl.title\":\"ダウンロード方法\",\"dl.zip\":\"ZIP でまとめてダウンロード\",\"dock" \
-    ".selected\":\"{n} 件を選択\",\"filter.all\":\"すべて\",\"filter.beauty\":\"美顔\",\"filter.double\":\"多重露光\",\"filter.live\":\"Live\",\"filter.sd\":\"SD カード\"," \
-    "\"fs.download\":\"保存\",\"fs.empty\":\"このフォルダーは空です。\",\"fs.folder\":\"フォルダー\",\"fs.up\":\"上の階層へ\",\"grid.empty\":\"このカテゴリにファイルはありません。\",\"grid.end\":\"" \
-    "最後まで表示しました\",\"grid.loadMore\":\"さらに読み込む\",\"group.byDate\":\"日付ごと\",\"group.dayCount\":\"{n} 件\",\"group.flat\":\"一覧表示\",\"group.selectDay\":\"この日を選択" \
-    "\",\"lb.close\":\"閉じる\",\"lb.download\":\"元画像をダウンロード\",\"lb.downloadVideo\":\"動画をダウンロード\",\"sel.cancel\":\"キャンセル\",\"sel.download\":\"ダウンロード\",\"sel.p" \
-    "ush\":\"FTP へ送信\",\"stat.media\":\"{n} 件（JPG {j} / ARW {a} / MP4 {v}）\",\"stat.offline\":\"停止中\",\"stat.online\":\"稼働中\",\"tab.gallery\":\"アルバム\",\"ta" \
-    "b.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"テーマ\",\"toast.apPassShort\":\"アクセスポイントのパスワードは 8 文字以上にしてください。\",\"toast.cfgApply\":\"保存しました。カメラの Wi-Fi " \
-    "を再起動しています…\",\"toast.cfgFail\":\"保存できませんでした。\",\"toast.cfgSaved\":\"カメラの /setting/zvc/share.ini に保存しました。\",\"toast.dirFail\":\"フォルダーを読み込めませんでした。\",\"t" \
-    "oast.dirRefreshed\":\"フォルダーを更新しました。\",\"toast.ftpNeedUrl\":\"先に FTP アドレスを入力してください。\",\"toast.ftpQueued\":\"{n} 件を FTP キューに追加しました。\",\"toast.galRefresh" \
-    "ed\":\"アルバムを更新しました。\",\"toast.ipFail\":\"この端末の IP を取得できませんでした。\",\"toast.ipFilled\":\"{ip} を入力しました。\",\"toast.loadFail\":\"読み込めませんでした。Wi-Fi 接続を確認してくださ" \
-    "い。\",\"toast.netErr\":\"通信エラーです。\",\"toast.pinInvalid\":\"PIN は 6 桁の数字で入力してください。\",\"toast.scanning\":\"SD カードをスキャン中…\",\"toast.theme.auto\":\"テーマ：システ" \
-    "ムに合わせる\",\"toast.theme.dark\":\"テーマ：ダーク\",\"toast.theme.light\":\"テーマ：ライト\",\"toast.zipFail\":\"ZIP ファイルを作成できませんでした。\",\"zip.progress\":\"ZIP をまとめています" \
-    " {i}/{n}…\"}"
+    "）\",\"cfg.autoStart\":\"起動時に自動でファイル共有を開始\",\"cfg.ftp.auto\":\"撮影しながら転送\",\"cfg.ftp.dir\":\"保存先フォルダー\",\"cfg.ftp.enable\":\"FTP/HTTP 転送を有効にする\",\"cfg.f" \
+    "tp.fillIp\":\"この端末の IP\",\"cfg.ftp.pass\":\"パスワード\",\"cfg.ftp.pushNow\":\"未転送の写真をいま送る\",\"cfg.ftp.raw\":\"ARW の元ファイルも転送\",\"cfg.ftp.stat\":\"FTP: {s} " \
+    "· 成功 {ok} · 待機 {q}{p}{k}\",\"cfg.ftp.title\":\"FTP バックグラウンド転送\",\"cfg.ftp.url\":\"FTP / HTTP サーバーアドレス\",\"cfg.ftp.user\":\"ユーザー名\",\"cfg.pass.keep\":\"" \
+    "設定済み — 空欄のままで変更しません\",\"cfg.pass.none\":\"未設定\",\"cfg.pin.hint\":\"保存すると固定されます。空欄の場合は共有を開始するたびにランダム生成され、カメラの「QR接続」画面に表示されます。\",\"cfg.pin.label\":\"アクセ" \
+    "ス PIN（6桁の数字）\",\"cfg.pin.ph\":\"6桁の数字（空欄なら毎回ランダム）\",\"cfg.save\":\"カメラに保存のみ\",\"cfg.saveApply\":\"保存して Wi-Fi を再起動\",\"cfg.sta.pass\":\"ルーターのパスワード\",\"" \
+    "cfg.sta.pass.ph\":\"パスワードなしの場合は空欄\",\"cfg.sta.ssid\":\"ルーター名（STA SSID）\",\"cfg.sta.ssid.ph\":\"自宅やスタジオの Wi-Fi 名\",\"cfg.wifi.ap\":\"5G AP — カメラがアクセスポイ" \
+    "ントになる\",\"cfg.wifi.mode\":\"動作モード\",\"cfg.wifi.sta\":\"STA — 既存のルーターに接続（DHCP）\",\"cfg.wifi.title\":\"Wi-Fi モードとアクセスポイント / ルーター\",\"date.all\":\"すべての日付" \
+    "\",\"date.unknown\":\"日付不明\",\"dl.cancel\":\"キャンセル\",\"dl.each\":\"1 枚ずつダウンロード\",\"dl.sub\":\"{n} 件選択中 — ダウンロード方法を選択してください。\",\"dl.title\":\"ダウンロード方法\"" \
+    ",\"dl.zip\":\"ZIP でまとめてダウンロード\",\"dock.selected\":\"{n} 件を選択\",\"filter.all\":\"すべて\",\"filter.beauty\":\"美顔\",\"filter.double\":\"多重露光\",\"filter.liv" \
+    "e\":\"Live\",\"filter.sd\":\"SD カード\",\"fs.download\":\"保存\",\"fs.empty\":\"このフォルダーは空です。\",\"fs.folder\":\"フォルダー\",\"fs.up\":\"上の階層へ\",\"grid.empty\":" \
+    "\"このカテゴリにファイルはありません。\",\"grid.end\":\"最後まで表示しました\",\"grid.loadMore\":\"さらに読み込む\",\"group.byDate\":\"日付ごと\",\"group.dayCount\":\"{n} 件\",\"group.flat\"" \
+    ":\"一覧表示\",\"group.selectDay\":\"この日を選択\",\"lb.close\":\"閉じる\",\"lb.download\":\"元画像をダウンロード\",\"lb.downloadVideo\":\"動画をダウンロード\",\"sel.cancel\":\"キャンセル" \
+    "\",\"sel.download\":\"ダウンロード\",\"sel.push\":\"FTP へ送信\",\"stat.media\":\"{n} 件（JPG {j} / ARW {a} / MP4 {v}）\",\"stat.offline\":\"停止中\",\"stat.online\"" \
+    ":\"稼働中\",\"tab.gallery\":\"アルバム\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"テーマ\",\"toast.apPassShort\":\"アクセスポイントのパスワードは 8 文字以上にしてください。\",\"" \
+    "toast.cfgApply\":\"保存しました。カメラの Wi-Fi を再起動しています…\",\"toast.cfgFail\":\"保存できませんでした。\",\"toast.cfgSaved\":\"カメラの /setting/zvc/share.ini に保存しました。\",\"toas" \
+    "t.dirFail\":\"フォルダーを読み込めませんでした。\",\"toast.dirRefreshed\":\"フォルダーを更新しました。\",\"toast.ftpNeedUrl\":\"先に FTP アドレスを入力してください。\",\"toast.ftpQueued\":\"{n} 件を" \
+    " FTP キューに追加しました。\",\"toast.galRefreshed\":\"アルバムを更新しました。\",\"toast.ipFail\":\"この端末の IP を取得できませんでした。\",\"toast.ipFilled\":\"{ip} を入力しました。\",\"toast.loa" \
+    "dFail\":\"読み込めませんでした。Wi-Fi 接続を確認してください。\",\"toast.netErr\":\"通信エラーです。\",\"toast.pinInvalid\":\"PIN は 6 桁の数字で入力してください。\",\"toast.scanning\":\"SD カードをスキ" \
+    "ャン中…\",\"toast.theme.auto\":\"テーマ：システムに合わせる\",\"toast.theme.dark\":\"テーマ：ダーク\",\"toast.theme.light\":\"テーマ：ライト\",\"toast.zipFail\":\"ZIP ファイルを作成できませんで" \
+    "した。\",\"zip.progress\":\"ZIP をまとめています {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_TH \
     "{\"app.title\":\"ZV-E10 แชร์ไฟล์ไร้สาย\",\"auth.doctitle\":\"ZV-E10 แชร์ไร้สาย · ยืนยันตัวตน\",\"auth.hint\":\"สแกนคิวอาร์โค้ดบนกล้องเพื่อเข้าสู่ระบบอ" \
     "ัตโนมัติ หรือกรอกรหัส PIN 6 หลักที่แสดงบนหน้าจอกล้อง\",\"auth.placeholder\":\"กรอกรหัส PIN 6 หลัก\",\"auth.submit\":\"ปลดล็อก\",\"auth.title\":\"ยืนยั" \
     "นการแชร์ไร้สาย\",\"bar.deselectAll\":\"ยกเลิกการเลือก\",\"bar.refresh\":\"รีเฟรช\",\"bar.selectAll\":\"เลือกทั้งหมด\",\"cfg.ap.channel\":\"ช่องสัญญาณ " \
-    "(แนะนำ 149 / 36 / 6)\",\"cfg.ap.pass\":\"รหัสผ่านฮอตสปอต (อย่างน้อย 8 ตัว)\",\"cfg.ap.ssid\":\"ชื่อฮอตสปอต (SSID)\",\"cfg.ftp.auto\":\"ถ่ายไปส่งไป\",\"" \
-    "cfg.ftp.dir\":\"โฟลเดอร์ปลายทาง\",\"cfg.ftp.enable\":\"เปิดการส่ง FTP/HTTP\",\"cfg.ftp.fillIp\":\"ใส่ IP เครื่องนี้\",\"cfg.ftp.pass\":\"รหัสผ่าน\",\"" \
-    "cfg.ftp.pushNow\":\"ส่งรูปที่ค้างอยู่ทันที\",\"cfg.ftp.raw\":\"ส่งไฟล์ ARW ต้นฉบับด้วย\",\"cfg.ftp.stat\":\"FTP: {s} · สำเร็จ {ok} · คิว {q}{p}{k}\",\"" \
-    "cfg.ftp.title\":\"ส่งไฟล์ขึ้น FTP เบื้องหลัง\",\"cfg.ftp.url\":\"ที่อยู่เซิร์ฟเวอร์ FTP / HTTP\",\"cfg.ftp.user\":\"ชื่อผู้ใช้\",\"cfg.pass.keep\":\"ต" \
-    "ั้งไว้แล้ว — เว้นว่างเพื่อคงเดิม\",\"cfg.pass.none\":\"ยังไม่ได้ตั้ง\",\"cfg.pin.hint\":\"บันทึกถาวรไว้ในกล้อง; เว้นว่างเพื่อสุ่มรหัสทุกครั้งที่เปิดกา" \
-    "รแชร์ (แสดงในหน้าต่าง QR บนกล้อง)\",\"cfg.pin.label\":\"PIN สำหรับเข้าถึง (6 หลัก)\",\"cfg.pin.ph\":\"6 หลัก เว้นว่างเพื่อสุ่มทุกครั้ง\",\"cfg.save\":" \
-    "\"บันทึกไว้ในกล้องเท่านั้น\",\"cfg.saveApply\":\"บันทึกแล้วรีสตาร์ท Wi-Fi\",\"cfg.sta.pass\":\"รหัสผ่านเราเตอร์\",\"cfg.sta.pass.ph\":\"เว้นว่างถ้าไม่" \
-    "มีรหัสผ่าน\",\"cfg.sta.ssid\":\"ชื่อเราเตอร์ (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi ที่บ้านหรือสตูดิโอ\",\"cfg.wifi.ap\":\"5G AP — กล้องปล่อยฮอตสปอต" \
-    "เอง\",\"cfg.wifi.mode\":\"โหมดทำงาน\",\"cfg.wifi.sta\":\"STA — เข้าเราเตอร์ที่มีอยู่ (DHCP)\",\"cfg.wifi.title\":\"โหมด Wi-Fi ฮอตสปอตและเราเตอร์\",\"d" \
-    "ate.all\":\"ทุกวันที่\",\"date.unknown\":\"ไม่ทราบวันที่\",\"dl.cancel\":\"ยกเลิก\",\"dl.each\":\"ดาวน์โหลดทีละไฟล์\",\"dl.sub\":\"เลือก {n} รายการ — " \
-    "เลือกวิธีดาวน์โหลด\",\"dl.title\":\"วิธีดาวน์โหลด\",\"dl.zip\":\"ดาวน์โหลดเป็น ZIP\",\"dock.selected\":\"เลือกไว้ {n} รายการ\",\"filter.all\":\"ทั้งหม" \
-    "ด\",\"filter.beauty\":\"หน้าสวย\",\"filter.double\":\"ภาพซ้อน\",\"filter.live\":\"Live\",\"filter.sd\":\"การ์ด SD\",\"fs.download\":\"ดาวน์โหลด\",\"fs" \
-    ".empty\":\"โฟลเดอร์นี้ว่างเปล่า\",\"fs.folder\":\"โฟลเดอร์\",\"fs.up\":\"ขึ้นหนึ่งระดับ\",\"grid.empty\":\"ยังไม่มีไฟล์ในหมวดนี้\",\"grid.end\":\"สิ้น" \
-    "สุดรายการ\",\"grid.loadMore\":\"โหลดเพิ่ม\",\"group.byDate\":\"จัดกลุ่มตามวันที่\",\"group.dayCount\":\"{n} ไฟล์\",\"group.flat\":\"แสดงเรียงต่อกัน\"," \
-    "\"group.selectDay\":\"เลือกทั้งวัน\",\"lb.close\":\"ปิด\",\"lb.download\":\"ดาวน์โหลดไฟล์ต้นฉบับ\",\"lb.downloadVideo\":\"ดาวน์โหลดวิดีโอ\",\"sel.canc" \
-    "el\":\"ยกเลิก\",\"sel.download\":\"ดาวน์โหลด\",\"sel.push\":\"ส่งขึ้น FTP\",\"stat.media\":\"{n} ไฟล์ ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\"" \
-    ":\"หยุดทำงาน\",\"stat.online\":\"กำลังทำงาน\",\"tab.gallery\":\"อัลบั้ม\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"ธีม\",\"toast.apPassShor" \
-    "t\":\"รหัสผ่านฮอตสปอตต้องยาวอย่างน้อย 8 ตัว\",\"toast.cfgApply\":\"บันทึกแล้ว กำลังรีสตาร์ท Wi-Fi ของกล้อง…\",\"toast.cfgFail\":\"บันทึกไม่สำเร็จ\",\"" \
-    "toast.cfgSaved\":\"บันทึกลง /setting/zvc/share.ini ในกล้องแล้ว\",\"toast.dirFail\":\"อ่านโฟลเดอร์ไม่สำเร็จ\",\"toast.dirRefreshed\":\"รีเฟรชโฟลเดอร์แล" \
-    "้ว\",\"toast.ftpNeedUrl\":\"กรุณากรอกที่อยู่ FTP ก่อน\",\"toast.ftpQueued\":\"เพิ่ม {n} ไฟล์เข้าคิว FTP แล้ว\",\"toast.galRefreshed\":\"รีเฟรชอัลบั้มแ" \
-    "ล้ว\",\"toast.ipFail\":\"ไม่พบ IP ของอุปกรณ์นี้\",\"toast.ipFilled\":\"ใส่ {ip} แล้ว\",\"toast.loadFail\":\"โหลดไม่สำเร็จ ตรวจสอบการเชื่อมต่อ Wi-Fi\"," \
-    "\"toast.netErr\":\"เครือข่ายมีปัญหา\",\"toast.pinInvalid\":\"PIN ต้องเป็นตัวเลข 6 หลัก\",\"toast.scanning\":\"กำลังสแกนการ์ด SD…\",\"toast.theme.auto\"" \
-    ":\"ธีม: ตามระบบ\",\"toast.theme.dark\":\"ธีม: มืด\",\"toast.theme.light\":\"ธีม: สว่าง\",\"toast.zipFail\":\"สร้างไฟล์ ZIP ไม่สำเร็จ\",\"zip.progress\"" \
-    ":\"กำลังรวมไฟล์ ZIP {i}/{n}…\"}"
+    "(แนะนำ 149 / 36 / 6)\",\"cfg.ap.pass\":\"รหัสผ่านฮอตสปอต (อย่างน้อย 8 ตัว)\",\"cfg.ap.ssid\":\"ชื่อฮอตสปอต (SSID)\",\"cfg.autoStart\":\"เปิดแชร์ไฟล์อั" \
+    "ตโนมัติเมื่อเปิดกล้อง\",\"cfg.ftp.auto\":\"ถ่ายไปส่งไป\",\"cfg.ftp.dir\":\"โฟลเดอร์ปลายทาง\",\"cfg.ftp.enable\":\"เปิดการส่ง FTP/HTTP\",\"cfg.ftp.fill" \
+    "Ip\":\"ใส่ IP เครื่องนี้\",\"cfg.ftp.pass\":\"รหัสผ่าน\",\"cfg.ftp.pushNow\":\"ส่งรูปที่ค้างอยู่ทันที\",\"cfg.ftp.raw\":\"ส่งไฟล์ ARW ต้นฉบับด้วย\",\"" \
+    "cfg.ftp.stat\":\"FTP: {s} · สำเร็จ {ok} · คิว {q}{p}{k}\",\"cfg.ftp.title\":\"ส่งไฟล์ขึ้น FTP เบื้องหลัง\",\"cfg.ftp.url\":\"ที่อยู่เซิร์ฟเวอร์ FTP / " \
+    "HTTP\",\"cfg.ftp.user\":\"ชื่อผู้ใช้\",\"cfg.pass.keep\":\"ตั้งไว้แล้ว — เว้นว่างเพื่อคงเดิม\",\"cfg.pass.none\":\"ยังไม่ได้ตั้ง\",\"cfg.pin.hint\":\"" \
+    "บันทึกถาวรไว้ในกล้อง; เว้นว่างเพื่อสุ่มรหัสทุกครั้งที่เปิดการแชร์ (แสดงในหน้าต่าง QR บนกล้อง)\",\"cfg.pin.label\":\"PIN สำหรับเข้าถึง (6 หลัก)\",\"cfg" \
+    ".pin.ph\":\"6 หลัก เว้นว่างเพื่อสุ่มทุกครั้ง\",\"cfg.save\":\"บันทึกไว้ในกล้องเท่านั้น\",\"cfg.saveApply\":\"บันทึกแล้วรีสตาร์ท Wi-Fi\",\"cfg.sta.pass" \
+    "\":\"รหัสผ่านเราเตอร์\",\"cfg.sta.pass.ph\":\"เว้นว่างถ้าไม่มีรหัสผ่าน\",\"cfg.sta.ssid\":\"ชื่อเราเตอร์ (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi ที่บ" \
+    "้านหรือสตูดิโอ\",\"cfg.wifi.ap\":\"5G AP — กล้องปล่อยฮอตสปอตเอง\",\"cfg.wifi.mode\":\"โหมดทำงาน\",\"cfg.wifi.sta\":\"STA — เข้าเราเตอร์ที่มีอยู่ (DHCP" \
+    ")\",\"cfg.wifi.title\":\"โหมด Wi-Fi ฮอตสปอตและเราเตอร์\",\"date.all\":\"ทุกวันที่\",\"date.unknown\":\"ไม่ทราบวันที่\",\"dl.cancel\":\"ยกเลิก\",\"dl.e" \
+    "ach\":\"ดาวน์โหลดทีละไฟล์\",\"dl.sub\":\"เลือก {n} รายการ — เลือกวิธีดาวน์โหลด\",\"dl.title\":\"วิธีดาวน์โหลด\",\"dl.zip\":\"ดาวน์โหลดเป็น ZIP\",\"doc" \
+    "k.selected\":\"เลือกไว้ {n} รายการ\",\"filter.all\":\"ทั้งหมด\",\"filter.beauty\":\"หน้าสวย\",\"filter.double\":\"ภาพซ้อน\",\"filter.live\":\"Live\",\"" \
+    "filter.sd\":\"การ์ด SD\",\"fs.download\":\"ดาวน์โหลด\",\"fs.empty\":\"โฟลเดอร์นี้ว่างเปล่า\",\"fs.folder\":\"โฟลเดอร์\",\"fs.up\":\"ขึ้นหนึ่งระดับ\",\"" \
+    "grid.empty\":\"ยังไม่มีไฟล์ในหมวดนี้\",\"grid.end\":\"สิ้นสุดรายการ\",\"grid.loadMore\":\"โหลดเพิ่ม\",\"group.byDate\":\"จัดกลุ่มตามวันที่\",\"group.d" \
+    "ayCount\":\"{n} ไฟล์\",\"group.flat\":\"แสดงเรียงต่อกัน\",\"group.selectDay\":\"เลือกทั้งวัน\",\"lb.close\":\"ปิด\",\"lb.download\":\"ดาวน์โหลดไฟล์ต้น" \
+    "ฉบับ\",\"lb.downloadVideo\":\"ดาวน์โหลดวิดีโอ\",\"sel.cancel\":\"ยกเลิก\",\"sel.download\":\"ดาวน์โหลด\",\"sel.push\":\"ส่งขึ้น FTP\",\"stat.media\":\"" \
+    "{n} ไฟล์ ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"หยุดทำงาน\",\"stat.online\":\"กำลังทำงาน\",\"tab.gallery\":\"อัลบั้ม\",\"tab.settings\":\"" \
+    "Wi-Fi / FTP\",\"theme.toggle\":\"ธีม\",\"toast.apPassShort\":\"รหัสผ่านฮอตสปอตต้องยาวอย่างน้อย 8 ตัว\",\"toast.cfgApply\":\"บันทึกแล้ว กำลังรีสตาร์ท W" \
+    "i-Fi ของกล้อง…\",\"toast.cfgFail\":\"บันทึกไม่สำเร็จ\",\"toast.cfgSaved\":\"บันทึกลง /setting/zvc/share.ini ในกล้องแล้ว\",\"toast.dirFail\":\"อ่านโฟลเ" \
+    "ดอร์ไม่สำเร็จ\",\"toast.dirRefreshed\":\"รีเฟรชโฟลเดอร์แล้ว\",\"toast.ftpNeedUrl\":\"กรุณากรอกที่อยู่ FTP ก่อน\",\"toast.ftpQueued\":\"เพิ่ม {n} ไฟล์เ" \
+    "ข้าคิว FTP แล้ว\",\"toast.galRefreshed\":\"รีเฟรชอัลบั้มแล้ว\",\"toast.ipFail\":\"ไม่พบ IP ของอุปกรณ์นี้\",\"toast.ipFilled\":\"ใส่ {ip} แล้ว\",\"toas" \
+    "t.loadFail\":\"โหลดไม่สำเร็จ ตรวจสอบการเชื่อมต่อ Wi-Fi\",\"toast.netErr\":\"เครือข่ายมีปัญหา\",\"toast.pinInvalid\":\"PIN ต้องเป็นตัวเลข 6 หลัก\",\"to" \
+    "ast.scanning\":\"กำลังสแกนการ์ด SD…\",\"toast.theme.auto\":\"ธีม: ตามระบบ\",\"toast.theme.dark\":\"ธีม: มืด\",\"toast.theme.light\":\"ธีม: สว่าง\",\"t" \
+    "oast.zipFail\":\"สร้างไฟล์ ZIP ไม่สำเร็จ\",\"zip.progress\":\"กำลังรวมไฟล์ ZIP {i}/{n}…\"}"
 
 #define ZVP_WEB_DICT_ID \
     "{\"app.title\":\"ZV-E10 Berbagi Nirkabel\",\"auth.doctitle\":\"ZV-E10 Berbagi Nirkabel · Verifikasi\",\"auth.hint\":\"Pindai kode QR pada kamera untuk" \
     " masuk otomatis, atau masukkan PIN 6 digit yang tampil di layar kamera.\",\"auth.placeholder\":\"Masukkan PIN 6 digit\",\"auth.submit\":\"Buka kunci\"" \
     ",\"auth.title\":\"Verifikasi berbagi nirkabel\",\"bar.deselectAll\":\"Batal pilih\",\"bar.refresh\":\"Segarkan\",\"bar.selectAll\":\"Pilih semua\",\"c" \
     "fg.ap.channel\":\"Kanal hotspot (disarankan 149 / 36 / 6)\",\"cfg.ap.pass\":\"Kata sandi hotspot (minimal 8 karakter)\",\"cfg.ap.ssid\":\"Nama hotspot" \
-    " (SSID)\",\"cfg.ftp.auto\":\"Unggah sambil memotret\",\"cfg.ftp.dir\":\"Folder tujuan\",\"cfg.ftp.enable\":\"Aktifkan unggah FTP/HTTP\",\"cfg.ftp.fill" \
-    "Ip\":\"Pakai IP saya\",\"cfg.ftp.pass\":\"Kata sandi\",\"cfg.ftp.pushNow\":\"Unggah sekarang yang masih tertunda\",\"cfg.ftp.raw\":\"Ikut unggah berka" \
-    "s ARW asli\",\"cfg.ftp.stat\":\"FTP: {s} · terkirim {ok} · antrean {q}{p}{k}\",\"cfg.ftp.title\":\"Unggah FTP di latar belakang\",\"cfg.ftp.url\":\"Al" \
-    "amat server FTP / HTTP\",\"cfg.ftp.user\":\"Pengguna\",\"cfg.pass.keep\":\"Sudah diatur — kosongkan untuk tetap\",\"cfg.pass.none\":\"Belum diatur\",\"" \
-    "cfg.pin.hint\":\"Disimpan permanen di kamera; kosongkan untuk membuat PIN acak setiap kali berbagi dimulai (ditampilkan di jendela QR kamera).\",\"cfg" \
-    ".pin.label\":\"PIN akses (6 digit)\",\"cfg.pin.ph\":\"6 digit; kosongkan untuk acak setiap kali\",\"cfg.save\":\"Simpan ke kamera saja\",\"cfg.saveApp" \
-    "ly\":\"Simpan dan mulai ulang Wi-Fi\",\"cfg.sta.pass\":\"Kata sandi router\",\"cfg.sta.pass.ph\":\"Kosongkan untuk jaringan terbuka\",\"cfg.sta.ssid\"" \
-    ":\"Nama router (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi rumah atau studio Anda\",\"cfg.wifi.ap\":\"5G AP — kamera membuat hotspot sendiri\",\"cfg.wifi" \
-    ".mode\":\"Mode kerja\",\"cfg.wifi.sta\":\"STA — bergabung ke router yang ada (DHCP)\",\"cfg.wifi.title\":\"Mode Wi-Fi, hotspot, dan router\",\"date.al" \
-    "l\":\"Semua tanggal\",\"date.unknown\":\"Tanpa tanggal\",\"dl.cancel\":\"Batal\",\"dl.each\":\"Unduh satu per satu\",\"dl.sub\":\"{n} item dipilih — p" \
-    "ilih cara mengunduh.\",\"dl.title\":\"Cara mengunduh\",\"dl.zip\":\"Unduh sebagai ZIP\",\"dock.selected\":\"{n} dipilih\",\"filter.all\":\"Semua\",\"f" \
-    "ilter.beauty\":\"Beauty\",\"filter.double\":\"Ganda\",\"filter.live\":\"Live\",\"filter.sd\":\"Kartu SD\",\"fs.download\":\"Unduh\",\"fs.empty\":\"Fol" \
-    "der ini kosong.\",\"fs.folder\":\"Folder\",\"fs.up\":\"Naik satu tingkat\",\"grid.empty\":\"Belum ada berkas di kategori ini.\",\"grid.end\":\"Akhir d" \
-    "aftar\",\"grid.loadMore\":\"Muat lagi\",\"group.byDate\":\"Dikelompokkan per tanggal\",\"group.dayCount\":\"{n} berkas\",\"group.flat\":\"Daftar datar" \
-    "\",\"group.selectDay\":\"Pilih hari ini\",\"lb.close\":\"Tutup\",\"lb.download\":\"Unduh berkas asli\",\"lb.downloadVideo\":\"Unduh video\",\"sel.canc" \
-    "el\":\"Batal\",\"sel.download\":\"Unduh\",\"sel.push\":\"Kirim ke FTP\",\"stat.media\":\"{n} berkas ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"" \
-    "Nonaktif\",\"stat.online\":\"Aktif\",\"tab.gallery\":\"Galeri\",\"tab.settings\":\"Wi-Fi / FTP\",\"theme.toggle\":\"Tema\",\"toast.apPassShort\":\"Kat" \
-    "a sandi hotspot minimal 8 karakter.\",\"toast.cfgApply\":\"Tersimpan. Memulai ulang Wi-Fi kamera…\",\"toast.cfgFail\":\"Gagal menyimpan.\",\"toast.cfg" \
-    "Saved\":\"Tersimpan ke /setting/zvc/share.ini di kamera.\",\"toast.dirFail\":\"Gagal membaca folder.\",\"toast.dirRefreshed\":\"Folder disegarkan.\",\"" \
-    "toast.ftpNeedUrl\":\"Isi dulu alamat FTP-nya.\",\"toast.ftpQueued\":\"{n} berkas masuk antrean FTP.\",\"toast.galRefreshed\":\"Galeri disegarkan.\",\"" \
-    "toast.ipFail\":\"IP perangkat ini tidak terdeteksi.\",\"toast.ipFilled\":\"{ip} sudah diisikan.\",\"toast.loadFail\":\"Gagal memuat. Periksa koneksi W" \
-    "i-Fi.\",\"toast.netErr\":\"Gangguan jaringan.\",\"toast.pinInvalid\":\"PIN harus 6 digit angka.\",\"toast.scanning\":\"Memindai kartu SD…\",\"toast.th" \
-    "eme.auto\":\"Tema: mengikuti sistem\",\"toast.theme.dark\":\"Tema: gelap\",\"toast.theme.light\":\"Tema: terang\",\"toast.zipFail\":\"Gagal membuat fi" \
-    "le ZIP.\",\"zip.progress\":\"Mengemas ZIP {i}/{n}…\"}"
+    " (SSID)\",\"cfg.autoStart\":\"Otomatis aktifkan berbagi saat kamera menyala\",\"cfg.ftp.auto\":\"Unggah sambil memotret\",\"cfg.ftp.dir\":\"Folder tuj" \
+    "uan\",\"cfg.ftp.enable\":\"Aktifkan unggah FTP/HTTP\",\"cfg.ftp.fillIp\":\"Pakai IP saya\",\"cfg.ftp.pass\":\"Kata sandi\",\"cfg.ftp.pushNow\":\"Ungga" \
+    "h sekarang yang masih tertunda\",\"cfg.ftp.raw\":\"Ikut unggah berkas ARW asli\",\"cfg.ftp.stat\":\"FTP: {s} · terkirim {ok} · antrean {q}{p}{k}\",\"c" \
+    "fg.ftp.title\":\"Unggah FTP di latar belakang\",\"cfg.ftp.url\":\"Alamat server FTP / HTTP\",\"cfg.ftp.user\":\"Pengguna\",\"cfg.pass.keep\":\"Sudah d" \
+    "iatur — kosongkan untuk tetap\",\"cfg.pass.none\":\"Belum diatur\",\"cfg.pin.hint\":\"Disimpan permanen di kamera; kosongkan untuk membuat PIN acak se" \
+    "tiap kali berbagi dimulai (ditampilkan di jendela QR kamera).\",\"cfg.pin.label\":\"PIN akses (6 digit)\",\"cfg.pin.ph\":\"6 digit; kosongkan untuk ac" \
+    "ak setiap kali\",\"cfg.save\":\"Simpan ke kamera saja\",\"cfg.saveApply\":\"Simpan dan mulai ulang Wi-Fi\",\"cfg.sta.pass\":\"Kata sandi router\",\"cf" \
+    "g.sta.pass.ph\":\"Kosongkan untuk jaringan terbuka\",\"cfg.sta.ssid\":\"Nama router (STA SSID)\",\"cfg.sta.ssid.ph\":\"Wi-Fi rumah atau studio Anda\"," \
+    "\"cfg.wifi.ap\":\"5G AP — kamera membuat hotspot sendiri\",\"cfg.wifi.mode\":\"Mode kerja\",\"cfg.wifi.sta\":\"STA — bergabung ke router yang ada (DHC" \
+    "P)\",\"cfg.wifi.title\":\"Mode Wi-Fi, hotspot, dan router\",\"date.all\":\"Semua tanggal\",\"date.unknown\":\"Tanpa tanggal\",\"dl.cancel\":\"Batal\"," \
+    "\"dl.each\":\"Unduh satu per satu\",\"dl.sub\":\"{n} item dipilih — pilih cara mengunduh.\",\"dl.title\":\"Cara mengunduh\",\"dl.zip\":\"Unduh sebagai" \
+    " ZIP\",\"dock.selected\":\"{n} dipilih\",\"filter.all\":\"Semua\",\"filter.beauty\":\"Beauty\",\"filter.double\":\"Ganda\",\"filter.live\":\"Live\",\"" \
+    "filter.sd\":\"Kartu SD\",\"fs.download\":\"Unduh\",\"fs.empty\":\"Folder ini kosong.\",\"fs.folder\":\"Folder\",\"fs.up\":\"Naik satu tingkat\",\"grid" \
+    ".empty\":\"Belum ada berkas di kategori ini.\",\"grid.end\":\"Akhir daftar\",\"grid.loadMore\":\"Muat lagi\",\"group.byDate\":\"Dikelompokkan per tang" \
+    "gal\",\"group.dayCount\":\"{n} berkas\",\"group.flat\":\"Daftar datar\",\"group.selectDay\":\"Pilih hari ini\",\"lb.close\":\"Tutup\",\"lb.download\":" \
+    "\"Unduh berkas asli\",\"lb.downloadVideo\":\"Unduh video\",\"sel.cancel\":\"Batal\",\"sel.download\":\"Unduh\",\"sel.push\":\"Kirim ke FTP\",\"stat.me" \
+    "dia\":\"{n} berkas ({j} JPG / {a} ARW / {v} MP4)\",\"stat.offline\":\"Nonaktif\",\"stat.online\":\"Aktif\",\"tab.gallery\":\"Galeri\",\"tab.settings\"" \
+    ":\"Wi-Fi / FTP\",\"theme.toggle\":\"Tema\",\"toast.apPassShort\":\"Kata sandi hotspot minimal 8 karakter.\",\"toast.cfgApply\":\"Tersimpan. Memulai ul" \
+    "ang Wi-Fi kamera…\",\"toast.cfgFail\":\"Gagal menyimpan.\",\"toast.cfgSaved\":\"Tersimpan ke /setting/zvc/share.ini di kamera.\",\"toast.dirFail\":\"G" \
+    "agal membaca folder.\",\"toast.dirRefreshed\":\"Folder disegarkan.\",\"toast.ftpNeedUrl\":\"Isi dulu alamat FTP-nya.\",\"toast.ftpQueued\":\"{n} berka" \
+    "s masuk antrean FTP.\",\"toast.galRefreshed\":\"Galeri disegarkan.\",\"toast.ipFail\":\"IP perangkat ini tidak terdeteksi.\",\"toast.ipFilled\":\"{ip}" \
+    " sudah diisikan.\",\"toast.loadFail\":\"Gagal memuat. Periksa koneksi Wi-Fi.\",\"toast.netErr\":\"Gangguan jaringan.\",\"toast.pinInvalid\":\"PIN haru" \
+    "s 6 digit angka.\",\"toast.scanning\":\"Memindai kartu SD…\",\"toast.theme.auto\":\"Tema: mengikuti sistem\",\"toast.theme.dark\":\"Tema: gelap\",\"to" \
+    "ast.theme.light\":\"Tema: terang\",\"toast.zipFail\":\"Gagal membuat file ZIP.\",\"zip.progress\":\"Mengemas ZIP {i}/{n}…\"}"
 
 /* The PIN page, one copy per language. Only the copy the #if chain below
  * selects is referenced, so the other six cost nothing in the .so. */
@@ -462,48 +465,49 @@ static const char g_zvp_share_index_html[] =
     "play:none\"></button></div><div class=\"endline\" id=\"endline\" style=\"display:none\" data-t=\"grid.end\"></div></div><div id=\"v-fs\" style=\"displ"
     "ay:none\"><div class=\"fsbar\"><button class=\"btn sm\" id=\"fs-up\" data-t=\"fs.up\" onclick=\"Z.fsUp()\"></button><div class=\"chips\" id=\"fs-drive"
     "s\"></div><div class=\"fspath\" id=\"fs-path\">A:/</div></div><div class=\"fslist\" id=\"fs-list\"></div></div></main><section id=\"v-cfg\" class=\"pa"
-    "nel\"><div class=\"card\"><h3 data-t=\"cfg.wifi.title\"></h3><div class=\"row\"><label data-t=\"cfg.wifi.mode\"></label><select id=\"wifi_mode\"><opti"
-    "on value=\"0\" data-t=\"cfg.wifi.ap\"></option><option value=\"1\" data-t=\"cfg.wifi.sta\"></option></select></div><div class=\"row\"><label data-t=\""
-    "cfg.ap.ssid\"></label><input id=\"ap_ssid\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"row\"><label data-t=\"cfg.ap.pass\"></label"
-    "><div class=\"pw\"><input id=\"ap_pass\" type=\"password\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('ap_pass'"
-    ",this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4"
-    " 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColo"
-    "r\" stroke-width=\"1.8\"/></svg></button></div></div><div class=\"row\"><label data-t=\"cfg.ap.channel\"></label><select id=\"ap_channel\"><option val"
-    "ue=\"149\">Ch.149 &middot; 5GHz</option><option value=\"153\">Ch.153 &middot; 5GHz</option><option value=\"157\">Ch.157 &middot; 5GHz</option><option "
-    "value=\"161\">Ch.161 &middot; 5GHz</option><option value=\"165\">Ch.165 &middot; 5GHz</option><option value=\"36\">Ch.36 &middot; 5GHz</option><option"
-    " value=\"40\">Ch.40 &middot; 5GHz</option><option value=\"44\">Ch.44 &middot; 5GHz</option><option value=\"48\">Ch.48 &middot; 5GHz</option><option va"
-    "lue=\"6\">Ch.6 &middot; 2.4GHz</option><option value=\"1\">Ch.1 &middot; 2.4GHz</option><option value=\"11\">Ch.11 &middot; 2.4GHz</option></select></"
-    "div><div class=\"row\"><label data-t=\"cfg.sta.ssid\"></label><input id=\"sta_ssid\" data-tp=\"cfg.sta.ssid.ph\" autocapitalize=\"off\" autocomplete=\""
-    "off\"></div><div class=\"row\"><label data-t=\"cfg.sta.pass\"></label><div class=\"pw\"><input id=\"sta_pass\" type=\"password\" data-tp=\"cfg.sta.pas"
-    "s.ph\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('sta_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" he"
-    "ight=\"16\" aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentCol"
-    "or\" stroke-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></div></di"
-    "v><div class=\"row\"><label data-t=\"cfg.pin.label\"></label><input id=\"http_pin\" inputmode=\"numeric\" maxlength=\"6\" pattern=\"[0-9]*\" data-tp=\""
-    "cfg.pin.ph\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"hint\" data-t=\"cfg.pin.hint\"></div></div><div class=\"card\"><h3 data-t="
-    "\"cfg.ftp.title\"></h3><div class=\"sw\"><span data-t=\"cfg.ftp.enable\"></span><input type=\"checkbox\" id=\"ftp_enabled\"></div><div class=\"sw\"><s"
-    "pan data-t=\"cfg.ftp.auto\"></span><input type=\"checkbox\" id=\"ftp_auto_push\"></div><div class=\"sw\"><span data-t=\"cfg.ftp.raw\"></span><input ty"
-    "pe=\"checkbox\" id=\"ftp_include_raw\"></div><div class=\"row\"><label data-t=\"cfg.ftp.url\"></label><div class=\"inline\"><input id=\"ftp_url\" plac"
-    "eholder=\"ftp://192.168.x.x:2121\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"btn sm\" type=\"button\" data-t=\"cfg.ftp.fillIp\" oncl"
-    "ick=\"Z.fillMyIp()\"></button></div></div><div class=\"row\"><label data-t=\"cfg.ftp.user\"></label><input id=\"ftp_user\" autocapitalize=\"off\" auto"
-    "complete=\"off\"></div><div class=\"row\"><label data-t=\"cfg.ftp.pass\"></label><div class=\"pw\"><input id=\"ftp_pass\" type=\"password\" autocapita"
-    "lize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('ftp_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-"
-    "hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke-width"
-    "=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></div></div><div class=\"ro"
-    "w\"><label data-t=\"cfg.ftp.dir\"></label><input id=\"ftp_remote_dir\" placeholder=\"/DCIM\" autocapitalize=\"off\" autocomplete=\"off\"></div><div cl"
-    "ass=\"ftp-st\" id=\"ftp-st\"></div><button class=\"btn wide\" data-t=\"cfg.ftp.pushNow\" onclick=\"Z.pushPending()\"></button></div><div class=\"cfg-f"
-    "oot\"><button class=\"btn pri\" data-t=\"cfg.save\" onclick=\"Z.saveCfg(false)\"></button><button class=\"btn ok\" data-t=\"cfg.saveApply\" onclick=\""
-    "Z.saveCfg(true)\"></button></div></section><div class=\"dock\" id=\"dock\"><span id=\"sel-cnt\"></span><div class=\"dock-act\"><button class=\"btn sm\""
-    " data-t=\"sel.cancel\" onclick=\"Z.clearSel()\"></button><button class=\"btn sm ok\" data-t=\"sel.push\" onclick=\"Z.pushSel()\"></button><button clas"
-    "s=\"btn sm pri\" data-t=\"sel.download\" onclick=\"Z.dlSel()\"></button></div></div><div class=\"modal\" id=\"mod\" onclick=\"if(event.target===this)Z"
-    ".closeMod()\"><button class=\"nav prev\" id=\"mod-prev\" onclick=\"Z.modStep(-1)\">&#10094;</button><button class=\"nav next\" id=\"mod-next\" onclick"
-    "=\"Z.modStep(1)\">&#10095;</button><div class=\"mod-stage\" id=\"mod-stage\"><img id=\"mod-img\" alt=\"\"><video id=\"mod-vid\" controls playsinline p"
-    "reload=\"metadata\" style=\"display:none\"></video></div><div class=\"mbar\"><div class=\"mod-name\" id=\"mod-name\"></div><div class=\"mod-act\"><a c"
-    "lass=\"btn sm\" id=\"mod-dl\" download data-t=\"lb.download\"></a><button class=\"btn sm\" data-t=\"lb.close\" onclick=\"Z.closeMod()\"></button></div"
-    "></div></div><div class=\"modal choice\" id=\"dl-choice\" onclick=\"if(event.target===this)Z.closeDlChoice()\"><div class=\"choice-box\"><div class=\""
-    "choice-ttl\" data-t=\"dl.title\"></div><div class=\"choice-sub\" id=\"dl-sub\"></div><button class=\"btn wide pri\" id=\"dl-zip\" data-t=\"dl.zip\" on"
-    "click=\"Z.chooseDl('zip')\"></button><button class=\"btn wide\" id=\"dl-each\" data-t=\"dl.each\" onclick=\"Z.chooseDl('each')\"></button><button clas"
-    "s=\"btn wide\" id=\"dl-cancel\" data-t=\"dl.cancel\" onclick=\"Z.closeDlChoice()\"></button></div></div><div class=\"toast\" id=\"toast\"></div><div c"
-    "lass=\"busy\" id=\"busy\"><div class=\"spin\"></div><div id=\"busy-txt\"></div></div><script>"
+    "nel\"><div class=\"card\"><h3 data-t=\"cfg.wifi.title\"></h3><div class=\"sw\"><span data-t=\"cfg.autoStart\"></span><input type=\"checkbox\" id=\"aut"
+    "o_start\"></div><div class=\"row\"><label data-t=\"cfg.wifi.mode\"></label><select id=\"wifi_mode\"><option value=\"0\" data-t=\"cfg.wifi.ap\"></optio"
+    "n><option value=\"1\" data-t=\"cfg.wifi.sta\"></option></select></div><div class=\"row\"><label data-t=\"cfg.ap.ssid\"></label><input id=\"ap_ssid\" a"
+    "utocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"row\"><label data-t=\"cfg.ap.pass\"></label><div class=\"pw\"><input id=\"ap_pass\" type"
+    "=\"password\" autocapitalize=\"off\" autocomplete=\"off\"><button class=\"eye\" onclick=\"Z.eye('ap_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"1"
+    "6\" height=\"16\" aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"curr"
+    "entColor\" stroke-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></di"
+    "v></div><div class=\"row\"><label data-t=\"cfg.ap.channel\"></label><select id=\"ap_channel\"><option value=\"149\">Ch.149 &middot; 5GHz</option><opti"
+    "on value=\"153\">Ch.153 &middot; 5GHz</option><option value=\"157\">Ch.157 &middot; 5GHz</option><option value=\"161\">Ch.161 &middot; 5GHz</option><o"
+    "ption value=\"165\">Ch.165 &middot; 5GHz</option><option value=\"36\">Ch.36 &middot; 5GHz</option><option value=\"40\">Ch.40 &middot; 5GHz</option><op"
+    "tion value=\"44\">Ch.44 &middot; 5GHz</option><option value=\"48\">Ch.48 &middot; 5GHz</option><option value=\"6\">Ch.6 &middot; 2.4GHz</option><optio"
+    "n value=\"1\">Ch.1 &middot; 2.4GHz</option><option value=\"11\">Ch.11 &middot; 2.4GHz</option></select></div><div class=\"row\"><label data-t=\"cfg.st"
+    "a.ssid\"></label><input id=\"sta_ssid\" data-tp=\"cfg.sta.ssid.ph\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"row\"><label data-t"
+    "=\"cfg.sta.pass\"></label><div class=\"pw\"><input id=\"sta_pass\" type=\"password\" data-tp=\"cfg.sta.pass.ph\" autocapitalize=\"off\" autocomplete=\""
+    "off\"><button class=\"eye\" onclick=\"Z.eye('sta_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M1"
+    ".6 12S5.3 5.6 12 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><circle cx=\"12\" "
+    "cy=\"12\" r=\"3.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></div></div><div class=\"row\"><label data-t=\"cfg.pin."
+    "label\"></label><input id=\"http_pin\" inputmode=\"numeric\" maxlength=\"6\" pattern=\"[0-9]*\" data-tp=\"cfg.pin.ph\" autocapitalize=\"off\" autocomp"
+    "lete=\"off\"></div><div class=\"hint\" data-t=\"cfg.pin.hint\"></div></div><div class=\"card\"><h3 data-t=\"cfg.ftp.title\"></h3><div class=\"sw\"><sp"
+    "an data-t=\"cfg.ftp.enable\"></span><input type=\"checkbox\" id=\"ftp_enabled\"></div><div class=\"sw\"><span data-t=\"cfg.ftp.auto\"></span><input ty"
+    "pe=\"checkbox\" id=\"ftp_auto_push\"></div><div class=\"sw\"><span data-t=\"cfg.ftp.raw\"></span><input type=\"checkbox\" id=\"ftp_include_raw\"></div"
+    "><div class=\"row\"><label data-t=\"cfg.ftp.url\"></label><div class=\"inline\"><input id=\"ftp_url\" placeholder=\"ftp://192.168.x.x:2121\" autocapit"
+    "alize=\"off\" autocomplete=\"off\"><button class=\"btn sm\" type=\"button\" data-t=\"cfg.ftp.fillIp\" onclick=\"Z.fillMyIp()\"></button></div></div><d"
+    "iv class=\"row\"><label data-t=\"cfg.ftp.user\"></label><input id=\"ftp_user\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"row\"><l"
+    "abel data-t=\"cfg.ftp.pass\"></label><div class=\"pw\"><input id=\"ftp_pass\" type=\"password\" autocapitalize=\"off\" autocomplete=\"off\"><button cl"
+    "ass=\"eye\" onclick=\"Z.eye('ftp_pass',this)\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M1.6 12S5.3 5.6 12"
+    " 5.6 22.4 12 22.4 12 18.7 18.4 12 18.4 1.6 12 1.6 12z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"3."
+    "1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/></svg></button></div></div><div class=\"row\"><label data-t=\"cfg.ftp.dir\"></label><i"
+    "nput id=\"ftp_remote_dir\" placeholder=\"/DCIM\" autocapitalize=\"off\" autocomplete=\"off\"></div><div class=\"ftp-st\" id=\"ftp-st\"></div><button c"
+    "lass=\"btn wide\" data-t=\"cfg.ftp.pushNow\" onclick=\"Z.pushPending()\"></button></div><div class=\"cfg-foot\"><button class=\"btn pri\" data-t=\"cfg"
+    ".save\" onclick=\"Z.saveCfg(false)\"></button><button class=\"btn ok\" data-t=\"cfg.saveApply\" onclick=\"Z.saveCfg(true)\"></button></div></section><"
+    "div class=\"dock\" id=\"dock\"><span id=\"sel-cnt\"></span><div class=\"dock-act\"><button class=\"btn sm\" data-t=\"sel.cancel\" onclick=\"Z.clearSel"
+    "()\"></button><button class=\"btn sm ok\" data-t=\"sel.push\" onclick=\"Z.pushSel()\"></button><button class=\"btn sm pri\" data-t=\"sel.download\" on"
+    "click=\"Z.dlSel()\"></button></div></div><div class=\"modal\" id=\"mod\" onclick=\"if(event.target===this)Z.closeMod()\"><button class=\"nav prev\" id"
+    "=\"mod-prev\" onclick=\"Z.modStep(-1)\">&#10094;</button><button class=\"nav next\" id=\"mod-next\" onclick=\"Z.modStep(1)\">&#10095;</button><div cla"
+    "ss=\"mod-stage\" id=\"mod-stage\"><img id=\"mod-img\" alt=\"\"><video id=\"mod-vid\" controls playsinline preload=\"metadata\" style=\"display:none\">"
+    "</video></div><div class=\"mbar\"><div class=\"mod-name\" id=\"mod-name\"></div><div class=\"mod-act\"><a class=\"btn sm\" id=\"mod-dl\" download data"
+    "-t=\"lb.download\"></a><button class=\"btn sm\" data-t=\"lb.close\" onclick=\"Z.closeMod()\"></button></div></div></div><div class=\"modal choice\" id"
+    "=\"dl-choice\" onclick=\"if(event.target===this)Z.closeDlChoice()\"><div class=\"choice-box\"><div class=\"choice-ttl\" data-t=\"dl.title\"></div><div"
+    " class=\"choice-sub\" id=\"dl-sub\"></div><button class=\"btn wide pri\" id=\"dl-zip\" data-t=\"dl.zip\" onclick=\"Z.chooseDl('zip')\"></button><butto"
+    "n class=\"btn wide\" id=\"dl-each\" data-t=\"dl.each\" onclick=\"Z.chooseDl('each')\"></button><button class=\"btn wide\" id=\"dl-cancel\" data-t=\"dl"
+    ".cancel\" onclick=\"Z.closeDlChoice()\"></button></div></div><div class=\"toast\" id=\"toast\"></div><div class=\"busy\" id=\"busy\"><div class=\"spin"
+    "\"></div><div id=\"busy-txt\"></div></div><script>"
     "window.ZVP_I18N=" ZVP_WEB_ACTIVE_DICT ";"
     "</script><script>(function (global) {\n'use strict';\nvar LS = {\ntheme: 'zvp.theme', dens: 'zvp.dens', grp: 'zvp.grp'\n};\nvar PAGE = 48;\nvar S = {\n"
     "flt: 'all', dateFlt: '', grpDate: 1, dens: 'm',\noff: 0, items: [], fltTotal: 0, gen: Date.now(),\ngalSel: {}, sdSel: {}, sdMode: 0,\nfsPath: 'A:/', f"
@@ -685,47 +689,47 @@ static const char g_zvp_share_index_html[] =
     ")\?(\\/.*)\?$/);\nvar proto = (m && m[1]) \? m[1] : 'ftp://';\nvar port = (m && m[3]) \? m[3] : ':2121';\nvar pth = (m && m[4]) \? m[4] : '';\nel.valu"
     "e = proto + d.ip + port + pth;\n} else {\nel.value = 'ftp://' + d.ip + ':2121';\n}\ntoast(T('toast.ipFilled', { ip: d.ip }));\n}).catch(function () { "
     "toast(T('toast.netErr')); });\n}\nvar TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_channel', 'sta_ssid', 'http_pin',\n'ftp_url', 'ftp_user', 'ftp_remote_di"
-    "r'];\nvar PASS_KEYS = ['ap_pass', 'sta_pass', 'ftp_pass'];\nvar CHK_KEYS = ['ftp_enabled', 'ftp_auto_push', 'ftp_include_raw'];\nfunction loadCfg() {\n"
-    "fetch('/api/config', { cache: 'no-store' }).then(res).then(function (c) {\nTXT_KEYS.forEach(function (k) { var el = $(k); if (el && c[k] !== undefined"
-    ") el.value = c[k]; });\nCHK_KEYS.forEach(function (k) { var el = $(k); if (el) el.checked = !!c[k]; });\nPASS_KEYS.forEach(function (k) { S.passSet[k]"
-    " = !!c[k + '_set']; $(k).value = ''; });\napplyPassPh();\n}).catch(function () { toast(T('toast.netErr')); });\n}\nfunction applyPassPh() {\nPASS_KEYS"
-    ".forEach(function (k) {\nvar el = $(k); if (!el) return;\nvar own = el.getAttribute('data-tp');\nel.setAttribute('placeholder',\nS.passSet[k] \? T('cf"
-    "g.pass.keep') : (own \? T(own) : ''));\n});\n}\nfunction saveCfg(apply) {\nvar o = {};\n['ap_ssid', 'sta_ssid', 'ftp_url', 'ftp_user', 'ftp_remote_dir"
-    "']\n.forEach(function (k) { o[k] = $(k).value; });\nPASS_KEYS.forEach(function (k) { var v = $(k).value; if (v) o[k] = v; });\no.wifi_mode = +$('wifi_"
-    "mode').value;\no.ap_channel = +$('ap_channel').value;\nCHK_KEYS.forEach(function (k) { o[k] = $(k).checked \? 1 : 0; });\nvar pin = ($('http_pin').val"
-    "ue || '').trim();\nif (pin && !/^[0-9]{6}$/.test(pin)) { toast(T('toast.pinInvalid')); return; }\no.http_pin = pin;\nif (o.ap_pass && o.ap_pass.length"
-    " < 8) { toast(T('toast.apPassShort')); return; }\nfetch('/api/config', {\nmethod: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON."
-    "stringify(o)\n}).then(res).then(function (res) {\nif (!res.ok) { toast(T('toast.cfgFail')); return; }\nif (!apply) { toast(T('toast.cfgSaved')); retur"
-    "n; }\ntoast(T('toast.cfgApply'));\nfetch('/api/apply_wifi', { method: 'POST' });\n}).catch(function () { toast(T('toast.netErr')); });\n}\nfunction ey"
-    "e(id, btn) {\nvar el = $(id); if (!el) return;\nel.type = (el.type === 'password') \? 'text' : 'password';\nbtn.style.color = (el.type === 'text') \? "
-    "'var(--ac)' : 'var(--sub)';\n}\nfunction bindGestures() {\nvar stage = $('mod-stage'), x0 = 0, y0 = 0, t0 = 0, armed = 0;\nfunction dragStart(x, y) { "
-    "x0 = x; y0 = y; t0 = Date.now(); armed = 1; }\nfunction dragEnd(x, y) {\nif (!armed) return;\narmed = 0;\nvar dx = x - x0, dy = y - y0;\nif (Date.now("
-    ") - t0 > 700) return;\nif (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.6) modStep(dx < 0 \? 1 : -1);\nelse if (dy > 90 && Math.abs(dy) > Math"
-    ".abs(dx) * 1.6) closeMod();\n}\nif (stage) {\nif (global.PointerEvent) {\nstage.addEventListener('pointerdown', function (e) {\nif (e.pointerType === "
-    "'mouse' && e.button !== 0) return;\ndragStart(e.clientX, e.clientY);\nif (e.pointerType === 'mouse') e.preventDefault();\n});\nstage.addEventListener("
-    "'pointerup', function (e) { dragEnd(e.clientX, e.clientY); });\nstage.addEventListener('pointercancel', function () { armed = 0; });\nstage.addEventLi"
-    "stener('pointerleave', function () { armed = 0; });\n} else {\nstage.addEventListener('touchstart', function (e) {\nif (!e.touches || e.touches.length"
-    " !== 1) return;\ndragStart(e.touches[0].clientX, e.touches[0].clientY);\n}, { passive: true });\nstage.addEventListener('touchend', function (e) {\nif"
-    " (!e.changedTouches || !e.changedTouches.length) return;\ndragEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);\n}, { passive: true });\n"
-    "}\n}\ndocument.addEventListener('keydown', function (e) {\nif (e.key === 'Escape' && $('dl-choice').className.indexOf('on') >= 0) {\ncloseDlChoice();\n"
-    "return;\n}\nif ($('mod').className.indexOf('on') < 0) return;\nif (e.key === 'ArrowRight') modStep(1);\nelse if (e.key === 'ArrowLeft') modStep(-1);\n"
-    "else if (e.key === 'Escape') closeMod();\n});\n}\nfunction bindDragScroll() {\nif (!global.PointerEvent) return;\neach(document.querySelectorAll('.bar"
-    ",.subbar,.chips'), function (row) {\nvar px = 0, sl = 0, on = 0, moved = 0;\nrow.addEventListener('pointerdown', function (e) {\nmoved = 0;\nif (e.poi"
-    "nterType === 'touch' || e.button !== 0) return;\nif (row.scrollWidth <= row.clientWidth + 1) return;\npx = e.clientX; sl = row.scrollLeft; on = 1;\n})"
-    ";\nrow.addEventListener('pointermove', function (e) {\nif (!on) return;\nvar d = e.clientX - px;\nif (!moved && Math.abs(d) < 4) return;\nmoved = 1;\n"
-    "row.scrollLeft = sl - d;\ne.preventDefault();\ne.stopPropagation();\n});\nfunction stop() { on = 0; }\nrow.addEventListener('pointerup', stop);\nrow.a"
-    "ddEventListener('pointercancel', stop);\nrow.addEventListener('pointerleave', stop);\nrow.addEventListener('click', function (e) {\nif (moved) { e.pre"
-    "ventDefault(); e.stopPropagation(); }\n}, true);\n});\n}\nfunction bindInfinite() {\nif (!global.IntersectionObserver) return;\nvar sentinel = $('endl"
-    "ine');\nS.io = new IntersectionObserver(function (ents) {\nfor (var i = 0; i < ents.length; i++) {\nif (ents[i].isIntersecting && $('btn-more').style."
-    "display !== 'none') loadMore();\n}\n}, { rootMargin: '600px' });\nS.io.observe($('btn-more'));\nif (sentinel) S.io.observe(sentinel);\n}\nfunction ini"
-    "t() {\napplyTheme(load(LS.theme) || 'auto');\nvar d = load(LS.dens); if (d === 's' || d === 'm' || d === 'l') S.dens = d;\nvar g = load(LS.grp); if (g"
-    " === '0') S.grpDate = 0;\napplyLang();\nsetDens(S.dens);\n$('btn-grp').className = 'chip sm' + (S.grpDate \? ' on' : '');\n$('btn-grp').textContent = "
-    "T(S.grpDate \? 'group.byDate' : 'group.flat');\nbindGestures();\nbindDragScroll();\nbindInfinite();\nloadMore();\nupdateStatline();\nS.statTmr = setIn"
-    "terval(updateStatline, 15000);\n}\nglobal.Z = {\nswTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp,\nsetDens: setDens, loadMore: loadMo"
-    "re, refreshCur: refreshCur, toggleAll: toggleAll, clearSel: clearSel,\nopenSdMode: openSdMode, fsUp: fsUp, openMod: openMod, closeMod: closeMod, modSt"
-    "ep: modStep,\ndlSel: dlSel, chooseDl: chooseDl, closeDlChoice: closeDlChoice,\npushSel: pushSel, pushPending: pushPending,\nfillMyIp: fillMyIp, saveCf"
-    "g: saveCfg, loadCfg: loadCfg, eye: eye,\ncycleTheme: cycleTheme, T: T, _s: S, _init: init\n};\nif (document.readyState === 'loading') document.addEven"
-    "tListener('DOMContentLoaded', init);\nelse init();\n})(window);</script></body></html>"
+    "r'];\nvar PASS_KEYS = ['ap_pass', 'sta_pass', 'ftp_pass'];\nvar CHK_KEYS = ['auto_start', 'ftp_enabled', 'ftp_auto_push', 'ftp_include_raw'];\nfunctio"
+    "n loadCfg() {\nfetch('/api/config', { cache: 'no-store' }).then(res).then(function (c) {\nTXT_KEYS.forEach(function (k) { var el = $(k); if (el && c[k"
+    "] !== undefined) el.value = c[k]; });\nCHK_KEYS.forEach(function (k) { var el = $(k); if (el) el.checked = !!c[k]; });\nPASS_KEYS.forEach(function (k)"
+    " { S.passSet[k] = !!c[k + '_set']; $(k).value = ''; });\napplyPassPh();\n}).catch(function () { toast(T('toast.netErr')); });\n}\nfunction applyPassPh"
+    "() {\nPASS_KEYS.forEach(function (k) {\nvar el = $(k); if (!el) return;\nvar own = el.getAttribute('data-tp');\nel.setAttribute('placeholder',\nS.pass"
+    "Set[k] \? T('cfg.pass.keep') : (own \? T(own) : ''));\n});\n}\nfunction saveCfg(apply) {\nvar o = {};\n['ap_ssid', 'sta_ssid', 'ftp_url', 'ftp_user', "
+    "'ftp_remote_dir']\n.forEach(function (k) { o[k] = $(k).value; });\nPASS_KEYS.forEach(function (k) { var v = $(k).value; if (v) o[k] = v; });\no.wifi_m"
+    "ode = +$('wifi_mode').value;\no.ap_channel = +$('ap_channel').value;\nCHK_KEYS.forEach(function (k) { o[k] = $(k).checked \? 1 : 0; });\nvar pin = ($("
+    "'http_pin').value || '').trim();\nif (pin && !/^[0-9]{6}$/.test(pin)) { toast(T('toast.pinInvalid')); return; }\no.http_pin = pin;\nif (o.ap_pass && o"
+    ".ap_pass.length < 8) { toast(T('toast.apPassShort')); return; }\nfetch('/api/config', {\nmethod: 'POST', headers: { 'Content-Type': 'application/json'"
+    " }, body: JSON.stringify(o)\n}).then(res).then(function (res) {\nif (!res.ok) { toast(T('toast.cfgFail')); return; }\nif (!apply) { toast(T('toast.cfg"
+    "Saved')); return; }\ntoast(T('toast.cfgApply'));\nfetch('/api/apply_wifi', { method: 'POST' });\n}).catch(function () { toast(T('toast.netErr')); });\n"
+    "}\nfunction eye(id, btn) {\nvar el = $(id); if (!el) return;\nel.type = (el.type === 'password') \? 'text' : 'password';\nbtn.style.color = (el.type ="
+    "== 'text') \? 'var(--ac)' : 'var(--sub)';\n}\nfunction bindGestures() {\nvar stage = $('mod-stage'), x0 = 0, y0 = 0, t0 = 0, armed = 0;\nfunction drag"
+    "Start(x, y) { x0 = x; y0 = y; t0 = Date.now(); armed = 1; }\nfunction dragEnd(x, y) {\nif (!armed) return;\narmed = 0;\nvar dx = x - x0, dy = y - y0;\n"
+    "if (Date.now() - t0 > 700) return;\nif (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.6) modStep(dx < 0 \? 1 : -1);\nelse if (dy > 90 && Math.a"
+    "bs(dy) > Math.abs(dx) * 1.6) closeMod();\n}\nif (stage) {\nif (global.PointerEvent) {\nstage.addEventListener('pointerdown', function (e) {\nif (e.poi"
+    "nterType === 'mouse' && e.button !== 0) return;\ndragStart(e.clientX, e.clientY);\nif (e.pointerType === 'mouse') e.preventDefault();\n});\nstage.addE"
+    "ventListener('pointerup', function (e) { dragEnd(e.clientX, e.clientY); });\nstage.addEventListener('pointercancel', function () { armed = 0; });\nsta"
+    "ge.addEventListener('pointerleave', function () { armed = 0; });\n} else {\nstage.addEventListener('touchstart', function (e) {\nif (!e.touches || e.t"
+    "ouches.length !== 1) return;\ndragStart(e.touches[0].clientX, e.touches[0].clientY);\n}, { passive: true });\nstage.addEventListener('touchend', funct"
+    "ion (e) {\nif (!e.changedTouches || !e.changedTouches.length) return;\ndragEnd(e.changedTouches[0].clientX, e.changedTouches[0].clientY);\n}, { passiv"
+    "e: true });\n}\n}\ndocument.addEventListener('keydown', function (e) {\nif (e.key === 'Escape' && $('dl-choice').className.indexOf('on') >= 0) {\nclos"
+    "eDlChoice();\nreturn;\n}\nif ($('mod').className.indexOf('on') < 0) return;\nif (e.key === 'ArrowRight') modStep(1);\nelse if (e.key === 'ArrowLeft') "
+    "modStep(-1);\nelse if (e.key === 'Escape') closeMod();\n});\n}\nfunction bindDragScroll() {\nif (!global.PointerEvent) return;\neach(document.querySel"
+    "ectorAll('.bar,.subbar,.chips'), function (row) {\nvar px = 0, sl = 0, on = 0, moved = 0;\nrow.addEventListener('pointerdown', function (e) {\nmoved ="
+    " 0;\nif (e.pointerType === 'touch' || e.button !== 0) return;\nif (row.scrollWidth <= row.clientWidth + 1) return;\npx = e.clientX; sl = row.scrollLef"
+    "t; on = 1;\n});\nrow.addEventListener('pointermove', function (e) {\nif (!on) return;\nvar d = e.clientX - px;\nif (!moved && Math.abs(d) < 4) return;"
+    "\nmoved = 1;\nrow.scrollLeft = sl - d;\ne.preventDefault();\ne.stopPropagation();\n});\nfunction stop() { on = 0; }\nrow.addEventListener('pointerup',"
+    " stop);\nrow.addEventListener('pointercancel', stop);\nrow.addEventListener('pointerleave', stop);\nrow.addEventListener('click', function (e) {\nif ("
+    "moved) { e.preventDefault(); e.stopPropagation(); }\n}, true);\n});\n}\nfunction bindInfinite() {\nif (!global.IntersectionObserver) return;\nvar sent"
+    "inel = $('endline');\nS.io = new IntersectionObserver(function (ents) {\nfor (var i = 0; i < ents.length; i++) {\nif (ents[i].isIntersecting && $('btn"
+    "-more').style.display !== 'none') loadMore();\n}\n}, { rootMargin: '600px' });\nS.io.observe($('btn-more'));\nif (sentinel) S.io.observe(sentinel);\n}"
+    "\nfunction init() {\napplyTheme(load(LS.theme) || 'auto');\nvar d = load(LS.dens); if (d === 's' || d === 'm' || d === 'l') S.dens = d;\nvar g = load("
+    "LS.grp); if (g === '0') S.grpDate = 0;\napplyLang();\nsetDens(S.dens);\n$('btn-grp').className = 'chip sm' + (S.grpDate \? ' on' : '');\n$('btn-grp')."
+    "textContent = T(S.grpDate \? 'group.byDate' : 'group.flat');\nbindGestures();\nbindDragScroll();\nbindInfinite();\nloadMore();\nupdateStatline();\nS.s"
+    "tatTmr = setInterval(updateStatline, 15000);\n}\nglobal.Z = {\nswTab: swTab, setF: setF, setDate: setDate, toggleGrp: toggleGrp,\nsetDens: setDens, lo"
+    "adMore: loadMore, refreshCur: refreshCur, toggleAll: toggleAll, clearSel: clearSel,\nopenSdMode: openSdMode, fsUp: fsUp, openMod: openMod, closeMod: c"
+    "loseMod, modStep: modStep,\ndlSel: dlSel, chooseDl: chooseDl, closeDlChoice: closeDlChoice,\npushSel: pushSel, pushPending: pushPending,\nfillMyIp: fi"
+    "llMyIp, saveCfg: saveCfg, loadCfg: loadCfg, eye: eye,\ncycleTheme: cycleTheme, T: T, _s: S, _init: init\n};\nif (document.readyState === 'loading') do"
+    "cument.addEventListener('DOMContentLoaded', init);\nelse init();\n})(window);</script></body></html>"
     ;
 
 static const char g_zvp_share_auth_html[] = ZVP_WEB_AUTH_ACTIVE;

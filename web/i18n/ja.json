@@ -52,6 +52,7 @@
   "fs.download": "保存",
 
   "cfg.wifi.title": "Wi-Fi モードとアクセスポイント / ルーター",
+  "cfg.autoStart": "起動時に自動でファイル共有を開始",
   "cfg.wifi.mode": "動作モード",
   "cfg.wifi.ap": "5G AP — カメラがアクセスポイントになる",
   "cfg.wifi.sta": "STA — 既存のルーターに接続（DHCP）",

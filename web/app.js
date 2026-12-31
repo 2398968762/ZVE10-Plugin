@@ -777,7 +777,7 @@ var TXT_KEYS = ['wifi_mode', 'ap_ssid', 'ap_channel', 'sta_ssid', 'http_pin',
 /* The camera reports whether each password is stored, never the password
    itself, so these three are write-only: blank means "keep what is there". */
 var PASS_KEYS = ['ap_pass', 'sta_pass', 'ftp_pass'];
-var CHK_KEYS = ['ftp_enabled', 'ftp_auto_push', 'ftp_include_raw'];
+var CHK_KEYS = ['auto_start', 'ftp_enabled', 'ftp_auto_push', 'ftp_include_raw'];
 function loadCfg() {
   fetch('/api/config', { cache: 'no-store' }).then(res).then(function (c) {
     TXT_KEYS.forEach(function (k) { var el = $(k); if (el && c[k] !== undefined) el.value = c[k]; });

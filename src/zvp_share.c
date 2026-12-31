@@ -330,6 +330,7 @@ void zvp_share_config_set_defaults(zvp_share_config_t *cfg)
     cfg->ftp_enabled = 0u;
     cfg->ftp_auto_push = 0u;
     cfg->ftp_include_raw = 0u;
+    cfg->auto_start = 0u;
     cfg->http_port = ZVP_SHARE_DEFAULT_HTTP_PORT;
     cfg->http_pin[0] = '\0';
     snprintf(cfg->ap_ssid, sizeof(cfg->ap_ssid), "ZVE10-Share");
@@ -408,6 +409,8 @@ int zvp_share_config_parse_ini(zvp_share_config_t *cfg, const char *ini_text, si
             tmp.ftp_auto_push = (atoi(val) != 0) ? 1u : 0u;
         } else if (strcmp(key, "ftp_include_raw") == 0) {
             tmp.ftp_include_raw = (atoi(val) != 0) ? 1u : 0u;
+        } else if (strcmp(key, "auto_start") == 0) {
+            tmp.auto_start = (atoi(val) != 0) ? 1u : 0u;
         } else if (strcmp(key, "ftp_url") == 0) {
             copy_sanitized_line(tmp.ftp_url, sizeof(tmp.ftp_url), val);
         } else if (strcmp(key, "ftp_user") == 0) {
@@ -440,6 +443,7 @@ int zvp_share_config_format_ini(const zvp_share_config_t *cfg, char *out_buf, si
         "ftp_enabled=%u\n"
         "ftp_auto_push=%u\n"
         "ftp_include_raw=%u\n"
+        "auto_start=%u\n"
         "ftp_url=%s\n"
         "ftp_user=%s\n"
         "ftp_pass=%s\n"
@@ -455,6 +459,7 @@ int zvp_share_config_format_ini(const zvp_share_config_t *cfg, char *out_buf, si
         (unsigned)cfg->ftp_enabled,
         (unsigned)cfg->ftp_auto_push,
         (unsigned)cfg->ftp_include_raw,
+        (unsigned)cfg->auto_start,
         cfg->ftp_url,
         cfg->ftp_user,
         cfg->ftp_pass,
@@ -1387,10 +1392,11 @@ size_t zvp_share_build_config_json(const zvp_share_ctx_t *ctx, char *out_buf, si
     size_t pos = (size_t)snprintf(
         out_buf, cap,
         "{\"wifi_mode\":%u,\"ap_channel\":%u,\"http_port\":%u,"
-        "\"ftp_enabled\":%u,\"ftp_auto_push\":%u,\"ftp_include_raw\":%u,"
+        "\"ftp_enabled\":%u,\"ftp_auto_push\":%u,\"ftp_include_raw\":%u,\"auto_start\":%u,"
         "\"ap_pass_set\":%u,\"sta_pass_set\":%u,\"ftp_pass_set\":%u,\"ap_ssid\":",
         (unsigned)c->wifi_mode, (unsigned)c->ap_channel, (unsigned)c->http_port,
         (unsigned)c->ftp_enabled, (unsigned)c->ftp_auto_push, (unsigned)c->ftp_include_raw,
+        (unsigned)c->auto_start,
         c->ap_pass[0] ? 1u : 0u, c->sta_pass[0] ? 1u : 0u, c->ftp_pass[0] ? 1u : 0u);
     pos = append_json_str(out_buf, cap, pos, c->ap_ssid);
     /* 绝不通过 HTTP 接口明文回传 Wi-Fi / FTP 密码 */
@@ -1470,6 +1476,7 @@ int zvp_share_apply_config_json(zvp_share_ctx_t *ctx, const char *json, size_t l
     if (extract_json_int_field(json, len, "ftp_enabled", &iv)) tmp.ftp_enabled = iv ? 1u : 0u;
     if (extract_json_int_field(json, len, "ftp_auto_push", &iv)) tmp.ftp_auto_push = iv ? 1u : 0u;
     if (extract_json_int_field(json, len, "ftp_include_raw", &iv)) tmp.ftp_include_raw = iv ? 1u : 0u;
+    if (extract_json_int_field(json, len, "auto_start", &iv)) tmp.auto_start = iv ? 1u : 0u;
 
     if (extract_json_str_field(json, len, "ap_ssid", sval, sizeof(sval)) && sval[0]) {
         copy_sanitized_line(tmp.ap_ssid, sizeof(tmp.ap_ssid), sval);
@@ -1634,6 +1641,15 @@ int zvp_share_toggle_ftp_auto(zvp_share_ctx_t *ctx)
     } else {
         ctx->cfg.ftp_auto_push = 0u;
     }
+    ctx->config_dirty = true;
+    (void)zvp_share_save_config(ctx);
+    return 0;
+}
+
+int zvp_share_toggle_auto_start(zvp_share_ctx_t *ctx)
+{
+    if (!ctx) return -1;
+    ctx->cfg.auto_start = ctx->cfg.auto_start ? 0u : 1u;
     ctx->config_dirty = true;
     (void)zvp_share_save_config(ctx);
     return 0;

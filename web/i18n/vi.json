@@ -52,6 +52,7 @@
   "fs.download": "Tải",
 
   "cfg.wifi.title": "Chế độ Wi-Fi, điểm phát và router",
+  "cfg.autoStart": "Tự bật chia sẻ khi khởi động",
   "cfg.wifi.mode": "Chế độ",
   "cfg.wifi.ap": "5G AP — máy ảnh tự phát sóng",
   "cfg.wifi.sta": "STA — vào router có sẵn (DHCP)",

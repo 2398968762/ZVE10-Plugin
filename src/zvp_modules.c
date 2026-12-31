@@ -833,9 +833,14 @@ static const zvp_module_t k_mod_wifi = {
 
 #if ZVP_FEAT_FILE_SHARE
 extern bool zvp_ui_share_subpage_is_open(void);
+static bool     s_share_auto_start_done = false;
+static uint64_t s_share_init_ms = 0u;
+
 static int mod_share_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     (void)c1_code;
+    s_share_auto_start_done = false;
+    s_share_init_ms = 0u;
     zvp_share_platform_ops_t ops;
     memset(&ops, 0, sizeof(ops));
 #if !defined(ZVP_HOST_TEST)
@@ -850,11 +855,32 @@ static bool mod_share_tick(zvp_runtime_t *rt, uint64_t now_ms,
                            bool *out_need_ui_refresh, bool *out_need_overlay_sync)
 {
     (void)out_need_overlay_sync;
+    if (s_share_init_ms == 0u) {
+        s_share_init_ms = now_ms;
+    }
 #if !defined(ZVP_HOST_TEST)
     if (rt->share.state == ZVP_SHARE_OFF && !rt->share.desired_enabled && !rt->share.busy) {
         zvp_share_plat_on_resume();
     }
 #endif
+    /* 开机稳定 3.5 秒后自动开启一次文件共享（STA 缺 SSID 时跳过，不阻断开机且不循环重试） */
+    if (!s_share_auto_start_done) {
+        if (rt->share.cfg.auto_start == 0u) {
+            s_share_auto_start_done = true;
+        } else if (now_ms >= s_share_init_ms && (now_ms - s_share_init_ms) >= 3500u) {
+            s_share_auto_start_done = true;
+            if (!rt->share.desired_enabled && rt->share.state == ZVP_SHARE_OFF && !rt->share.busy) {
+                if (rt->share.cfg.wifi_mode == ZVP_SHARE_WIFI_STA && !rt->share.cfg.sta_ssid[0]) {
+                    zvp_logf("[share] auto_start skipped: STA SSID empty");
+                } else {
+                    zvp_logf("[share] auto_start -> enabling wireless share (mode=%u)",
+                             (unsigned)rt->share.cfg.wifi_mode);
+                    (void)zvp_share_set_enabled(&rt->share, true);
+                    if (out_need_ui_refresh) *out_need_ui_refresh = true;
+                }
+            }
+        }
+    }
     bool sub_open = false;
 #if !defined(ZVP_HOST_TEST)
     sub_open = zvp_ui_share_subpage_is_open();
