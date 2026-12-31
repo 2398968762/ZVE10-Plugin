@@ -958,6 +958,12 @@ static uint8_t pick_and_bind_slot_for_item(zvp_sound_mgr_t *mgr,
             }
         }
         if (!found_free) {
+            uint32_t vst = 0u;
+            if (sys_snd) {
+                (void)find_adf_slot_idx(sys_snd, chosen, &vst, NULL);
+            }
+            sound_logf("sound warn: adfTable 无空闲保留槽位，回退槽位=0x%02x st=%u",
+                       (unsigned)chosen, (unsigned)vst);
             mgr->slot_cursor = (mgr->slot_cursor + 1u) % n;
         }
         mgr->evict_count++;
