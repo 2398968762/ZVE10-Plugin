@@ -2255,11 +2255,11 @@ static void imaging_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt)
                      (unsigned)rt->flog.failed_count);
         } else {
             snprintf(fg_sum, sizeof(fg_sum), "%s",
-                     ZVP_TR("写 filter_log.csv",
-                            "filter_log.csv",
-                            "filter_log.csv",
-                            "filter_log.csv",
-                            "filter_log.csv", "filter_log.csv", "寫 filter_log.csv"));
+                     ZVP_TR("写 LOGS/FLOG.CSV",
+                            "LOGS/FLOG.CSV",
+                            "LOGS/FLOG.CSV",
+                            "LOGS/FLOG.CSV",
+                            "LOGS/FLOG.CSV", "LOGS/FLOG.CSV", "寫 LOGS/FLOG.CSV"));
         }
         zvp_ui_set_label_if_changed(s_img.lbl_flog_desc, fg_sum);
     }

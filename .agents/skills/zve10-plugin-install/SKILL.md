@@ -214,7 +214,7 @@ uv run python tools/probe_zve10_runtime.py --reboot; if ($LASTEXITCODE -eq 0) { 
 ### Step 6（可选）：导入快门音效、自定义滤镜包与人像姿势包到 SD 卡
 
 - **自定义快门音**：将 `assets/sounds/` 中的 `.WAV` 文件复制到 SD 卡 `/PRIVATE/M4ROOT/GENERAL/SOUNDS/` 目录下。
-- **自定义滤镜包**：将 `ZPLOOK01` 格式的 `.zplook` 滤镜包复制到 SD 卡 `/ZVP/` 或 `/PRIVATE/SONY/PRO/LUT/` 目录下，在主拍摄画面 **左缘向右滑** 呼出滤镜抽屉，点击顶栏 `SD导入` 图标即可热加载。如需自行从 `.cube/.xmp/.dcp`/参考图训练与打包，参见 [`.agents/skills/zve10-look-train/SKILL.md`](../zve10-look-train/SKILL.md)。
+- **自定义滤镜包**：将 `ZPLOOK01` 格式的 `.zplook` 滤镜包复制到 SD 卡 `/ZVP/LUTS/` 目录下（不再兼容旧路径），在主拍摄画面 **左缘向右滑** 呼出滤镜抽屉，点击顶栏 `SD导入` 图标即可热加载。如需自行从 `.cube/.xmp/.dcp`/参考图训练与打包，参见 [`.agents/skills/zve10-look-train/SKILL.md`](../zve10-look-train/SKILL.md)。
 - **人像姿势线稿包（`.zppose`）**：
   - 线稿支持 **AI 文生图从零生成**、**AI 图生图根据真实照片重绘并扩展 5 视角**、**本地算法 `--from-photo` 抽线** 及 **现成线稿转化**；完整视觉规格、现成提示词模板与分包验收流请参见 [`.agents/skills/zve10-pose-pack/SKILL.md`](../zve10-pose-pack/SKILL.md)。
   - 将线稿目录打包为紧凑 2-bit RLE `.zppose` 包（整包 `<= 512 KiB` 时开启期间常驻 RAM，切姿势/切角度 `< 5ms` 零卡顿，且支持 `2×3` 多预览图库缩略图）：

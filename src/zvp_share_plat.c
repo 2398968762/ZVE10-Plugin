@@ -1386,12 +1386,8 @@ static bool detect_existing_ipv4(char *out_ip, size_t ip_cap, char *out_if, size
 static int share_plat_import_sd_wifi_conf(char *buf, size_t cap, size_t *out_len)
 {
     static const char *const k_paths[] = {
-        "B:/zvp_wifi.conf",
-        "B:/ZVP_WIFI.CONF",
-        "B:/ZVP/zvp_wifi.conf",
-        "A:/zvp_wifi.conf",
-        "A:/ZVP_WIFI.CONF",
-        "A:/ZVP/zvp_wifi.conf",
+        "B:/ZVP/CONFIG/WIFI.CNF",
+        "A:/ZVP/CONFIG/WIFI.CNF",
     };
     if (!buf || cap == 0u || !out_len) return -EINVAL;
     for (size_t i = 0u; i < sizeof(k_paths) / sizeof(k_paths[0]); ++i) {

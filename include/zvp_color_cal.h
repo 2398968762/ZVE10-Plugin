@@ -116,7 +116,7 @@ typedef enum {
 } zvp_cal_monitor_lut_t;
 
 /* 仅监看伪色模式（叠加于当前监看还原曲线，仅改机背 LCD，不写入录制） */
-#define ZVP_CAL_FC_SD_PATH           "A:/ZVP/FALSECOLOR.TXT"
+#define ZVP_CAL_FC_SD_PATH           "A:/ZVP/CONFIG/FC.TXT"
 #define ZVP_CAL_FC_ALT_PATH          "/setting/zvp/false_color.txt"
 
 /* 阈值单位：Rec.709 显示 IRE（0..100，经当前监看还原曲线并按曲线白点归一化后的显示亮度）
@@ -215,7 +215,7 @@ typedef struct zvp_color_cal_ctx {
     uint8_t           monitor_lut;   /* zvp_cal_monitor_lut_t (ZVP_CAL_MON_*) 仅屏显还原 LUT，零污染原片 */
     bool              false_color;   /* 仅监看伪色模式（叠加于 monitor_lut 还原曲线） */
     zvp_cal_falsecolor_cfg_t fc_cfg; /* 伪色阈值（Rec.709 IRE，SD 卡配置加载） */
-    bool              fc_cfg_bad;    /* FALSECOLOR.TXT present but invalid: shown in the status line / 配置无效 */
+    bool              fc_cfg_bad;    /* FC.TXT present but invalid: shown in the status line / 配置无效 */
     zvp_cal_params_t  params;        /* 当前亮度档位 8 轴参数 (与 profiles[active_bright] 同步) */
     zvp_cal_profile_t profiles[ZVP_CAL_BRIGHT_COUNT];
 

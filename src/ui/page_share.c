@@ -354,11 +354,11 @@ static void share_ap_rebuild_list(const zvp_runtime_t *rt)
             } else {
                 zvp_ui_set_label_if_changed(
                     s_sh.ap_lbl_hint,
-                    ZVP_TR("点击右上「扫描」搜寻路由器，或点「导入SD」读取 zvp_wifi.conf",
-                           "Tap Scan to find routers, or Import SD for zvp_wifi.conf",
+                    ZVP_TR("点击右上「扫描」搜寻路由器，或点「导入SD」读取 ZVP/CONFIG/WIFI.CNF",
+                           "Tap Scan to find routers, or Import SD for ZVP/CONFIG/WIFI.CNF",
                            "Chạm Quét để tìm Wi-Fi hoặc Nhập SD",
                            "右上の「スキャン」または「SD読込」を選択",
-                           "แตะสแกนเพื่อหาเราเตอร์ หรือนำเข้า SD", "Ketuk Pindai untuk cari router, atau Muat SD untuk zvp_wifi.conf", "點選右上「掃描」搜尋路由器，或點「匯入SD」讀取 zvp_wifi.conf"));
+                           "แตะสแกนเพื่อหาเราเตอร์ หรือนำเข้า SD", "Ketuk Pindai untuk cari router, atau Muat SD untuk ZVP/CONFIG/WIFI.CNF", "點選右上「掃描」搜尋路由器，或點「匯入SD」讀取 ZVP/CONFIG/WIFI.CNF"));
             }
             zvp_ui_set_hidden_if_changed(s_sh.ap_lbl_hint, false);
         }
@@ -475,11 +475,11 @@ static void on_ap_sd_clicked(lv_event_t *e)
     } else if (s_sh.ap_lbl_hint) {
         zvp_ui_set_label_if_changed(
             s_sh.ap_lbl_hint,
-            ZVP_TR("未在 SD 卡找到 zvp_wifi.conf (ssid=/psk=)",
-                   "No zvp_wifi.conf found on SD card",
-                   "Không thấy zvp_wifi.conf trên SD",
-                   "SDに zvp_wifi.conf がありません",
-                   "ไม่พบ zvp_wifi.conf บน SD", "zvp_wifi.conf tidak ada di SD", "未在 SD 卡找到 zvp_wifi.conf (ssid=/psk=)"));
+            ZVP_TR("未找到 ZVP/CONFIG/WIFI.CNF (ssid=/psk=)",
+                   "No ZVP/CONFIG/WIFI.CNF on SD card",
+                   "Không thấy ZVP/CONFIG/WIFI.CNF trên SD",
+                   "SDに ZVP/CONFIG/WIFI.CNF がありません",
+                   "ไม่พบ ZVP/CONFIG/WIFI.CNF บน SD", "ZVP/CONFIG/WIFI.CNF tidak ada di SD", "未找到 ZVP/CONFIG/WIFI.CNF (ssid=/psk=)"));
         zvp_ui_set_hidden_if_changed(s_sh.ap_lbl_hint, false);
     }
 }

@@ -606,6 +606,16 @@ int zvp_hal_write_sd_file(const char *dir, const char *path, const void *buf, si
         }
         zvp_hal_fsys_io_lock();
         if (dir && dir[0] && s_fsys_mkdir) {
+            const char *slash = strrchr(dir, '/');
+            if (slash && slash > dir + 2) {
+                char parent[128];
+                size_t plen = (size_t)(slash - dir);
+                if (plen < sizeof(parent)) {
+                    memcpy(parent, dir, plen);
+                    parent[plen] = '\0';
+                    (void)s_fsys_mkdir(parent);
+                }
+            }
             (void)s_fsys_mkdir(dir);
         }
         int fh = -1;
@@ -638,6 +648,16 @@ int zvp_hal_write_sd_file(const char *dir, const char *path, const void *buf, si
         return err;
     }
     if (dir && dir[0]) {
+        const char *slash = strrchr(dir, '/');
+        if (slash && slash > dir + 1) {
+            char parent[128];
+            size_t plen = (size_t)(slash - dir);
+            if (plen < sizeof(parent)) {
+                memcpy(parent, dir, plen);
+                parent[plen] = '\0';
+                (void)mkdir(parent, 0755);
+            }
+        }
         if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
             return -(errno > 0 ? errno : EIO);
         }
@@ -720,6 +740,16 @@ int zvp_hal_append_sd_file_hdr(const char *dir, const char *path,
         }
         zvp_hal_fsys_io_lock();
         if (dir && dir[0] && s_fsys_mkdir) {
+            const char *slash = strrchr(dir, '/');
+            if (slash && slash > dir + 2) {
+                char parent[128];
+                size_t plen = (size_t)(slash - dir);
+                if (plen < sizeof(parent)) {
+                    memcpy(parent, dir, plen);
+                    parent[plen] = '\0';
+                    (void)s_fsys_mkdir(parent);
+                }
+            }
             (void)s_fsys_mkdir(dir);
         }
         int fh = -1;
@@ -744,6 +774,16 @@ int zvp_hal_append_sd_file_hdr(const char *dir, const char *path,
     }
 
     if (dir && dir[0]) {
+        const char *slash = strrchr(dir, '/');
+        if (slash && slash > dir + 1) {
+            char parent[128];
+            size_t plen = (size_t)(slash - dir);
+            if (plen < sizeof(parent)) {
+                memcpy(parent, dir, plen);
+                parent[plen] = '\0';
+                (void)mkdir(parent, 0755);
+            }
+        }
         if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
             return -(errno > 0 ? errno : EIO);
         }
@@ -1011,7 +1051,7 @@ int zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, ui
 
     if (s_fsys_mounts && s_fsys_find_first && s_fsys_find_next) {
         uint32_t drives = s_fsys_mounts();
-        static const char *const k_sub_dirs[] = { "ZVP", "PRIVATE/SONY/PRO/LUT" };
+        static const char *const k_sub_dirs[] = { "ZVP/LUTS" };
         /* 优先扫 B:..Z:（真机 SD 卡多位于 B:），再扫 A: */
         for (uint32_t pass = 0u; pass < 2u && count < max_items; pass++) {
             uint32_t start = (pass == 0u) ? 1u : 0u;
@@ -1028,7 +1068,7 @@ int zvp_hal_scan_sd_bundles(zvp_lut_sd_item_t *out_items, uint32_t max_items, ui
     }
 
     static const char *const k_posix_dirs[] = {
-        "/setting/zvp/bundles", "/mnt/sd/ZVP", "/mnt/sd/PRIVATE/SONY/PRO/LUT", "/tmp/zvp_import"
+        "/setting/zvp/bundles", "/mnt/sd/ZVP/LUTS"
     };
     for (size_t i = 0u; i < sizeof(k_posix_dirs) / sizeof(k_posix_dirs[0]) && count < max_items; i++) {
         scan_posix_dir(k_posix_dirs[i], out_items, max_items, &count, scratch);
@@ -1593,6 +1633,16 @@ int zvp_hal_write_motion_photo_sd(const char *parent_dir, const char *dir,
             (void)s_fsys_mkdir(parent_dir);
         }
         if (dir && dir[0] && s_fsys_mkdir) {
+            const char *slash = strrchr(dir, '/');
+            if (slash && slash > dir + 2) {
+                char parent[128];
+                size_t plen = (size_t)(slash - dir);
+                if (plen < sizeof(parent)) {
+                    memcpy(parent, dir, plen);
+                    parent[plen] = '\0';
+                    (void)s_fsys_mkdir(parent);
+                }
+            }
             (void)s_fsys_mkdir(dir);
         }
         int rfh = -1;

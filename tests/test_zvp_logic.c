@@ -11972,7 +11972,7 @@ static void test_filter_log_pipeline(void)
     assert(ctx.failed_count == 0u);
     assert(strcmp(ctx.last_file, "DSC03479.JPG") == 0);
     assert(strcmp(ctx.last_look, "HNCS_X2D") == 0);
-    assert(strcmp(g_flog_mock.csv_path, "A:/ZVP/filter_log.csv") == 0);
+    assert(strcmp(g_flog_mock.csv_path, "A:/ZVP/LOGS/FLOG.CSV") == 0);
     assert(g_flog_mock.append_calls == 2u);
     assert(strstr(g_flog_mock.logs[1], "[cap] DSC03479.ARW <- slot=55 HNCS_X2D con=+1") != NULL);
     assert(strstr(g_flog_mock.logs[2], "[cap] DSC03479.JPG <- slot=55 HNCS_X2D con=+1") != NULL);
@@ -11982,14 +11982,14 @@ static void test_filter_log_pipeline(void)
     assert(first_hdr != NULL);
     assert(strstr(first_hdr + 10, "file,path,slot,") == NULL);
 
-    /* 4. Issue #114: FAT32 拒绝 filter_log.csv (0x80000041) -> 同盘符回退 FLOG.CSV */
+    /* 4. B 盘路径与严格 8.3 短名验证：统一写入 ZVP/LOGS/FLOG.CSV */
     g_flog_mock.fat32_strict = true;
     zvp_filter_log_note_photo_write("B:\\DCIM\\10461218\\DSC00468.JPG", 6);
     assert(zvp_filter_log_tick(&ctx, 2000u));
     assert(ctx.recorded_count == 3u);
     assert(ctx.failed_count == 0u);
-    assert(strcmp(g_flog_mock.csv_path, "B:/ZVP/FLOG.CSV") == 0);
-    assert(strcmp(ctx.last_sd_path, "B:/ZVP/FLOG.CSV") == 0);
+    assert(strcmp(g_flog_mock.csv_path, "B:/ZVP/LOGS/FLOG.CSV") == 0);
+    assert(strcmp(ctx.last_sd_path, "B:/ZVP/LOGS/FLOG.CSV") == 0);
     g_flog_mock.fat32_strict = false;
 
     /* 5. 开关持久化与复位 */

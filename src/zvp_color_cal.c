@@ -917,10 +917,10 @@ static int load_falsecolor_cfg(zvp_color_cal_ctx_t *ctx)
     size_t got = 0u;
     bool have = false;
     if (ctx->ops.read_sd_file) {
-        /* 优先 A:/ZVP/FALSECOLOR.TXT，再回退 B:..Z:（真机 SD 卡可能挂载在其他盘符） */
+        /* 仅读取 ZVP/CONFIG/FC.TXT（8.3 规范），优先 A: 再回退 B:..Z: */
         for (uint32_t d = 0u; d < 26u; ++d) {
             char path[32];
-            snprintf(path, sizeof(path), "%c:/ZVP/FALSECOLOR.TXT", (char)('A' + d));
+            snprintf(path, sizeof(path), "%c:/ZVP/CONFIG/FC.TXT", (char)('A' + d));
             got = 0u;
             if (ctx->ops.read_sd_file(path, buf, sizeof(buf) - 1u, &got) == 0 && got > 0u) {
                 have = true;
@@ -1528,7 +1528,7 @@ int zvp_color_cal_set_false_color(zvp_color_cal_ctx_t *ctx, bool enable, bool pe
     }
     cancel_boot_reapply(ctx);
     if (enable && !ctx->false_color) {
-        /* 每次开启时重读 SD 卡配置，用户改完 FALSECOLOR.TXT 重新开关即可生效 */
+        /* 每次开启时重读 SD 卡配置，用户改完 CONFIG/FC.TXT 重新开关即可生效 */
         (void)load_falsecolor_cfg(ctx);
     }
     ctx->false_color = enable;
