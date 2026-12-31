@@ -163,17 +163,29 @@ uv run python tools/probe_zve10_runtime.py --cam-py <path-to-cam.py> --check
 - `preload=` 当前状态（初次为 `NONE` 或已配置值）；
 - `verify firmware bytes on disk` 与期望字节一致（`90 b5 95 b0` 与 `20`）。
 
-### Step 3：按选定版本清理旧文件与日志并推送插件到相机 `/log`
+### Step 3：安装前清理前序旧缓存并推送插件到相机 `/log`
 
-```powershell
-# 推送从 GitHub Releases / Actions 下载的 .so（示例为中文完整版）：
-uv run python tools/probe_zve10_runtime.py --so build-release/libzve10plugin-full-zh.so --stage-tmp
+1. **先显式清理前序旧缓存与历史残留（必做）**：
+   - 在推送新版本 `.so` 之前，先执行 `--clean` 清除历史旧路径插件与 `.bak` 备份、`/tmp/jiritsu/_zvp_*` 中转残留、`*.zvp_tmp_*` 未完成临时文件以及 `/log`/`/tmp` 下的历史调试日志，避免前序残留干扰本次安装或占用 `/log` 空间：
+     ```powershell
+     uv run python tools/probe_zve10_runtime.py --clean
+     ```
+   - 若此前触发过开机看门狗或异常重启，一并清零旧看门狗计数：
+     ```powershell
+     uv run python tools/probe_zve10_runtime.py --reset-boot-guard
+     ```
+   - **关于运行期旧缓存的保守处理**：默认保留用户校色 `/setting/zvc/cal.cfg`、无线共享 `/setting/zvc/share.ini` 与机内 LUT `/setting/zvp/zvp_looks.zplook`；仅当用户从**老版本跨大版本升级**或反馈设置错乱/音效异常时，先向用户确认后再额外清理 `/tmp/zvp_shutter.bin` 或旧偏好 `/tmp/zvp_prefs.bin`（或直接在机内执行 `系统 -> 安全复位`）。
 
-# 或推送本地 build-arm* 编译产物（自动按语言探测 build-arm* 与 build-release/）：
-uv run python tools/probe_zve10_runtime.py --lang zh --stage-tmp
-```
+2. **推送新版本插件（自带二次清理）**：
+   ```powershell
+   # 推送从 GitHub Releases / Actions 下载的 .so（示例为中文完整版）：
+   uv run python tools/probe_zve10_runtime.py --so build-release/libzve10plugin-full-zh.so --stage-tmp
 
-确认输出末尾显示 `[成功] 已清理旧文件与日志并安全写入 /log/libzve10plugin.so。`（支持自动先清理旧路径插件与历史日志，并通过临时文件原子替换）。
+   # 或推送本地 build-arm* 编译产物（自动按语言探测 build-arm* 与 build-release/）：
+   uv run python tools/probe_zve10_runtime.py --lang zh --stage-tmp
+   ```
+
+确认输出末尾显示 `[成功] 已清理旧文件与日志并安全写入 /log/libzve10plugin.so。`（`--stage-tmp` 会在推送前再次清理旧路径/残留/日志，并在落位后二次清空日志防止旧日志混入）。
 
 ### Step 4：启用 `preload` 注入引导
 
