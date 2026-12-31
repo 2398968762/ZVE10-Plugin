@@ -78,8 +78,12 @@ int zvp_live_inject_xmp_jpg(const uint8_t *src_jpg, size_t src_len,
                             uint64_t mp4_size,
                             uint8_t **out_buf, size_t *out_len);
 
-/* 纯函数：从 clip_stem 生成 FAT32 8.3 短名（如 C0087 -> LVC0087.JPG） */
+/* 纯函数：从 clip_stem 生成 FAT32 8.3 短名（短名如 C0087 -> LVC0087.JPG；日期长名如 C20270101_0540 -> LV010540.JPG） */
 void zvp_live_make_out_name(const char *stem, char *out_name, size_t cap);
+
+/* 在 out_dir 内生成不与已有文件冲突的 FAT32 8.3 文件名（冲突时递增 L001xxxx.JPG .. L999xxxx.JPG） */
+int  zvp_live_resolve_unique_out_name(const char *out_dir, const char *stem,
+                                      char *out_name, size_t cap);
 
 /* 零阻塞：由 Fsys_Open 钩子记录新写入的 MP4 路径（独立 seqlock 单槽） */
 void zvp_live_photo_note_mp4_write(const char *path, int mode);

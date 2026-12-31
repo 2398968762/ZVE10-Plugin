@@ -295,6 +295,21 @@ int zvp_live_inject_xmp_jpg(const uint8_t *src_jpg, size_t src_len,
     return 0;
 }
 
+static size_t lp_extract_alnum(const char *stem, char *out, size_t cap)
+{
+    size_t n = 0u;
+    if (!stem || !out || cap == 0u) return 0u;
+    for (size_t i = 0u; stem[i] && n + 1u < cap; ++i) {
+        char c = stem[i];
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+            out[n++] = c;
+        }
+    }
+    out[n] = '\0';
+    return n;
+}
+
 void zvp_live_make_out_name(const char *stem, char *out_name, size_t cap)
 {
     if (!out_name || cap == 0u) return;
@@ -302,10 +317,13 @@ void zvp_live_make_out_name(const char *stem, char *out_name, size_t cap)
         snprintf(out_name, cap, "LVC0000.JPG");
         return;
     }
-    /* FAT32 8.3 短名：取最多 6 位后缀拼 LVxxxxxx.JPG（例如 C0087 -> LVC0087.JPG） */
-    char clean[7];
+    /* FAT32 8.3 短名：
+     *   - 短名 (<=6 字符，如默认 C0087) 保持 LV + stem -> LVC0087.JPG
+     *   - 长名 (>6 字符，如日期命名 C20270101_0540) 去下划线取末尾 6 位 -> LV010540.JPG
+     * 避免日期命名模式下前 6 位长期固定为 C20270 导致每次覆盖。 */
+    char clean[32];
     size_t n = 0u;
-    for (size_t i = 0u; stem[i] && n < 6u; ++i) {
+    for (size_t i = 0u; stem[i] && n + 1u < sizeof(clean); ++i) {
         char c = stem[i];
         if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
         if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
@@ -315,9 +333,57 @@ void zvp_live_make_out_name(const char *stem, char *out_name, size_t cap)
     clean[n] = '\0';
     if (n == 0u) {
         snprintf(out_name, cap, "LVC0000.JPG");
-    } else {
-        snprintf(out_name, cap, "LV%s.JPG", clean);
+        return;
     }
+    if (n <= 6u) {
+        snprintf(out_name, cap, "LV%s.JPG", clean);
+        return;
+    }
+    char alnum[32];
+    size_t an = lp_extract_alnum(stem, alnum, sizeof(alnum));
+    if (an == 0u) {
+        snprintf(out_name, cap, "LVC0000.JPG");
+        return;
+    }
+    const char *tail = (an > 6u) ? (alnum + an - 6u) : alnum;
+    snprintf(out_name, cap, "LV%s.JPG", tail);
+}
+
+int zvp_live_resolve_unique_out_name(const char *out_dir, const char *stem,
+                                     char *out_name, size_t cap)
+{
+    if (!out_name || cap == 0u) return -EINVAL;
+    zvp_live_make_out_name(stem, out_name, cap);
+    if (!out_dir || !out_dir[0]) return 0;
+
+    char probe[160];
+    uint64_t ex_sz = 0u;
+    snprintf(probe, sizeof(probe), "%s/%s", out_dir, out_name);
+    if (zvp_hal_get_sd_file_size(probe, &ex_sz) != 0) {
+        return 0;
+    }
+
+    /* 发生同名冲突（如跨月同日同序号）：在 8.3 限制内递增 L001xxxx.JPG .. L999xxxx.JPG */
+    char alnum[32];
+    size_t an = lp_extract_alnum(stem, alnum, sizeof(alnum));
+    char tail4[5] = "0000";
+    if (an >= 4u) {
+        memcpy(tail4, alnum + an - 4u, 4u);
+    } else if (an > 0u) {
+        memcpy(tail4 + (4u - an), alnum, an);
+    }
+    tail4[4] = '\0';
+
+    for (unsigned seq = 1u; seq <= 999u; ++seq) {
+        char cand[16];
+        snprintf(cand, sizeof(cand), "L%03u%s.JPG", seq, tail4);
+        snprintf(probe, sizeof(probe), "%s/%s", out_dir, cand);
+        if (zvp_hal_get_sd_file_size(probe, &ex_sz) != 0) {
+            snprintf(out_name, cap, "%s", cand);
+            return 0;
+        }
+    }
+    return -EEXIST;
 }
 
 /* ============================================================================
@@ -458,7 +524,14 @@ static void *lp_worker_main(void *arg)
     snprintf(cover_jpg, sizeof(cover_jpg), "%c:/PRIVATE/M4ROOT/THMBNL/%sT01.JPG", drv, stem);
     snprintf(parent_dir, sizeof(parent_dir), "%c:/ZVP", drv);
     snprintf(out_dir, sizeof(out_dir), "%c:/ZVP/LIVE", drv);
-    zvp_live_make_out_name(stem, out_name, sizeof(out_name));
+    char base_name[32];
+    zvp_live_make_out_name(stem, base_name, sizeof(base_name));
+    int u_rc = zvp_live_resolve_unique_out_name(out_dir, stem, out_name, sizeof(out_name));
+    if (u_rc == 0 && strcmp(out_name, base_name) != 0) {
+        zvp_logf("[live] name collision (%s exists), using %s", base_name, out_name);
+    } else if (u_rc != 0) {
+        zvp_logf("[live] warn: no unique filename for stem=%s, fallback %s", stem, out_name);
+    }
     snprintf(out_path, sizeof(out_path), "%s/%s", out_dir, out_name);
 
     /* 等待原厂把 MP4 封尾与 THMBNL 写完（最多等 2.5 秒，每 250ms 探测一次） */

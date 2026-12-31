@@ -148,13 +148,48 @@ int main(void)
     assert(strstr(xmp, "Item:Padding=\"0\"") != NULL);
     assert(strstr(xmp, "video/mp4") != NULL);
 
-    /* 2. 8.3 短名验证 */
+    /* 2. 8.3 短名验证（兼容默认短名与日期长名，防覆盖） */
     char nm[32];
     zvp_live_make_out_name("C0087", nm, sizeof(nm));
     assert(strcmp(nm, "LVC0087.JPG") == 0);
     zvp_live_make_out_name("c9801z01", nm, sizeof(nm));
     assert(strlen(nm) <= 12u); /* 8 + '.' + 3 */
-    assert(strcmp(nm, "LVC9801Z.JPG") == 0);
+    assert(strcmp(nm, "LV801Z01.JPG") == 0);
+    /* Issue #206: 日期命名模式下前 6 位相同（C20270），必须取末尾 6 位避免覆盖 */
+    zvp_live_make_out_name("C20270101_0540", nm, sizeof(nm));
+    assert(strlen(nm) <= 12u);
+    assert(strcmp(nm, "LV010540.JPG") == 0);
+    zvp_live_make_out_name("C20270101_0541", nm, sizeof(nm));
+    assert(strcmp(nm, "LV010541.JPG") == 0);
+    zvp_live_make_out_name("", nm, sizeof(nm));
+    assert(strcmp(nm, "LVC0000.JPG") == 0);
+
+    /* 2b. 同名冲突自动避让（跨月同日同序号） */
+    {
+        char cdir[] = "/tmp/zvp_live_uniq_XXXXXX";
+        assert(mkdtemp(cdir) != NULL);
+        char p0[256], p1[256];
+        assert(zvp_live_resolve_unique_out_name(cdir, "C20270101_0540", nm, sizeof(nm)) == 0);
+        assert(strcmp(nm, "LV010540.JPG") == 0);
+        snprintf(p0, sizeof(p0), "%s/%s", cdir, nm);
+        FILE *fp = fopen(p0, "wb");
+        assert(fp != NULL);
+        fputc(0x55, fp);
+        fclose(fp);
+        assert(zvp_live_resolve_unique_out_name(cdir, "C20270201_0540", nm, sizeof(nm)) == 0);
+        assert(strlen(nm) <= 12u);
+        assert(strcmp(nm, "L0010540.JPG") == 0);
+        snprintf(p1, sizeof(p1), "%s/%s", cdir, nm);
+        fp = fopen(p1, "wb");
+        assert(fp != NULL);
+        fputc(0x66, fp);
+        fclose(fp);
+        assert(zvp_live_resolve_unique_out_name(cdir, "C20270301_0540", nm, sizeof(nm)) == 0);
+        assert(strcmp(nm, "L0020540.JPG") == 0);
+        (void)unlink(p0);
+        (void)unlink(p1);
+        (void)rmdir(cdir);
+    }
 
     /* 3. APP1 XMP 注入验证 */
     uint8_t fake_jpg[128];
