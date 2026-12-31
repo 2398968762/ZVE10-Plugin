@@ -218,7 +218,26 @@ extern const zvp_ui_page_ops_t g_zvp_ui_page_tools;
 #endif
 extern const zvp_ui_page_ops_t g_zvp_ui_page_control;
 extern const zvp_ui_page_ops_t g_zvp_ui_page_system;
-extern const zvp_ui_page_ops_t g_zvp_ui_page_keymap; /* 新增独立页：自定义按键 */
+
+/* 按键与 Fn 组合键二级子页（挂载在「操控」页内） */
+typedef enum {
+    ZVP_KM_MODE_KEYS = 0,
+    ZVP_KM_MODE_COMBO = 1,
+} zvp_km_mode_t;
+
+void zvp_ui_keymap_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
+                                 void (*on_exit)(zvp_ui_t *ui, zvp_km_mode_t mode));
+void zvp_ui_keymap_subpage_open(zvp_ui_t *ui, zvp_km_mode_t mode);
+void zvp_ui_keymap_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
+bool zvp_ui_keymap_subpage_on_key(zvp_ui_t *ui, zvp_runtime_t *rt, uint32_t act_mask);
+void zvp_ui_keymap_subpage_hide(void);
+void zvp_ui_keymap_subpage_reset(void);
+void zvp_ui_keymap_toggle_combos(zvp_runtime_t *rt);
+void zvp_ui_keymap_format_summaries(const zvp_runtime_t *rt,
+                                    char *keys_line1, size_t keys_line1_cap,
+                                    char *keys_line2, size_t keys_line2_cap,
+                                    char *combo_line, size_t combo_line_cap,
+                                    bool *out_combo_en);
 
 /* 二级子页与透明工作台接口 */
 #if ZVP_FEAT_BEAUTY_PROBE

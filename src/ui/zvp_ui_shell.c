@@ -27,7 +27,6 @@ static const zvp_ui_page_ops_t *const k_page_ops[ZVP_PAGE_COUNT] = {
 #endif
     &g_zvp_ui_page_control,
     &g_zvp_ui_page_system,
-    &g_zvp_ui_page_keymap,
 };
 
 static bool s_submode = false;
@@ -169,7 +168,6 @@ void zvp_ui_build(zvp_ui_t *ui)
         ZVP_TR("工具", "Tools", "Công", "ツール", "เครื่องมือ", "Alat", "工具"),
         ZVP_TR("操控", "Control", "Phím", "操作", "ควบคุม", "Kontrol", "操控"),
         ZVP_TR("系统", "System", "Hệ", "システム", "ระบบ", "Sistem", "系統"),
-        ZVP_TR("自定义按键", "Key Assign", "Phím tùy chỉnh", "カスタムキー", "ปุ่มกำหนดเอง", "Tombol Kustom", "自訂按鍵"),
     };
 
     s_submode = false;
@@ -218,13 +216,6 @@ void zvp_ui_build(zvp_ui_t *ui)
     int tab_x0 = 14;
     int tab_w = (s_vis_page_cnt <= 3) ? 140 : ((s_vis_page_cnt == 4) ? 120 : 100);
     int tab_step = (s_vis_page_cnt <= 3) ? 148 : ((s_vis_page_cnt == 4) ? 124 : 102);
-    if (s_vis_page_cnt >= 6) {
-        /* 原五页之后追加了独立页「自定义按键」：仅此时压缩页签宽度，避免末页签压住
-         * 右上角 [C1 ×] 关闭按钮；可见页 ≤5 时完全沿用原厂 14 + i*102 / 100×48 排布。 */
-        tab_x0 = 8;
-        tab_w = 84;
-        tab_step = 86;
-    }
 
     for (int i = 0; i < (int)ZVP_PAGE_COUNT; ++i) {
         ui->tab_btns[i] = NULL;
@@ -249,10 +240,7 @@ void zvp_ui_build(zvp_ui_t *ui)
         zvp_ui_apply_focus_ring(tb);
         lv_obj_add_event_cb(tb, on_tab_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
 
-        /* 6 页签压缩宽度下，4 字「自定义按键」使用 18px 字体，避免文字超出页签无法显示 */
-        const lv_font_t *tab_lbl_font = (s_vis_page_cnt >= 6 && i == ZVP_PAGE_KEYMAP)
-                                            ? &zvp_font_zh18 : &zvp_font_zh20;
-        lv_obj_t *lbl = zvp_ui_make_label(tb, k_tab_labels[i], tab_lbl_font, ZVP_COLOR_TEXT_SUB);
+        lv_obj_t *lbl = zvp_ui_make_label(tb, k_tab_labels[i], &zvp_font_zh20, ZVP_COLOR_TEXT_SUB);
         lv_obj_center(lbl);
 
         lv_obj_t *ind = lv_obj_create(tb);
