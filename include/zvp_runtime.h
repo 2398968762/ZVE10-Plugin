@@ -303,11 +303,11 @@ void zvp_lvgl_port_push_key(zvp_lvgl_port_t *port, uint32_t lv_key);
 #define ZVP_DEXP_HUD_W     400
 #define ZVP_DEXP_HUD_H     42
 
-/* A-B 自动拉焦拍摄浮窗（底部大触控工作条，避让 y=428..479 原厂参数栏，共用 extra_floats[3] 热区） */
-#define ZVP_RACK_HUD_X     16
-#define ZVP_RACK_HUD_Y     266
-#define ZVP_RACK_HUD_W     608
-#define ZVP_RACK_HUD_H     156
+/* A-B 自动拉焦拍摄浮窗（紧凑底部触控条，避让 y=428..479 原厂参数栏，共用 extra_floats[3] 热区） */
+#define ZVP_RACK_HUD_X     100
+#define ZVP_RACK_HUD_Y     336
+#define ZVP_RACK_HUD_W     440
+#define ZVP_RACK_HUD_H     86
 
 /* 姿势引导主拍摄界面上下双浮窗栏（避让 y=428..479 原厂底栏，中间 y=46..381 透传取景触控） */
 #define ZVP_POSE_TOP_BAR_X 0
