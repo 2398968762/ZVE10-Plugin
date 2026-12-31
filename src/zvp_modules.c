@@ -596,6 +596,37 @@ static const zvp_module_t k_mod_video_meta = {
     .tick             = mod_video_meta_tick,
     .shutdown         = mod_video_meta_shutdown,
 };
+
+static int mod_live_photo_init(zvp_runtime_t *rt, uint32_t c1_code)
+{
+    (void)c1_code;
+    return zvp_live_photo_init(&rt->live_photo);
+}
+
+static bool mod_live_photo_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                                bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_overlay_sync;
+    char toast[96];
+    toast[0] = '\0';
+    bool ev = zvp_live_photo_tick(&rt->live_photo, now_ms, toast, sizeof(toast));
+    if (ev && out_need_ui_refresh) {
+        *out_need_ui_refresh = true;
+    }
+    return false;
+}
+
+static void mod_live_photo_shutdown(zvp_runtime_t *rt)
+{
+    zvp_live_photo_shutdown(&rt->live_photo);
+}
+
+static const zvp_module_t k_mod_live_photo = {
+    .name             = "live_photo",
+    .init             = mod_live_photo_init,
+    .tick             = mod_live_photo_tick,
+    .shutdown         = mod_live_photo_shutdown,
+};
 #endif
 
 #if ZVP_FEAT_FILTER_LOG
@@ -1504,6 +1535,11 @@ int zvp_hw_list_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
 int zvp_hw_list_dexp_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
 {
     return hw_list_dir_jpgs("ZVP/DOUBLE", out_paths, max_cnt);
+}
+
+int zvp_hw_list_live_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
+{
+    return hw_list_dir_jpgs("ZVP/LIVE", out_paths, max_cnt);
 }
 
 static int pb_plat_list_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt)
@@ -2809,14 +2845,14 @@ static bool mod_beauty_probe_tick(zvp_runtime_t *rt, uint64_t now_ms,
     }
     if (zvp_beauty_probe_tick(now_ms, menu_vis)) {
         if (rt->ui.built && rt->input.menu_visible &&
-            rt->ui.active_page == ZVP_PAGE_TOOLS && out_need_ui_refresh) {
+            rt->ui.active_page == ZVP_PAGE_IMAGING && out_need_ui_refresh) {
             *out_need_ui_refresh = true;
         }
     }
 #if ZVP_FEAT_DOUBLE_EXP
     if (zvp_pb_tick(now_ms)) {
         if (rt->ui.built && rt->input.menu_visible &&
-            rt->ui.active_page == ZVP_PAGE_TOOLS && out_need_ui_refresh) {
+            rt->ui.active_page == ZVP_PAGE_IMAGING && out_need_ui_refresh) {
             *out_need_ui_refresh = true;
         }
     }
@@ -3200,6 +3236,7 @@ static const zvp_module_t *const k_modules[] = {
 #endif
 #if ZVP_FEAT_VIDEO_META
     &k_mod_video_meta,
+    &k_mod_live_photo,
 #endif
 #if ZVP_FEAT_FILTER_LOG
     &k_mod_filter_log,

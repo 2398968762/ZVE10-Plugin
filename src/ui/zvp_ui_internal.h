@@ -9,8 +9,8 @@
 #include "lvgl.h"
 
 #define ZVP_UI_HAS_DISPLAY (ZVP_FEAT_COLOR_CAL || ZVP_FEAT_ASPECT || ZVP_FEAT_POSE_GUIDE || ZVP_FEAT_PALETTE || ZVP_FEAT_PB_FOCUS)
-#define ZVP_UI_HAS_IMAGING (ZVP_FEAT_HIRES || ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_FEAT_REC_LOCK || ZVP_ENABLE_RAW14_PATCH || ZVP_ENABLE_AWB_PATCH)
-#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE || ZVP_FEAT_BEAUTY_PROBE)
+#define ZVP_UI_HAS_IMAGING (ZVP_FEAT_HIRES || ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_BEAUTY_PROBE || ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_FEAT_REC_LOCK || ZVP_ENABLE_RAW14_PATCH || ZVP_ENABLE_AWB_PATCH)
+#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE || ZVP_FEAT_VIDEO_META)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -288,6 +288,7 @@ void      zvp_ui_fbrk_reset_state(void);
 #endif
 
 #if ZVP_FEAT_DOUBLE_EXP
+int zvp_hw_list_live_jpgs(char (*out_paths)[ZVP_DEXP_PATH_MAX], int max_cnt);
 void      zvp_ui_dexp_subpage_build(zvp_ui_t *ui, lv_obj_t *parent,
                                     void (*on_exit)(zvp_ui_t *ui));
 void      zvp_ui_dexp_subpage_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);

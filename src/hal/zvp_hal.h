@@ -67,6 +67,13 @@ int      zvp_hal_scan_m4root_clips(zvp_clip_baseline_t *io_base,
                                    char *out_dir, size_t dir_cap,
                                    uint32_t *out_total_clips);
 void     zvp_hal_m4root_baseline_mark(zvp_clip_baseline_t *base, const char *stem);
+int      zvp_hal_get_sd_file_size(const char *path, uint64_t *out_size);
+int      zvp_hal_remove_sd_file(const char *path);
+int      zvp_hal_write_motion_photo_sd(const char *parent_dir, const char *dir,
+                                       const char *out_path,
+                                       const void *hdr_buf, size_t hdr_len,
+                                       const char *src_mp4, uint64_t expected_mp4_size,
+                                       uint64_t *out_total_size);
 #endif
 
 /* Sony Model / Backup / CacheMgr / ViewStatus 统一抽象 (hal_sony_model.c) */

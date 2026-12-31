@@ -264,7 +264,7 @@ def collect_codepoints(root: str, lang: str = "zh") -> list[int]:
                 cp = ord(ch)
                 if 0x4E00 <= cp <= 0x9FFF:
                     cps.add(cp)
-        elif base in ("page_beauty.c", "zvp_portrait_beauty.c"):
+        elif base in ("page_beauty.c", "page_sound.c", "zvp_portrait_beauty.c", "zvp_live_photo.c"):
             # 扫描非注释字符串字面量里的简体中文（排除 ZVP_TR 第 2..7 语种参数：先剔除 ZVP_TR 调用内繁/日/泰文本，只保留裸中文）
             n_t = len(text)
             idx = 0

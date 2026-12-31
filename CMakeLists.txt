@@ -523,6 +523,7 @@ if(NOT ZVP_BUILD_HOST_TESTS)
         ${ZVP_AWB_PATCH_SOURCES}
         src/zvp_modules.c
         src/zvp_video_meta.c
+        src/zvp_live_photo.c
         src/zvp_temp.c
         src/zvp_entry.c
     )
@@ -682,6 +683,23 @@ if(ZVP_BUILD_HOST_TESTS)
     target_compile_options(test_zvp_logic PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(test_zvp_logic PRIVATE m pthread)
     add_test(NAME zvp_logic_tests COMMAND test_zvp_logic)
+
+    if(ZVP_EFF_FEAT_VIDEO_META)
+        add_executable(test_zvp_live_photo
+            tests/test_zvp_live_photo.c
+            src/zvp_live_photo.c
+        )
+        target_include_directories(test_zvp_live_photo PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+        )
+        target_compile_definitions(test_zvp_live_photo PRIVATE
+            ZVP_HOST_TEST=1 ZVP_FEAT_VIDEO_META=1
+        )
+        target_compile_options(test_zvp_live_photo PRIVATE -Wall -Wextra -Werror)
+        target_link_libraries(test_zvp_live_photo PRIVATE pthread)
+        add_test(NAME zvp_live_photo_tests COMMAND test_zvp_live_photo)
+    endif()
 
     if(ZVP_EFF_FEAT_BEAUTY_PROBE)
         add_executable(test_zvp_beauty_probe

@@ -34,6 +34,7 @@ extern void zvp_dexp_note_jpg_write(const char *path, int mode);
 #endif
 #if defined(ZVP_FEAT_VIDEO_META) && ZVP_FEAT_VIDEO_META
 extern void zvp_video_meta_note_mp4_write(const char *path, int mode);
+extern void zvp_live_photo_note_mp4_write(const char *path, int mode);
 #endif
 #if defined(ZVP_FEAT_BEAUTY_PROBE) && ZVP_FEAT_BEAUTY_PROBE && defined(ZVP_FEAT_DOUBLE_EXP) && ZVP_FEAT_DOUBLE_EXP
 extern void zvp_pb_note_jpg_write(const char *path, int mode);
@@ -570,8 +571,9 @@ int Fsys_Open(const char *path, int *out_fh, int mode)
         zvp_pb_note_jpg_open(path, mode);
 #endif
 #if defined(ZVP_FEAT_VIDEO_META) && ZVP_FEAT_VIDEO_META
-        /* 零阻塞记录视频片段写路径，供录像停止时生成调色元数据 sidecar */
+        /* 零阻塞记录视频片段写路径，供录像停止时生成调色元数据 sidecar 与实况照片 */
         zvp_video_meta_note_mp4_write(path, mode);
+        zvp_live_photo_note_mp4_write(path, mode);
 #endif
 #if defined(ZVP_FEAT_FILTER_LOG) && ZVP_FEAT_FILTER_LOG
         /* 零阻塞记录 DCIM 照片写盘路径，供滤镜记录映射日志与 CSV 输出 */

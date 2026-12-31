@@ -1509,3 +1509,186 @@ int zvp_hal_scan_sd_jpeg_offsets(const char *path, size_t start_off,
     return err;
 }
 #endif /* ZVP_FEAT_DOUBLE_EXP */
+
+#if ZVP_FEAT_VIDEO_META
+int zvp_hal_get_sd_file_size(const char *path, uint64_t *out_size)
+{
+    if (out_size) *out_size = 0u;
+    if (!path || !path[0] || !out_size) return -EINVAL;
+    if (is_fsys_drive_path(path)) {
+        resolve_fsys_syms();
+        if (!s_fsys_open || !s_fsys_seek || !s_fsys_close) {
+            return -ENOSYS;
+        }
+        zvp_hal_fsys_io_lock();
+        int fh = -1;
+        int rc = s_fsys_open(path, &fh, 0);
+        if (rc != 0 || fh < 0) {
+            zvp_hal_fsys_io_unlock();
+            return rc ? rc : -ENOENT;
+        }
+        int64_t end_pos = 0;
+        int src = s_fsys_seek(fh, 0, 2 /* SEEK_END */, &end_pos);
+        (void)s_fsys_close(fh);
+        zvp_hal_fsys_io_unlock();
+        if (src != 0 || end_pos < 0) {
+            return src ? src : -EIO;
+        }
+        *out_size = (uint64_t)end_pos;
+        return 0;
+    }
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return -(errno > 0 ? errno : ENOENT);
+    }
+    off_t end_pos = lseek(fd, 0, SEEK_END);
+    int saved = errno;
+    close(fd);
+    if (end_pos < 0) {
+        return -(saved > 0 ? saved : EIO);
+    }
+    *out_size = (uint64_t)end_pos;
+    return 0;
+}
+
+int zvp_hal_remove_sd_file(const char *path)
+{
+    if (!path || !path[0]) return -EINVAL;
+    if (is_fsys_drive_path(path)) {
+        resolve_fsys_syms();
+        if (!s_fsys_remove) return -ENOSYS;
+        zvp_hal_fsys_io_lock();
+        int rc = s_fsys_remove(path);
+        zvp_hal_fsys_io_unlock();
+        return rc;
+    }
+    return zvp_hal_remove_file(path);
+}
+
+int zvp_hal_write_motion_photo_sd(const char *parent_dir, const char *dir,
+                                  const char *out_path,
+                                  const void *hdr_buf, size_t hdr_len,
+                                  const char *src_mp4, uint64_t expected_mp4_size,
+                                  uint64_t *out_total_size)
+{
+    if (out_total_size) *out_total_size = 0u;
+    if (!out_path || !out_path[0] || !hdr_buf || hdr_len == 0u ||
+        !src_mp4 || !src_mp4[0] || expected_mp4_size == 0u) {
+        return -EINVAL;
+    }
+    uint8_t *chunk = (uint8_t *)malloc(65536u);
+    if (!chunk) return -ENOMEM;
+
+    int err = 0;
+    uint64_t copied = 0u;
+
+    if (is_fsys_drive_path(out_path) || is_fsys_drive_path(src_mp4)) {
+        resolve_fsys_syms();
+        if (!s_fsys_open || !s_fsys_read || !s_fsys_write || !s_fsys_close) {
+            free(chunk);
+            return -ENOSYS;
+        }
+        zvp_hal_fsys_io_lock();
+        if (parent_dir && parent_dir[0] && s_fsys_mkdir) {
+            (void)s_fsys_mkdir(parent_dir);
+        }
+        if (dir && dir[0] && s_fsys_mkdir) {
+            (void)s_fsys_mkdir(dir);
+        }
+        int rfh = -1;
+        int orc = s_fsys_open(src_mp4, &rfh, 0);
+        if (orc != 0 || rfh < 0) {
+            zvp_hal_fsys_io_unlock();
+            free(chunk);
+            return orc ? orc : -ENOENT;
+        }
+        int wfh = -1;
+        int wrc = s_fsys_open(out_path, &wfh, 6);
+        if (wrc != 0 || wfh < 0) {
+            (void)s_fsys_close(rfh);
+            zvp_hal_fsys_io_unlock();
+            free(chunk);
+            return wrc ? wrc : -EIO;
+        }
+        err = fsys_write_buf(wfh, hdr_buf, hdr_len);
+        while (err == 0) {
+            size_t got = 0u;
+            while (got < 65536u) {
+                size_t want = 65536u - got;
+                if (want > 16384u) want = 16384u;
+                int rd = s_fsys_read(rfh, chunk + got, (uint32_t)want);
+                if (rd < 0) {
+                    err = rd;
+                    break;
+                }
+                if (rd == 0) break;
+                got += (size_t)rd;
+            }
+            if (got == 0u) break;
+            err = fsys_write_buf(wfh, chunk, got);
+            if (err == 0) copied += (uint64_t)got;
+            if (got < 65536u) break;
+        }
+        int crc_w = s_fsys_close(wfh);
+        (void)s_fsys_close(rfh);
+        if (err == 0 && crc_w != 0) err = crc_w;
+        if (err == 0 && copied != expected_mp4_size) err = -EIO;
+        if (err != 0 && s_fsys_remove) {
+            (void)s_fsys_remove(out_path);
+        }
+        zvp_hal_fsys_io_unlock();
+    } else {
+        if (parent_dir && parent_dir[0]) {
+            (void)mkdir(parent_dir, 0755);
+        }
+        if (dir && dir[0]) {
+            if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+                free(chunk);
+                return -(errno > 0 ? errno : EIO);
+            }
+        }
+        int rfd = open(src_mp4, O_RDONLY);
+        if (rfd < 0) {
+            free(chunk);
+            return -(errno > 0 ? errno : ENOENT);
+        }
+        int wfd = open(out_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (wfd < 0) {
+            close(rfd);
+            free(chunk);
+            return -(errno > 0 ? errno : EIO);
+        }
+        err = posix_write_buf(wfd, hdr_buf, hdr_len);
+        while (err == 0) {
+            ssize_t n = read(rfd, chunk, 65536u);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                err = -(errno > 0 ? errno : EIO);
+                break;
+            }
+            if (n == 0) break;
+            err = posix_write_buf(wfd, chunk, (size_t)n);
+            if (err == 0) copied += (uint64_t)n;
+        }
+        if (err == 0 && fsync(wfd) != 0) err = -(errno > 0 ? errno : EIO);
+        if (close(wfd) != 0 && err == 0) err = -(errno > 0 ? errno : EIO);
+        close(rfd);
+        if (err == 0 && copied != expected_mp4_size) err = -EIO;
+        if (err != 0) {
+            (void)unlink(out_path);
+        }
+    }
+
+    free(chunk);
+    if (err != 0) return err;
+
+    uint64_t final_sz = 0u;
+    int s_rc = zvp_hal_get_sd_file_size(out_path, &final_sz);
+    if (s_rc != 0 || final_sz != (uint64_t)hdr_len + expected_mp4_size) {
+        (void)zvp_hal_remove_sd_file(out_path);
+        return s_rc ? s_rc : -EIO;
+    }
+    if (out_total_size) *out_total_size = final_sz;
+    return 0;
+}
+#endif /* ZVP_FEAT_VIDEO_META */

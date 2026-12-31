@@ -39,6 +39,7 @@
 #endif
 #if ZVP_FEAT_VIDEO_META
 #include "zvp_video_meta.h"
+#include "zvp_live_photo.h"
 #endif
 #if ZVP_FEAT_FILTER_LOG
 #include "zvp_filter_log.h"
@@ -513,6 +514,7 @@ typedef struct zvp_runtime {
 #endif
 #if ZVP_FEAT_VIDEO_META
     zvp_video_meta_ctx_t video_meta;
+    zvp_live_photo_ctx_t live_photo;
 #endif
 #if ZVP_FEAT_FILTER_LOG
     zvp_filter_log_ctx_t flog;
