@@ -10,6 +10,9 @@
   "stat.media": "{n} tệp ({j} JPG / {a} ARW / {v} MP4)",
 
   "filter.all": "Tất cả",
+  "filter.double": "Phơi kép",
+  "filter.live": "Live",
+  "filter.beauty": "Làm đẹp",
   "filter.sd": "Thẻ SD",
   "bar.refresh": "Làm mới",
   "bar.selectAll": "Chọn tất cả",

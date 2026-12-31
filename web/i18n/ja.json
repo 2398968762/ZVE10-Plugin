@@ -10,6 +10,9 @@
   "stat.media": "{n} 件（JPG {j} / ARW {a} / MP4 {v}）",
 
   "filter.all": "すべて",
+  "filter.double": "多重露光",
+  "filter.live": "Live",
+  "filter.beauty": "美顔",
   "filter.sd": "SD カード",
   "bar.refresh": "更新",
   "bar.selectAll": "全選択",

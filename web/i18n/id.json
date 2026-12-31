@@ -10,6 +10,9 @@
   "stat.media": "{n} berkas ({j} JPG / {a} ARW / {v} MP4)",
 
   "filter.all": "Semua",
+  "filter.double": "Ganda",
+  "filter.live": "Live",
+  "filter.beauty": "Beauty",
   "filter.sd": "Kartu SD",
   "bar.refresh": "Segarkan",
   "bar.selectAll": "Pilih semua",

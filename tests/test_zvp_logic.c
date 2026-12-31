@@ -13040,21 +13040,88 @@ int main(void)
             zvp_share_sort_media_desc(vec.items, vec.count);
             assert(vec.items[0].kind == ZVP_MEDIA_MP4 && strcmp(vec.items[0].name, "C0009.MP4") == 0);
 
+            /* 补充 double / live / beauty 路径分类与 JSON 过滤/计数回归测试 */
+            assert(zvp_share_classify_media_path("A:/DCIM/100MSDCF/DSC00001.JPG") == ZVP_MEDIA_JPG);
+            assert(zvp_share_classify_media_path("A:/ZVP/DOUBLE/DE_0001.JPG") == ZVP_MEDIA_DOUBLE);
+            assert(zvp_share_classify_media_path("a:/zvp/live/lvc0001.jpg") == ZVP_MEDIA_LIVE);
+            assert(zvp_share_classify_media_path("A:/ZVP/BEAUTY/BT_0001.JPEG") == ZVP_MEDIA_BEAUTY);
+            assert(zvp_share_classify_media_path("A:/ZVP/LIVE/C0001.MP4") == ZVP_MEDIA_MP4);
+            assert(zvp_share_media_kind_is_jpeg(ZVP_MEDIA_DOUBLE));
+            assert(zvp_share_media_kind_is_jpeg(ZVP_MEDIA_LIVE));
+            assert(zvp_share_media_kind_is_jpeg(ZVP_MEDIA_BEAUTY));
+            assert(!zvp_share_media_kind_is_jpeg(ZVP_MEDIA_MP4));
+
+            /* Motion Photo 封面 JPEG EOI 扫描（必须截断尾部 MP4） */
+            static const uint8_t k_mp_buf[] = {
+                0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x01, 0x02,
+                0xFF, 0xDA, 0x00, 0x03, 0xAA, 0xFF, 0x00, 0xBB, 0xFF, 0xD9,
+                'f', 't', 'y', 'p', 'm', 'p', '4', '2'
+            };
+            assert(zvp_share_find_jpeg_end(k_mp_buf, sizeof(k_mp_buf)) == 18u);
+            assert(zvp_share_find_jpeg_end(k_mp_buf, 10u) == 0u);
+
+            zvp_share_media_item_t extra_items[3];
+            memset(extra_items, 0, sizeof(extra_items));
+            snprintf(extra_items[0].path, sizeof(extra_items[0].path), "A:/ZVP/DOUBLE/DE_0001.JPG");
+            snprintf(extra_items[0].name, sizeof(extra_items[0].name), "DE_0001.JPG");
+            snprintf(extra_items[0].folder, sizeof(extra_items[0].folder), "DOUBLE");
+            extra_items[0].kind = ZVP_MEDIA_DOUBLE;
+            extra_items[0].size_bytes = 2048u;
+            extra_items[0].year = 2026u; extra_items[0].month = 12u; extra_items[0].day = 23u;
+            extra_items[0].hour = 9u; extra_items[0].min = 0u; extra_items[0].sec = 1u;
+
+            snprintf(extra_items[1].path, sizeof(extra_items[1].path), "A:/ZVP/LIVE/LVC0001.JPG");
+            snprintf(extra_items[1].name, sizeof(extra_items[1].name), "LVC0001.JPG");
+            snprintf(extra_items[1].folder, sizeof(extra_items[1].folder), "LIVE");
+            extra_items[1].kind = ZVP_MEDIA_LIVE;
+            extra_items[1].size_bytes = 4096u;
+            extra_items[1].year = 2026u; extra_items[1].month = 12u; extra_items[1].day = 23u;
+            extra_items[1].hour = 9u; extra_items[1].min = 1u; extra_items[1].sec = 2u;
+
+            snprintf(extra_items[2].path, sizeof(extra_items[2].path), "A:/ZVP/BEAUTY/BT_0001.JPG");
+            snprintf(extra_items[2].name, sizeof(extra_items[2].name), "BT_0001.JPG");
+            snprintf(extra_items[2].folder, sizeof(extra_items[2].folder), "BEAUTY");
+            extra_items[2].kind = ZVP_MEDIA_BEAUTY;
+            extra_items[2].size_bytes = 3072u;
+            extra_items[2].year = 2026u; extra_items[2].month = 12u; extra_items[2].day = 23u;
+            extra_items[2].hour = 9u; extra_items[2].min = 2u; extra_items[2].sec = 3u;
+
+            for (size_t ei = 0u; ei < 3u; ++ei) {
+                assert(zvp_share_media_vec_push(&vec, &extra_items[ei], ZVP_SHARE_MAX_MEDIA) == 0);
+            }
+            zvp_share_sort_media_desc(vec.items, vec.count);
+
             sh.media_items = vec.items;
             sh.media_count = vec.count;
             sh.media_capacity = vec.capacity;
             sh.media_jpg_count = 600u;
             sh.media_arw_count = 0u;
             sh.media_mp4_count = 10u;
+            sh.media_double_count = 1u;
+            sh.media_live_count = 1u;
+            sh.media_beauty_count = 1u;
 
             char mj[4096];
             size_t mn = zvp_share_build_media_json_ex(&sh, "all", NULL, 0u, 5u, mj, sizeof(mj));
             assert(mn > 0u);
-            assert(strstr(mj, "\"total\":610") != NULL);
+            assert(strstr(mj, "\"total\":613") != NULL);
             assert(strstr(mj, "\"mp4\":10") != NULL);
-            assert(strstr(mj, "\"filtered\":610") != NULL);
-            assert(strstr(mj, "\"dates\":[\"2026-12-22\",\"2026-12-21\",\"2026-12-20\"]") != NULL);
-            assert(strstr(mj, "\"date\":\"2026-12-22\"") != NULL);
+            assert(strstr(mj, "\"double\":1,\"live\":1,\"beauty\":1") != NULL);
+            assert(strstr(mj, "\"filtered\":613") != NULL);
+            assert(strstr(mj, "\"dates\":[\"2026-12-23\",\"2026-12-22\",\"2026-12-21\",\"2026-12-20\"]") != NULL);
+            assert(strstr(mj, "\"date\":\"2026-12-23\"") != NULL);
+
+            /* 按新分类过滤验证 */
+            assert(zvp_share_build_media_json_ex(&sh, "double", NULL, 0u, 5u, mj, sizeof(mj)) > 0u);
+            assert(strstr(mj, "\"filtered\":1") != NULL && strstr(mj, "\"kind\":\"double\"") != NULL);
+            assert(zvp_share_build_media_json_ex(&sh, "live", NULL, 0u, 5u, mj, sizeof(mj)) > 0u);
+            assert(strstr(mj, "\"filtered\":1") != NULL && strstr(mj, "\"kind\":\"live\"") != NULL);
+            assert(zvp_share_build_media_json_ex(&sh, "beauty", NULL, 0u, 5u, mj, sizeof(mj)) > 0u);
+            assert(strstr(mj, "\"filtered\":1") != NULL && strstr(mj, "\"kind\":\"beauty\"") != NULL);
+
+            char sj[1024];
+            assert(zvp_share_build_status_json(&sh, sj, sizeof(sj)) > 0u);
+            assert(strstr(sj, "\"media_double\":1,\"media_live\":1,\"media_beauty\":1") != NULL);
 
             /* 按指定日期过滤 */
             size_t dn = zvp_share_build_media_json_ex(&sh, "all", "2026-12-20", 0u, 5u, mj, sizeof(mj));

@@ -10,6 +10,9 @@
   "stat.media": "{n} 个文件（{j} JPG / {a} ARW / {v} MP4）",
 
   "filter.all": "全部",
+  "filter.double": "双重曝光",
+  "filter.live": "Live",
+  "filter.beauty": "美颜",
   "filter.sd": "SD 卡",
   "bar.refresh": "刷新",
   "bar.selectAll": "全选",
