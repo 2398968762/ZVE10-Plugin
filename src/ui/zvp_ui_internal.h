@@ -10,7 +10,7 @@
 
 #define ZVP_UI_HAS_DISPLAY (ZVP_FEAT_COLOR_CAL || ZVP_FEAT_ASPECT || ZVP_FEAT_POSE_GUIDE || ZVP_FEAT_PALETTE || ZVP_FEAT_PB_FOCUS)
 #define ZVP_UI_HAS_IMAGING (ZVP_FEAT_HIRES || ZVP_FEAT_SAFETY_SHUTTER || ZVP_FEAT_BEAUTY_PROBE || ZVP_FEAT_VIDEO_META || ZVP_FEAT_FILTER_LOG || ZVP_FEAT_REC_LOCK || ZVP_ENABLE_RAW14_PATCH || ZVP_ENABLE_AWB_PATCH)
-#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE || ZVP_FEAT_VIDEO_META)
+#define ZVP_UI_HAS_TOOLS   (ZVP_FEAT_FOCUS_BRACKET || ZVP_FEAT_FILM_BRACKET || ZVP_FEAT_DOUBLE_EXP || ZVP_FEAT_SOUND || ZVP_FEAT_FILE_SHARE || ZVP_FEAT_VIDEO_META || ZVP_FEAT_ZOOM_LEVER)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -356,6 +356,13 @@ void zvp_ui_lut_trigger_preview_slot(zvp_runtime_t *rt, uint32_t sel,
 #if ZVP_FEAT_PB_FOCUS
 void zvp_ui_overlay_pb_focus_build(zvp_ui_t *ui, lv_obj_t *scr);
 void zvp_ui_overlay_pb_focus_sync(zvp_ui_t *ui, bool show, int x, int y, int w, int h);
+#endif
+
+#if ZVP_FEAT_ZOOM_LEVER
+void zvp_ui_rack_fmt_dist(int32_t fd, bool valid, char *buf, size_t cap);
+void zvp_ui_overlay_rack_build(zvp_ui_t *ui, lv_obj_t *scr);
+void zvp_ui_overlay_rack_refresh(zvp_ui_t *ui, const zvp_runtime_t *rt);
+void zvp_ui_overlay_rack_sync(zvp_ui_t *ui, bool show_rack);
 #endif
 
 /* 右上角温度浮窗（机身/电池）及左下角滤镜名浮窗，极简无边框按需重绘 */

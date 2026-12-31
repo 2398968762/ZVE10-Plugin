@@ -1230,6 +1230,7 @@ static int mod_color_cal_init(zvp_runtime_t *rt, uint32_t c1_code)
     zvp_color_cal_platform_ops_t ccops;
     zvp_bridge_init_color_cal_ops(&ccops);
     zvp_color_cal_init(&rt->color_cal, &ccops);
+    rt->handled_false_color_seq = __atomic_load_n(&rt->input.false_color_toggle_seq, __ATOMIC_ACQUIRE);
     return 0;
 }
 
@@ -1285,6 +1286,20 @@ static bool mod_color_cal_tick(zvp_runtime_t *rt, uint64_t now_ms,
                      (unsigned)rt->color_cal.wake_reapply_count);
         }
     }
+    /* zoom lever -> False Color; same guards as the AWB lock: not before the boot guard clears, not while waking (#180) */
+    uint32_t fc_seq = __atomic_load_n(&rt->input.false_color_toggle_seq, __ATOMIC_ACQUIRE);
+    if (fc_seq != rt->handled_false_color_seq &&
+        (rt->wake_quiet_until_ms == 0u || now_ms >= rt->wake_quiet_until_ms + ZVP_WAKE_EXTRA_SETTLE_MS)) {
+        bool odd = ((fc_seq - rt->handled_false_color_seq) & 1u) != 0u;
+        rt->handled_false_color_seq = fc_seq;
+        if (rt->guard_cleared && odd) {
+            bool next = !rt->color_cal.false_color;
+            int fc_rc = zvp_color_cal_set_false_color(&rt->color_cal, next, false, now_ms);
+            rt->color_cal.cfg_dirty = true; /* saved by the debounce, not on every press */
+            rt->color_cal.cfg_dirty_ms = now_ms;
+            zvp_logf("[cal] false_color -> %d (zoom lever) rc=%d", next ? 1 : 0, fc_rc);
+        }
+    }
     uint32_t prev_cal_reapply = rt->color_cal.reapply_count;
     bool prev_hw_br = rt->color_cal.has_hw_bright;
     uint8_t prev_br_lv = rt->color_cal.active_bright;
@@ -1308,7 +1323,11 @@ static bool mod_color_cal_tick(zvp_runtime_t *rt, uint64_t now_ms,
 
 static bool mod_color_cal_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 {
-    (void)now_ms;
+    if (rt->wake_quiet_until_ms == 0u || now_ms >= rt->wake_quiet_until_ms + ZVP_WAKE_EXTRA_SETTLE_MS) {
+        if (__atomic_load_n(&rt->input.false_color_toggle_seq, __ATOMIC_ACQUIRE) != rt->handled_false_color_seq) {
+            return true;
+        }
+    }
     return zvp_color_cal_needs_fast_tick(&rt->color_cal);
 }
 
@@ -1346,12 +1365,586 @@ static const zvp_module_t k_mod_color_cal = {
 static int mod_input_init(zvp_runtime_t *rt, uint32_t c1_code)
 {
     zvp_input_init(&rt->input, c1_code);
+#if ZVP_FEAT_ZOOM_LEVER
+    rt->handled_zoom_focus_far_seq = __atomic_load_n(&rt->input.zoom_focus_far_req_seq, __ATOMIC_ACQUIRE);
+    rt->handled_zoom_focus_near_seq = __atomic_load_n(&rt->input.zoom_focus_near_req_seq, __ATOMIC_ACQUIRE);
+    rt->zoom_focus_last_drive_ms = 0u;
+    rt->zoom_focus_pending_dir = 0u;
+    rt->zoom_focus_warned_hold = false;
+    rt->zoom_focus_hud_until_ms = 0u;
+    rt->zoom_focus_hud_dist = 0;
+    rt->zoom_focus_hud_dist_valid = false;
+    rt->zoom_focus_hud_state = 0u;
+    rt->zoom_focus_hud_err = 0;
+    rt->zoom_focus_post_pending = false;
+    rt->zoom_focus_hold_steps = 0u;
+    rt->zoom_focus_hold_start_fd = 0;
+    rt->zoom_focus_last_hud_sync_ms = 0u;
+    rt->rack_hud_visible = false;
+    rt->rack_a_valid = false;
+    rt->rack_b_valid = false;
+    rt->rack_a_fd = 0;
+    rt->rack_b_fd = 0;
+    rt->rack_a_mb = 0;
+    rt->rack_b_mb = 0;
+    rt->rack_running = false;
+    rt->rack_target = 0u;
+    rt->rack_last_target = 0u;
+    rt->rack_last_dir = 0u;
+    rt->rack_speed = 1u; /* Slower */
+    rt->rack_state = 0u;
+    rt->rack_err = 0;
+    rt->rack_stall_cnt = 0u;
+    rt->rack_steps = 0u;
+    rt->rack_handled_toggle_seq = __atomic_load_n(&rt->input.zoom_rack_toggle_seq, __ATOMIC_ACQUIRE);
+    rt->rack_start_fd = 0;
+    rt->rack_last_fd = 0;
+    rt->rack_last_mb = 0;
+    rt->rack_live_fd = 0;
+    rt->rack_live_fm = 0;
+    rt->rack_live_mb = 0;
+    rt->rack_live_elec = false;
+    rt->rack_live_fm_valid = false;
+    rt->rack_live_fd_valid = false;
+    rt->rack_live_mb_valid = false;
+    rt->rack_post_pending = false;
+    rt->rack_start_ms = 0u;
+    rt->rack_last_move_ms = 0u;
+    rt->rack_last_drive_ms = 0u;
+    rt->rack_last_poll_ms = 0u;
+    rt->rack_msg_until_ms = 0u;
+#endif
     return 0;
+}
+
+#if ZVP_FEAT_ZOOM_LEVER
+static void rack_poll_live(zvp_runtime_t *rt, uint64_t now_ms)
+{
+    if (!rt) return;
+    rt->rack_last_poll_ms = now_ms;
+#if !defined(ZVP_HOST_TEST)
+    uint32_t fx10 = 0u;
+    (void)zvp_bridge_read_lens_focus_state(&fx10, &rt->rack_live_elec,
+                                           &rt->rack_live_fm_valid, &rt->rack_live_fm,
+                                           &rt->rack_live_fd_valid, &rt->rack_live_fd,
+                                           &rt->rack_live_mb_valid, &rt->rack_live_mb);
+#endif
+}
+
+void zvp_rack_stop(zvp_runtime_t *rt, uint8_t reason_state)
+{
+    if (!rt) return;
+    rt->rack_running = false;
+    rt->rack_state = reason_state;
+    rt->rack_stall_cnt = 0u;
+    if (reason_state != 0u) {
+        rt->rack_msg_until_ms = zvp_monotonic_ms() + 1800u;
+    }
+    zvp_ui_refresh(&rt->ui);
+    zvp_ui_sync_overlay(&rt->ui);
+}
+
+void zvp_rack_set_point(zvp_runtime_t *rt, bool is_b)
+{
+    if (!rt) return;
+    uint64_t now_ms = zvp_monotonic_ms();
+    if (rt->rack_running) {
+        zvp_rack_stop(rt, 0u);
+    }
+    rack_poll_live(rt, now_ms);
+    if (!rt->rack_live_elec && !rt->rack_live_fm_valid) {
+        rt->rack_state = 4u;
+        rt->rack_msg_until_ms = now_ms + 1800u;
+        zvp_ui_refresh(&rt->ui);
+        zvp_ui_sync_overlay(&rt->ui);
+        return;
+    }
+    if (rt->rack_live_fm_valid && rt->rack_live_fm != 1) {
+        rt->rack_state = 3u;
+        rt->rack_msg_until_ms = now_ms + 1800u;
+        zvp_ui_refresh(&rt->ui);
+        zvp_ui_sync_overlay(&rt->ui);
+        return;
+    }
+    if (!rt->rack_live_fd_valid || rt->rack_live_fd <= 0) {
+        rt->rack_state = 4u;
+        rt->rack_msg_until_ms = now_ms + 1800u;
+        zvp_ui_refresh(&rt->ui);
+        zvp_ui_sync_overlay(&rt->ui);
+        return;
+    }
+    if (is_b) {
+        rt->rack_b_valid = true;
+        rt->rack_b_fd = rt->rack_live_fd;
+        rt->rack_b_mb = rt->rack_live_mb;
+    } else {
+        rt->rack_a_valid = true;
+        rt->rack_a_fd = rt->rack_live_fd;
+        rt->rack_a_mb = rt->rack_live_mb;
+    }
+    rt->rack_state = 0u;
+    zvp_logf("[rack] set %s fd=%d mb=%d", is_b ? "B" : "A",
+             (int)rt->rack_live_fd, (int)rt->rack_live_mb);
+    zvp_ui_refresh(&rt->ui);
+    zvp_ui_sync_overlay(&rt->ui);
+}
+
+void zvp_rack_cycle_speed(zvp_runtime_t *rt)
+{
+    if (!rt) return;
+    rt->rack_speed = (uint8_t)((zvp_input_clamp_zoom_focus_speed(rt->rack_speed) + 1u) % 5u);
+    zvp_runtime_save_prefs();
+    zvp_ui_refresh(&rt->ui);
+    zvp_ui_sync_overlay(&rt->ui);
+}
+
+void zvp_rack_trigger_pull(zvp_runtime_t *rt, uint8_t target)
+{
+    if (!rt) return;
+    uint64_t now_ms = zvp_monotonic_ms();
+    if (rt->rack_running && target == 0u) {
+        zvp_rack_stop(rt, 0u);
+        return;
+    }
+    rack_poll_live(rt, now_ms);
+    if (!rt->rack_live_elec && !rt->rack_live_fm_valid) {
+        zvp_rack_stop(rt, 4u);
+        return;
+    }
+    if (rt->rack_live_fm_valid && rt->rack_live_fm != 1) {
+        zvp_rack_stop(rt, 3u);
+        return;
+    }
+    if (!rt->rack_live_fd_valid || rt->rack_live_fd <= 0) {
+        zvp_rack_stop(rt, 4u);
+        return;
+    }
+
+    uint8_t want = target;
+    if (want == 0u) {
+        if (!rt->rack_a_valid || !rt->rack_b_valid) {
+            zvp_rack_stop(rt, 7u);
+            return;
+        }
+        if (rt->rack_last_target == 2u) {
+            want = 1u;
+        } else if (rt->rack_last_target == 1u) {
+            want = 2u;
+        } else {
+            int64_t da = (int64_t)rt->rack_a_fd - (int64_t)rt->rack_live_fd;
+            int64_t db = (int64_t)rt->rack_b_fd - (int64_t)rt->rack_live_fd;
+            if (da < 0) da = -da;
+            if (db < 0) db = -db;
+            want = (db >= da) ? 2u : 1u;
+        }
+    }
+    if ((want == 1u && !rt->rack_a_valid) || (want == 2u && !rt->rack_b_valid)) {
+        zvp_rack_stop(rt, 7u);
+        return;
+    }
+
+    int32_t t_fd = (want == 1u) ? rt->rack_a_fd : rt->rack_b_fd;
+    rt->rack_running = true;
+    rt->rack_target = want;
+    rt->rack_last_target = want;
+    rt->rack_state = 1u;
+    rt->rack_err = 0;
+    rt->rack_stall_cnt = 0u;
+    rt->rack_steps = 0u;
+    rt->rack_start_fd = rt->rack_live_fd;
+    rt->rack_last_fd = rt->rack_live_fd;
+    rt->rack_last_mb = rt->rack_live_mb;
+    rt->rack_post_pending = false;
+    rt->rack_start_ms = now_ms;
+    rt->rack_last_move_ms = now_ms;
+    rt->rack_last_drive_ms = 0u;
+    rt->rack_msg_until_ms = now_ms + 30000u;
+    rt->rack_last_dir = (t_fd >= rt->rack_live_fd) ? 1u : 2u;
+    zvp_logf("[rack] start -> %s cur=%d target=%d spd=%u",
+             (want == 1u) ? "A" : "B", (int)rt->rack_live_fd, (int)t_fd, (unsigned)rt->rack_speed);
+    zvp_ui_refresh(&rt->ui);
+    zvp_ui_sync_overlay(&rt->ui);
+}
+#endif /* ZVP_FEAT_ZOOM_LEVER */
+
+static bool mod_input_tick(zvp_runtime_t *rt, uint64_t now_ms,
+                           bool *out_need_ui_refresh, bool *out_need_overlay_sync)
+{
+    (void)out_need_ui_refresh;
+    (void)out_need_overlay_sync;
+#if ZVP_FEAT_ZOOM_LEVER && !defined(ZVP_HOST_TEST)
+    if (!rt) {
+        return false;
+    }
+    uint32_t far_seq = __atomic_load_n(&rt->input.zoom_focus_far_req_seq, __ATOMIC_ACQUIRE);
+    uint32_t near_seq = __atomic_load_n(&rt->input.zoom_focus_near_req_seq, __ATOMIC_ACQUIRE);
+    bool far_held = __atomic_load_n(&rt->input.zoom_focus_far_held, __ATOMIC_ACQUIRE) != 0u;
+    bool near_held = __atomic_load_n(&rt->input.zoom_focus_near_held, __ATOMIC_ACQUIRE) != 0u;
+    uint32_t rack_seq = __atomic_load_n(&rt->input.zoom_rack_toggle_seq, __ATOMIC_ACQUIRE);
+
+    bool blocked = zvp_runtime_is_power_quiescing() || !rt->guard_cleared ||
+                   (rt->wake_quiet_until_ms != 0u &&
+                    now_ms < rt->wake_quiet_until_ms + ZVP_WAKE_EXTRA_SETTLE_MS) ||
+                   rt->input.menu_visible || rt->input.lut_drawer_open ||
+                   rt->input.playback_active
+#if ZVP_FEAT_FOCUS_BRACKET
+                   || zvp_fb_is_running(&rt->fb)
+#endif
+                   ;
+    if (blocked) {
+        rt->handled_zoom_focus_far_seq = far_seq;
+        rt->handled_zoom_focus_near_seq = near_seq;
+        rt->rack_handled_toggle_seq = rack_seq;
+        rt->zoom_focus_pending_dir = 0u;
+        rt->zoom_focus_warned_hold = false;
+        rt->zoom_focus_post_pending = false;
+        if (rt->rack_running) {
+            rt->rack_running = false;
+            rt->rack_state = 0u;
+            rt->rack_msg_until_ms = 0u;
+            if (out_need_ui_refresh) *out_need_ui_refresh = true;
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+        }
+        if (rt->zoom_focus_hud_until_ms != 0u) {
+            rt->zoom_focus_hud_until_ms = 0u;
+            rt->zoom_focus_hud_state = 0u;
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+        }
+        return false;
+    }
+
+    /* 一键触发 A<->B 拉焦 */
+    if (rack_seq != rt->rack_handled_toggle_seq) {
+        rt->rack_handled_toggle_seq = rack_seq;
+        zvp_rack_trigger_pull(rt, 0u);
+        if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    }
+
+    /* 用户主动拨动手动对焦拨杆时立即礼让中止自动拉焦 */
+    if (rt->rack_running &&
+        (far_held || near_held ||
+         far_seq != rt->handled_zoom_focus_far_seq ||
+         near_seq != rt->handled_zoom_focus_near_seq)) {
+        rt->rack_running = false;
+        rt->rack_state = 0u;
+        rt->rack_msg_until_ms = 0u;
+        if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    }
+
+    /* 自动提示窗超时关闭 */
+    if (!rt->rack_running && rt->rack_msg_until_ms != 0u && now_ms >= rt->rack_msg_until_ms) {
+        rt->rack_msg_until_ms = 0u;
+        if (rt->rack_state != 0u) {
+            rt->rack_state = 0u;
+            if (out_need_ui_refresh) *out_need_ui_refresh = true;
+        }
+        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    }
+
+    /* 停止后等待 220ms 刷新一次稳态距离，确保屏幕上最终停稳数值精确 */
+    if (!rt->rack_running && rt->rack_post_pending &&
+        rt->rack_last_drive_ms != 0u && now_ms >= rt->rack_last_drive_ms &&
+        (now_ms - rt->rack_last_drive_ms) >= 220u) {
+        rt->rack_post_pending = false;
+        rack_poll_live(rt, now_ms);
+        if (rt->rack_hud_visible && out_need_ui_refresh) *out_need_ui_refresh = true;
+        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+    }
+
+    /* A-B Rack Focus 闭环步进引擎 */
+    if (rt->rack_running) {
+        uint32_t rack_gap = zvp_rack_step_gap_ms(rt->rack_speed);
+        if (rt->rack_last_drive_ms == 0u ||
+            (now_ms >= rt->rack_last_drive_ms && (now_ms - rt->rack_last_drive_ms) >= rack_gap)) {
+            rack_poll_live(rt, now_ms);
+            if (!rt->rack_live_elec && !rt->rack_live_fm_valid) {
+                rt->rack_running = false;
+                rt->rack_state = 4u;
+                rt->rack_msg_until_ms = now_ms + 1800u;
+                if (out_need_ui_refresh) *out_need_ui_refresh = true;
+                if (out_need_overlay_sync) *out_need_overlay_sync = true;
+                return false;
+            }
+            if (rt->rack_live_fm_valid && rt->rack_live_fm != 1) {
+                rt->rack_running = false;
+                rt->rack_state = 3u;
+                rt->rack_msg_until_ms = now_ms + 1800u;
+                if (out_need_ui_refresh) *out_need_ui_refresh = true;
+                if (out_need_overlay_sync) *out_need_overlay_sync = true;
+                return false;
+            }
+            if (rt->rack_start_ms != 0u && now_ms >= rt->rack_start_ms &&
+                (now_ms - rt->rack_start_ms) >= 30000u) {
+                rt->rack_running = false;
+                rt->rack_state = 5u;
+                rt->rack_post_pending = true;
+                rt->rack_msg_until_ms = now_ms + 1800u;
+                zvp_logf("[rack] timeout steps=%u fd=%d",
+                         (unsigned)rt->rack_steps, (int)rt->rack_live_fd);
+                if (out_need_ui_refresh) *out_need_ui_refresh = true;
+                if (out_need_overlay_sync) *out_need_overlay_sync = true;
+                return false;
+            }
+
+            int32_t t_fd = (rt->rack_target == 1u) ? rt->rack_a_fd : rt->rack_b_fd;
+            uint8_t step_dir = 0u;
+            int step_drv = 0;
+            int ev = zvp_rack_eval_step(t_fd, rt->rack_live_fd, rt->rack_start_fd,
+                                        rt->rack_speed, &step_dir, &step_drv);
+            if (ev != 0) {
+                rt->rack_running = false;
+                rt->rack_state = (ev == 1) ? 2u : 6u;
+                rt->rack_post_pending = true;
+                rt->rack_msg_until_ms = now_ms + 1800u;
+                zvp_logf("[rack] %s target=%s(%d) cur=%d steps=%u",
+                         (ev == 1) ? "arrived" : "invalid",
+                         (rt->rack_target == 1u) ? "A" : "B",
+                         (int)t_fd, (int)rt->rack_live_fd, (unsigned)rt->rack_steps);
+                if (out_need_ui_refresh) *out_need_ui_refresh = true;
+                if (out_need_overlay_sync) *out_need_overlay_sync = true;
+                return false;
+            }
+
+            if (rt->rack_steps > 0u) {
+                bool moved = (rt->rack_live_fd != rt->rack_last_fd) ||
+                             (rt->rack_live_mb_valid && rt->rack_live_mb != rt->rack_last_mb);
+                if (moved) {
+                    rt->rack_last_fd = rt->rack_live_fd;
+                    rt->rack_last_mb = rt->rack_live_mb;
+                    rt->rack_last_move_ms = now_ms;
+                    rt->rack_stall_cnt = 0u;
+                } else {
+                    rt->rack_stall_cnt++;
+                    uint64_t idle_ms = (rt->rack_last_move_ms != 0u && now_ms >= rt->rack_last_move_ms)
+                                           ? (now_ms - rt->rack_last_move_ms)
+                                           : 0u;
+                    if (rt->rack_steps >= 8u && idle_ms >= 2500u) {
+                        rt->rack_running = false;
+                        rt->rack_state = 5u;
+                        rt->rack_post_pending = true;
+                        rt->rack_msg_until_ms = now_ms + 1800u;
+                        zvp_logf("[rack] stall idle=%llums target=%s(%d) cur=%d steps=%u",
+                                 (unsigned long long)idle_ms,
+                                 (rt->rack_target == 1u) ? "A" : "B",
+                                 (int)t_fd, (int)rt->rack_live_fd, (unsigned)rt->rack_steps);
+                        if (out_need_ui_refresh) *out_need_ui_refresh = true;
+                        if (out_need_overlay_sync) *out_need_overlay_sync = true;
+                        return false;
+                    }
+                }
+            }
+
+            int native_rc = 0;
+            int rc = zvp_bridge_focus_drive_step(step_dir == 1u, step_drv, &native_rc);
+            rt->rack_last_drive_ms = now_ms;
+            rt->rack_msg_until_ms = now_ms + 1800u;
+            if (rc == 0 && native_rc == 0) {
+                rt->rack_steps++;
+                rt->rack_last_dir = step_dir;
+            } else {
+                rt->rack_running = false;
+                rt->rack_state = 6u;
+                rt->rack_err = (native_rc != 0) ? native_rc : rc;
+                zvp_logf("[rack] drive err native_rc=%d rc=%d", native_rc, rc);
+            }
+            if (rt->rack_hud_visible && out_need_ui_refresh) *out_need_ui_refresh = true;
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+        }
+        return false;
+    }
+
+    /* 浮窗可见且空闲时每 220ms 刷新一次实时对焦距离读数 */
+    if (rt->rack_hud_visible &&
+        (rt->rack_last_poll_ms == 0u ||
+         (now_ms >= rt->rack_last_poll_ms && (now_ms - rt->rack_last_poll_ms) >= 220u))) {
+        int32_t old_fd = rt->rack_live_fd;
+        int32_t old_fm = rt->rack_live_fm;
+        bool old_fdv = rt->rack_live_fd_valid;
+        rack_poll_live(rt, now_ms);
+        if ((old_fd != rt->rack_live_fd || old_fm != rt->rack_live_fm ||
+             old_fdv != rt->rack_live_fd_valid) && out_need_ui_refresh) {
+            *out_need_ui_refresh = true;
+        }
+    }
+
+    if (rt->zoom_focus_post_pending && rt->zoom_focus_last_drive_ms != 0u &&
+        now_ms >= rt->zoom_focus_last_drive_ms &&
+        (now_ms - rt->zoom_focus_last_drive_ms) >= 240u) {
+        rt->zoom_focus_post_pending = false;
+        uint32_t s_fx10 = 0u;
+        bool s_elec = false, s_fmv = false, s_fdv = false, s_mbv = false;
+        int32_t s_fm = 0, s_fd = 0, s_mb = 0;
+        (void)zvp_bridge_read_lens_focus_state(&s_fx10, &s_elec, &s_fmv, &s_fm,
+                                               &s_fdv, &s_fd, &s_mbv, &s_mb);
+        if (s_fdv) {
+            rt->zoom_focus_hud_dist = s_fd;
+            rt->zoom_focus_hud_dist_valid = true;
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+        }
+        if (!far_held && !near_held) {
+            zvp_logf("[zfocus] settled steps=%u fd=%d->%d(v=%d) fm=%d(v=%d) mf=%d",
+                     (unsigned)rt->zoom_focus_hold_steps,
+                     (int)rt->zoom_focus_hold_start_fd,
+                     (int)s_fd, s_fdv ? 1 : 0, (int)s_fm, s_fmv ? 1 : 0, (int)s_mb);
+            rt->zoom_focus_hold_steps = 0u;
+        }
+    }
+
+    if (far_seq != rt->handled_zoom_focus_far_seq) {
+        rt->handled_zoom_focus_far_seq = far_seq;
+        rt->zoom_focus_pending_dir = 1u;
+        rt->zoom_focus_warned_hold = false;
+        rt->zoom_focus_hold_steps = 0u;
+    }
+    if (near_seq != rt->handled_zoom_focus_near_seq) {
+        rt->handled_zoom_focus_near_seq = near_seq;
+        rt->zoom_focus_pending_dir = 2u;
+        rt->zoom_focus_warned_hold = false;
+        rt->zoom_focus_hold_steps = 0u;
+    }
+
+    uint8_t dir = rt->zoom_focus_pending_dir;
+    if (dir == 0u) {
+        if (far_held && !near_held) {
+            dir = 1u;
+        } else if (near_held && !far_held) {
+            dir = 2u;
+        } else {
+            rt->zoom_focus_warned_hold = false;
+            if (rt->zoom_focus_hud_until_ms != 0u && now_ms >= rt->zoom_focus_hud_until_ms) {
+                rt->zoom_focus_hud_until_ms = 0u;
+                rt->zoom_focus_hud_state = 0u;
+                if (out_need_overlay_sync) *out_need_overlay_sync = true;
+            }
+            return false;
+        }
+    }
+
+    uint32_t step_gap_ms = zvp_zoom_focus_step_gap_ms(rt->input.zoom_focus_speed);
+    if (rt->zoom_focus_last_drive_ms != 0u &&
+        now_ms >= rt->zoom_focus_last_drive_ms &&
+        (now_ms - rt->zoom_focus_last_drive_ms) < step_gap_ms) {
+        return false;
+    }
+
+    rt->zoom_focus_pending_dir = 0u;
+
+    bool first_step = (rt->zoom_focus_hold_steps == 0u);
+    bool sample_now = first_step ||
+                      rt->zoom_focus_last_hud_sync_ms == 0u ||
+                      (now_ms >= rt->zoom_focus_last_hud_sync_ms &&
+                       (now_ms - rt->zoom_focus_last_hud_sync_ms) >= 180u);
+
+    uint32_t fx10 = 0u;
+    bool has_elec = false;
+    bool fm_valid = false;
+    int32_t fm = 0;
+    bool fd_valid = rt->zoom_focus_hud_dist_valid;
+    int32_t fd = rt->zoom_focus_hud_dist;
+    bool mb_valid = false;
+    int32_t mb = 0;
+    if (sample_now) {
+        rt->zoom_focus_last_hud_sync_ms = now_ms;
+        (void)zvp_bridge_read_lens_focus_state(&fx10, &has_elec, &fm_valid, &fm,
+                                               &fd_valid, &fd, &mb_valid, &mb);
+        if (!has_elec && !fm_valid) {
+            rt->zoom_focus_hud_state = 4u;
+            rt->zoom_focus_hud_until_ms = now_ms + 1800u;
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+            if (!rt->zoom_focus_warned_hold) {
+                rt->zoom_focus_warned_hold = true;
+                zvp_logf("[zfocus] skip dir=%s: no electronic lens", (dir == 1u) ? "FAR" : "NEAR");
+            }
+            return false;
+        }
+        /* 仅在原厂明确回报非 MF（例如 AF mode=2）时拒绝驱动；valid=0（如切录像态/瞬态）仍放行尝试 */
+        if (fm_valid && fm != 1) {
+            rt->zoom_focus_hud_state = 3u;
+            rt->zoom_focus_hud_until_ms = now_ms + 1800u;
+            if (out_need_overlay_sync) *out_need_overlay_sync = true;
+            if (!rt->zoom_focus_warned_hold) {
+                rt->zoom_focus_warned_hold = true;
+                zvp_logf("[zfocus] skip dir=%s: requires MF mode (mode=%d valid=1)",
+                         (dir == 1u) ? "FAR" : "NEAR", (int)fm);
+            }
+            return false;
+        }
+    }
+
+    int spd = zvp_zoom_focus_drive_speed_for_preset(rt->input.zoom_focus_speed);
+    int native_rc = 0;
+    int rc = zvp_bridge_focus_drive_step(dir == 1u, spd, &native_rc);
+    rt->zoom_focus_last_drive_ms = now_ms;
+    rt->zoom_focus_hud_until_ms = now_ms + 1800u;
+    if (sample_now) {
+        rt->zoom_focus_hud_dist = fd;
+        rt->zoom_focus_hud_dist_valid = fd_valid;
+    }
+    if (rc == 0 && native_rc == 0) {
+        if (rt->zoom_focus_hold_steps == 0u) {
+            rt->zoom_focus_hold_start_fd = fd;
+        }
+        rt->zoom_focus_hold_steps++;
+        rt->zoom_focus_hud_state = dir;
+        rt->zoom_focus_hud_err = 0;
+        rt->zoom_focus_post_pending = true;
+    } else {
+        rt->zoom_focus_hud_state = 5u;
+        rt->zoom_focus_hud_err = (native_rc != 0) ? native_rc : rc;
+        rt->zoom_focus_post_pending = false;
+    }
+    if ((sample_now || rc != 0 || native_rc != 0) && out_need_overlay_sync) {
+        *out_need_overlay_sync = true;
+    }
+    if (!rt->zoom_focus_warned_hold || rc != 0 || native_rc != 0) {
+        rt->zoom_focus_warned_hold = true;
+        zvp_logf("[zfocus] FocusDrive dir=%s spd=%d gap=%u fm=%d(v=%d) pre_fd=%d(v=%d) mf=%d native_rc=%d rc=%d",
+                 (dir == 1u) ? "FAR" : "NEAR", spd, (unsigned)step_gap_ms,
+                 (int)fm, fm_valid ? 1 : 0, (int)fd, fd_valid ? 1 : 0, (int)mb, native_rc, rc);
+    }
+#else
+    (void)rt;
+    (void)now_ms;
+#endif
+    return false;
+}
+
+static void mod_input_power_quiesce(zvp_runtime_t *rt)
+{
+    if (!rt) return;
+    __atomic_store_n(&rt->input.zoom_focus_far_held, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&rt->input.zoom_focus_near_held, 0u, __ATOMIC_RELEASE);
+    rt->input.zoom_w_is_down = false;
+    rt->input.zoom_t_is_down = false;
+#if ZVP_FEAT_ZOOM_LEVER
+    rt->zoom_focus_pending_dir = 0u;
+    rt->zoom_focus_warned_hold = false;
+    rt->zoom_focus_hud_until_ms = 0u;
+    rt->zoom_focus_hud_state = 0u;
+    rt->zoom_focus_post_pending = false;
+    rt->rack_running = false;
+    rt->rack_state = 0u;
+    rt->rack_msg_until_ms = 0u;
+#endif
 }
 
 static bool mod_input_needs_fast_tick(const zvp_runtime_t *rt, uint64_t now_ms)
 {
     (void)now_ms;
+#if ZVP_FEAT_ZOOM_LEVER
+    if (__atomic_load_n(&rt->input.zoom_focus_far_held, __ATOMIC_ACQUIRE) != 0u ||
+        __atomic_load_n(&rt->input.zoom_focus_near_held, __ATOMIC_ACQUIRE) != 0u ||
+        rt->zoom_focus_pending_dir != 0u ||
+        rt->zoom_focus_post_pending ||
+        rt->rack_running ||
+        __atomic_load_n(&rt->input.zoom_focus_far_req_seq, __ATOMIC_ACQUIRE) != rt->handled_zoom_focus_far_seq ||
+        __atomic_load_n(&rt->input.zoom_focus_near_req_seq, __ATOMIC_ACQUIRE) != rt->handled_zoom_focus_near_seq ||
+        __atomic_load_n(&rt->input.zoom_rack_toggle_seq, __ATOMIC_ACQUIRE) != rt->rack_handled_toggle_seq) {
+        return true;
+    }
+#endif
     return zvp_input_has_active_overlay(&rt->input) ||
            rt->input.c1_is_down || rt->input.fn_is_down || rt->input.del_is_down ||
            zvp_input_center_pending(&rt->input) ||
@@ -1362,6 +1955,14 @@ static int mod_input_reset_factory(zvp_runtime_t *rt)
 {
     zvp_input_set_c1_mode(&rt->input, ZVP_C1_MODE_SHORT_EXCLUSIVE);
     zvp_input_set_zoom_map(&rt->input, ZVP_ZOOM_FUNC_STOCK, ZVP_ZOOM_FUNC_STOCK);
+    zvp_input_set_zoom_focus_speed(&rt->input, 1u);
+    rt->rack_speed = 1u;
+    rt->rack_hud_visible = false;
+    rt->rack_running = false;
+    rt->rack_a_valid = false;
+    rt->rack_b_valid = false;
+    rt->rack_state = 0u;
+    rt->rack_msg_until_ms = 0u;
     zvp_input_set_safety_hotkey(&rt->input, 0u);
     int zoom_rc = zvp_runtime_sync_zoom_backup();
     zvp_input_set_auto_flip(&rt->input, true);
@@ -2982,10 +3583,12 @@ static const zvp_module_t k_mod_rec_lock = {
 #endif /* ZVP_FEAT_REC_LOCK */
 
 static const zvp_module_t k_mod_input = {
-    .name            = "input",
-    .init            = mod_input_init,
-    .needs_fast_tick = mod_input_needs_fast_tick,
-    .reset_factory   = mod_input_reset_factory,
+    .name             = "input",
+    .init             = mod_input_init,
+    .tick             = mod_input_tick,
+    .needs_fast_tick  = mod_input_needs_fast_tick,
+    .on_power_quiesce = mod_input_power_quiesce,
+    .reset_factory    = mod_input_reset_factory,
 };
 
 #if ZVP_FEAT_CRAW
