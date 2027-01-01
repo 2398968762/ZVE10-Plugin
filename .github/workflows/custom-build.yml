@@ -117,18 +117,6 @@ on:
         description: "[工具] 实况照片封装 (HD 自动停录 + 静态封面预览)"
         type: boolean
         default: false
-      feat_rack_focus:
-        description: "[工具] A-B 自动拉焦浮窗与工具页入口 (依赖变焦拨杆)"
-        type: boolean
-        default: false
-      enable_raw14_patch:
-        description: "[影像] RAW 位深运行期补丁 (12/14-bit)"
-        type: boolean
-        default: false
-      enable_awb_patch:
-        description: "[影像] 白平衡优化运行期补丁 (AWB 氛围/白色优先)"
-        type: boolean
-        default: false
 
 jobs:
   build:
@@ -182,9 +170,9 @@ jobs:
           F_CRAW: ${{ inputs.feat_craw }}
           F_BEAUTY_PROBE: ${{ inputs.feat_beauty_probe }}
           F_LIVE_PHOTO: ${{ inputs.feat_live_photo }}
-          F_RACK_FOCUS: ${{ inputs.feat_rack_focus }}
-          E_RAW14: ${{ inputs.enable_raw14_patch }}
-          E_AWB: ${{ inputs.enable_awb_patch }}
+          F_RACK_FOCUS: false
+          E_RAW14: false
+          E_AWB: false
         run: |
           to_onoff() { [ "$1" = "true" ] && echo "ON" || echo "OFF"; }
 
